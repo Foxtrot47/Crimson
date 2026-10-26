@@ -1,17 +1,18 @@
 ﻿using Crimson.Providers;
 using System;
 using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.WindowsRuntime;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Crimson.Models;
 using Serilog;
-using Windows.ApplicationModel;
-using Windows.Graphics.Imaging;
 
 namespace Crimson.Core;
 
@@ -299,54 +300,31 @@ public sealed class GameShortcutManager : IGameShortcutManager
         using var bufferedSource = new MemoryStream();
         await source.CopyToAsync(bufferedSource);
         bufferedSource.Position = 0;
-        using var sourceStream = bufferedSource.AsRandomAccessStream();
-        var decoder = await BitmapDecoder.CreateAsync(sourceStream);
-        var edge = Math.Min(decoder.PixelWidth, decoder.PixelHeight);
-        var size = Math.Min(edge, 256u);
-        var pixels = await decoder.GetPixelDataAsync(
-            BitmapPixelFormat.Bgra8,
-            BitmapAlphaMode.Premultiplied,
-            new BitmapTransform(),
-            ExifOrientationMode.IgnoreExifOrientation,
-            ColorManagementMode.DoNotColorManage);
-        var croppedPixels = CropSquare(
-            pixels.DetachPixelData(),
-            decoder.PixelWidth,
-            decoder.PixelHeight,
-            edge);
 
-        using var png = new MemoryStream();
-        using var output = png.AsRandomAccessStream();
-        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, output);
-        encoder.SetPixelData(
-            BitmapPixelFormat.Bgra8,
-            BitmapAlphaMode.Premultiplied,
-            edge,
-            edge,
-            decoder.DpiX > 0 ? decoder.DpiX : 96,
-            decoder.DpiY > 0 ? decoder.DpiY : 96,
-            croppedPixels);
-        encoder.BitmapTransform.ScaledWidth = size;
-        encoder.BitmapTransform.ScaledHeight = size;
-        encoder.BitmapTransform.InterpolationMode = BitmapInterpolationMode.Fant;
-        await encoder.FlushAsync();
-        return (png.ToArray(), size);
-    }
+        using var image = Image.FromStream(bufferedSource);
+        var edge = Math.Min(image.Width, image.Height);
+        var size = (uint)Math.Min(edge, 256);
+        var x = (image.Width - edge) / 2;
+        var y = (image.Height - edge) / 2;
 
-    private static byte[] CropSquare(byte[] source, uint width, uint height, uint edge)
-    {
-        var edgeLength = checked((int)edge);
-        var rowBytes = checked(edgeLength * 4);
-        var result = new byte[checked(rowBytes * edgeLength)];
-        var x = (width - edge) / 2;
-        var y = (height - edge) / 2;
-        for (var row = 0; row < edgeLength; row++)
+        using var cropped = new Bitmap((int)size, (int)size, PixelFormat.Format32bppArgb);
+        using (var graphics = Graphics.FromImage(cropped))
         {
-            var sourceOffset = checked((int)(((y + (uint)row) * width + x) * 4));
-            Buffer.BlockCopy(source, sourceOffset, result, row * rowBytes, rowBytes);
+            graphics.CompositingMode = CompositingMode.SourceCopy;
+            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            graphics.SmoothingMode = SmoothingMode.HighQuality;
+            graphics.Clear(Color.Transparent);
+            graphics.DrawImage(
+                image,
+                new Rectangle(0, 0, (int)size, (int)size),
+                new Rectangle(x, y, edge, edge),
+                GraphicsUnit.Pixel);
         }
 
-        return result;
+        using var png = new MemoryStream();
+        cropped.Save(png, ImageFormat.Png);
+        return (png.ToArray(), size);
     }
 
     private static void WriteIcon(string path, byte[] png, uint size)
@@ -416,14 +394,14 @@ public sealed class GameShortcutManager : IGameShortcutManager
 
     internal static bool IsPackaged()
     {
-        try
-        {
-            _ = Package.Current.Id.Name;
-            return true;
-        }
-        catch (InvalidOperationException)
-        {
-            return false;
-        }
+        const int ErrorInsufficientBuffer = 122;
+        uint length = 0;
+        var result = GetCurrentPackageFullName(ref length, null);
+        return result == 0 || result == ErrorInsufficientBuffer;
     }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetCurrentPackageFullName(
+        ref uint packageFullNameLength,
+        StringBuilder? packageFullName);
 }

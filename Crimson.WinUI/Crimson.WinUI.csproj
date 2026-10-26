@@ -65,6 +65,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\Crimson.Core\Crimson.Core.csproj" />
+        <ProjectReference Include="..\Crimson.Platform.Windows\Crimson.Platform.Windows.csproj" />
     </ItemGroup>
 
     <ItemGroup>
