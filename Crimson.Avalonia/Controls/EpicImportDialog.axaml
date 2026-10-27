@@ -1,0 +1,38 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:loc="using:Crimson.Avalonia.Localization"
+             xmlns:vm="using:Crimson.ViewModels"
+             x:Class="Crimson.Avalonia.Controls.EpicImportDialog"
+             x:DataType="vm:EpicImportViewModel">
+  <StackPanel Width="480" Spacing="12">
+    <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+               IsVisible="{Binding HasStatusMessage}"
+               Text="{Binding StatusMessage}"
+               TextWrapping="Wrap" />
+    <arc:ArcSpinner Width="20"
+                    Height="20"
+                    HorizontalAlignment="Left"
+                    IsVisible="{Binding IsBusy}" />
+    <ScrollViewer MaxHeight="360" HorizontalScrollBarVisibility="Disabled">
+      <ItemsControl IsEnabled="{Binding CanEdit}" ItemsSource="{Binding Items}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:EpicImportChoice">
+            <arc:Checkbox Margin="0,4"
+                          Content="{Binding Title}"
+                          IsChecked="{Binding IsSelected}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+    <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+      <arc:Button Click="CancelButton_Click"
+                  Content="{loc:Loc Cancel}"
+                  Variant="Secondary" />
+      <arc:Button Click="ImportButton_Click"
+                  Content="{loc:Loc Import}"
+                  IsEnabled="{Binding CanImport}"
+                  Variant="Primary" />
+    </StackPanel>
+  </StackPanel>
+</UserControl>
