@@ -172,6 +172,9 @@
   <data name="B" xml:space="preserve">
     <value>B</value>
   </data>
+  <data name="Back" xml:space="preserve">
+    <value>Voltar</value>
+  </data>
   <data name="BaseGame" xml:space="preserve">
     <value>Jogo base</value>
   </data>
@@ -852,6 +855,21 @@
   </data>
   <data name="ThisWillLogYouOutFromTheCurrentAccountAndReturnToTheSignInScreen" xml:space="preserve">
     <value>Isso desconectará você da conta atual e retornará para a tela de login</value>
+  </data>
+  <data name="Theme" xml:space="preserve">
+    <value>Tema</value>
+  </data>
+  <data name="ThemeSystem" xml:space="preserve">
+    <value>Sistema</value>
+  </data>
+  <data name="ThemeLight" xml:space="preserve">
+    <value>Claro</value>
+  </data>
+  <data name="ThemeDark" xml:space="preserve">
+    <value>Escuro</value>
+  </data>
+  <data name="ThemeSaveFailed" xml:space="preserve">
+    <value>Não foi possível salvar o tema.</value>
   </data>
   <data name="TitleDetailFormat" xml:space="preserve">
     <value>{0}: {1}</value>

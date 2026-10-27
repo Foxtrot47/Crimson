@@ -39,6 +39,34 @@ public class SettingsManager
 
     public event EventHandler? AcrylicChanged;
 
+    public event EventHandler? ThemeChanged;
+
+    public const string ThemeModeSystem = "System";
+    public const string ThemeModeLight = "Light";
+    public const string ThemeModeDark = "Dark";
+
+    /// <summary>
+    /// Saved appearance preference. Unknown or missing values fall back to System.
+    /// </summary>
+    public string ThemeMode
+    {
+        get => NormalizeThemeMode(Settings.ThemeMode);
+        set
+        {
+            var normalized = NormalizeThemeMode(value);
+            if (NormalizeThemeMode(Settings.ThemeMode) == normalized) return;
+            Settings.ThemeMode = normalized;
+            ThemeChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private static string NormalizeThemeMode(string? value) => value switch
+    {
+        ThemeModeLight => ThemeModeLight,
+        ThemeModeDark => ThemeModeDark,
+        _ => ThemeModeSystem
+    };
+
     public bool AcrylicEnabled
     {
         // Retain the existing JSON field so saved preferences remain compatible.

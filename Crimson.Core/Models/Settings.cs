@@ -10,6 +10,8 @@ class Settings
 
     public string? Language { get; set; }
 
+    public string? ThemeMode { get; set; }
+
     public string DefaultInstallLocation { get; set; }
 
     public bool? AutoCheckForUpdates { get; set; }

@@ -172,6 +172,9 @@
   <data name="B" xml:space="preserve">
     <value>Octets</value>
   </data>
+  <data name="Back" xml:space="preserve">
+    <value>Retour</value>
+  </data>
   <data name="BaseGame" xml:space="preserve">
     <value>Jeu de base</value>
   </data>
@@ -852,6 +855,21 @@
   </data>
   <data name="ThisWillLogYouOutFromTheCurrentAccountAndReturnToTheSignInScreen" xml:space="preserve">
     <value>Cela vous déconnectera du compte actuel et vous ramènera à l'écran de connexion.</value>
+  </data>
+  <data name="Theme" xml:space="preserve">
+    <value>Thème</value>
+  </data>
+  <data name="ThemeSystem" xml:space="preserve">
+    <value>Système</value>
+  </data>
+  <data name="ThemeLight" xml:space="preserve">
+    <value>Clair</value>
+  </data>
+  <data name="ThemeDark" xml:space="preserve">
+    <value>Sombre</value>
+  </data>
+  <data name="ThemeSaveFailed" xml:space="preserve">
+    <value>Impossible d'enregistrer le thème.</value>
   </data>
   <data name="TitleDetailFormat" xml:space="preserve">
     <value>{0} : {1}</value>

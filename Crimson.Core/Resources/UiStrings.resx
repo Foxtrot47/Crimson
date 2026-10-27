@@ -211,6 +211,10 @@
     <value>B</value>
     <comment>Used by: Crimson.Core/ViewModels/AppInstallDialogueViewModel.cs</comment>
   </data>
+  <data name="Back" xml:space="preserve">
+    <value>Back</value>
+    <comment>Used by: Crimson.Avalonia/Views/MainWindow.axaml @ToolTip.Tip</comment>
+  </data>
   <data name="BaseGame" xml:space="preserve">
     <value>Base Game</value>
     <comment>Used by: Crimson.WinUI/Controls/AppInstallDialog.xaml @Text</comment>
@@ -1146,6 +1150,26 @@
   <data name="ThisWillLogYouOutFromTheCurrentAccountAndReturnToTheSignInScreen" xml:space="preserve">
     <value>This will log you out from the current account and return to the sign-in screen</value>
     <comment>Used by: Crimson.WinUI/Views/SettingsPage.xaml @Description</comment>
+  </data>
+  <data name="Theme" xml:space="preserve">
+    <value>Theme</value>
+    <comment>Used by: Crimson.Avalonia/Views/SettingsPage.axaml</comment>
+  </data>
+  <data name="ThemeSystem" xml:space="preserve">
+    <value>System</value>
+    <comment>Used by: Crimson.Avalonia/Views/SettingsPage.axaml</comment>
+  </data>
+  <data name="ThemeLight" xml:space="preserve">
+    <value>Light</value>
+    <comment>Used by: Crimson.Avalonia/Views/SettingsPage.axaml</comment>
+  </data>
+  <data name="ThemeDark" xml:space="preserve">
+    <value>Dark</value>
+    <comment>Used by: Crimson.Avalonia/Views/SettingsPage.axaml</comment>
+  </data>
+  <data name="ThemeSaveFailed" xml:space="preserve">
+    <value>The theme could not be saved.</value>
+    <comment>Used by: Crimson.ViewModels.SettingsViewModel</comment>
   </data>
   <data name="TitleDetailFormat" xml:space="preserve">
     <value>{0}: {1}</value>
