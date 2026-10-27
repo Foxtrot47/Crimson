@@ -21,4 +21,18 @@ public sealed class DialogCoordinator
             _gate.Release();
         }
     }
+
+    public async Task ShowAsync(Func<Task> showDialog, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await showDialog();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 }
