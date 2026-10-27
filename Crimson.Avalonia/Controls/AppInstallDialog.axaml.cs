@@ -59,8 +59,6 @@ public partial class AppInstallDialog : UserControl
         window.Closed += (_, _) => ViewModel.InvalidateInitialization();
 
         Task initialization = Task.CompletedTask;
-        var mainWindow = owner as Crimson.Avalonia.Views.MainWindow;
-        mainWindow?.PushDialogBackdrop();
         try
         {
             initialization = ObserveInitializationAsync(
@@ -96,7 +94,6 @@ public partial class AppInstallDialog : UserControl
 
             ViewModel.InvalidateInitialization();
             await initialization;
-            mainWindow?.PopDialogBackdrop();
         }
     }
 

@@ -35,7 +35,6 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
     private readonly DownloadsViewModel _downloads;
     private List<Game> _libraryCache = [];
     private bool _updatingNav;
-    private int _dialogDepth;
     private bool _exiting;
     private readonly SemaphoreSlim _modalGate = new(1, 1);
     private TaskCompletionSource<object?>? _modalCompletion;
@@ -322,19 +321,5 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
             ModalHost.Close(result);
         else
             _modalCompletion?.TrySetResult(result);
-    }
-
-    // Retained while the Fluent dialogs are replaced by the Arc dialog host.
-    internal void PushDialogBackdrop()
-    {
-        _dialogDepth++;
-        DialogBackdrop.IsVisible = true;
-    }
-
-    internal void PopDialogBackdrop()
-    {
-        _dialogDepth = Math.Max(0, _dialogDepth - 1);
-        if (_dialogDepth == 0)
-            DialogBackdrop.IsVisible = false;
     }
 }

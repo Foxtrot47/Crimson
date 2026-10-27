@@ -150,11 +150,5 @@
                 Size="Large"
                 ZIndex="96" />
 
-    <!-- Kept until the dialogs move to the Arc dialog host. -->
-    <Border x:Name="DialogBackdrop"
-            Grid.RowSpan="3"
-            Background="{arc:ArcDesignTokenResource Scrim}"
-            IsVisible="False"
-            ZIndex="90" />
   </Grid>
 </atom:Window>

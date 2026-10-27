@@ -8,9 +8,8 @@ using Serilog;
 namespace Crimson.Avalonia.Services;
 
 /// <summary>
-/// Hosts pages in a <see cref="ContentControl"/> and owns the back stack that used to live in
-/// FluentAvalonia's frame. Pages keep their parameterless constructors and
-/// <see cref="INavigationAware"/> contract.
+/// Hosts pages in a <see cref="ContentControl"/> and owns the back stack. Pages keep their
+/// parameterless constructors and <see cref="INavigationAware"/> contract.
 /// </summary>
 public sealed class NavigationService
 {
