@@ -1,0 +1,69 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:core="using:Crimson.Core"
+             xmlns:loc="using:Crimson.Avalonia.Localization"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             xmlns:vm="using:Crimson.ViewModels"
+             x:Class="Crimson.Avalonia.Views.SettingsPage"
+             x:DataType="vm:SettingsViewModel">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="36,24,36,32" Spacing="16">
+      <TextBlock FontSize="32" FontWeight="SemiBold" Text="{loc:Loc Settings}" />
+
+      <arc:Card Title="{loc:Loc Appearance}">
+        <StackPanel Spacing="12">
+          <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}" Text="{loc:Loc Theme}" />
+          <arc:SegmentedControl x:Name="ThemeModeControl"
+                                HorizontalAlignment="Left"
+                                SelectionChanged="ThemeMode_SelectionChanged" />
+          <arc:Alert IsOpen="{Binding HasThemeError}"
+                     Title="{Binding ThemeErrorMessage}"
+                     Tone="Danger" />
+        </StackPanel>
+      </arc:Card>
+
+      <arc:Card Title="{loc:Loc Language}">
+        <StackPanel Spacing="12">
+          <arc:Combobox x:Name="LanguageBox"
+                        ItemsSource="{Binding Languages}"
+                        SelectedItem="{Binding SelectedLanguage, Mode=OneWay}"
+                        SelectionChanged="LanguageBox_SelectionChanged">
+            <arc:Combobox.ItemTemplate>
+              <DataTemplate x:DataType="core:LanguageOption">
+                <TextBlock Text="{Binding DisplayName}" />
+              </DataTemplate>
+            </arc:Combobox.ItemTemplate>
+          </arc:Combobox>
+          <arc:Alert IsOpen="{Binding HasLanguageError}"
+                     Title="{Binding LanguageErrorMessage}"
+                     Tone="Danger" />
+          <StackPanel IsVisible="{Binding IsLanguageRestartRequired}" Spacing="8">
+            <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                       Text="{loc:Loc LanguageRestartRequired}" />
+            <arc:Button Click="RestartButton_Click"
+                        Content="{loc:Loc RestartCrimson}"
+                        Variant="Secondary" />
+          </StackPanel>
+        </StackPanel>
+      </arc:Card>
+
+      <arc:Card Title="{loc:Loc Accounts}">
+        <arc:Button Command="{Binding LogoutCommand}"
+                    Content="{loc:Loc Logout}"
+                    Variant="Secondary" />
+      </arc:Card>
+
+      <arc:Card Title="{loc:Loc AdvancedSettings}">
+        <StackPanel Spacing="8">
+          <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                     Text="{Binding LogsDirectory}"
+                     TextWrapping="Wrap" />
+          <arc:Button Command="{Binding OpenLogsDirectoryCommand}"
+                      Content="{loc:Loc OpenLogsDirectory}"
+                      Variant="Secondary" />
+        </StackPanel>
+      </arc:Card>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
