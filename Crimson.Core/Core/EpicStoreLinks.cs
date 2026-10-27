@@ -33,4 +33,49 @@ public static class EpicStoreLinks
         var escapedSlug = Uri.EscapeDataString(productSlug.Trim('/'));
         return new Uri(StoreUri, $"en-US/p/{escapedSlug}");
     }
+
+    /// <summary>
+    /// True for the launcher hand-off the store triggers after a purchase or "Install": the
+    /// com.epicgames.launcher scheme or the installer download endpoint.
+    /// </summary>
+    public static bool IsLauncherRequest(Uri uri)
+    {
+        if (uri.Scheme.Equals("com.epicgames.launcher", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
+               uri.Host.EndsWith(".ol.epicgames.com", StringComparison.OrdinalIgnoreCase) &&
+               uri.AbsolutePath.Contains("/launcher/api/installer/download/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsLauncherRequest(string rawUri) =>
+        Uri.TryCreate(rawUri, UriKind.Absolute, out var uri) && IsLauncherRequest(uri);
+
+    public static string? GetQueryParameter(Uri uri, string name)
+    {
+        foreach (var parameter in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = parameter.Split('=', 2);
+            if (Uri.UnescapeDataString(parts[0]).Equals(name, StringComparison.OrdinalIgnoreCase))
+                return parts.Length == 2 ? Uri.UnescapeDataString(parts[1]) : string.Empty;
+        }
+
+        return null;
+    }
+
+    /// <summary>Returns the slug from a store product URL (…/p/{slug}), or null.</summary>
+    public static string? GetProductSlug(Uri? uri)
+    {
+        if (uri is null)
+            return null;
+
+        var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < segments.Length - 1; i++)
+        {
+            if (segments[i].Equals("p", StringComparison.OrdinalIgnoreCase))
+                return Uri.UnescapeDataString(segments[i + 1]);
+        }
+
+        return null;
+    }
 }

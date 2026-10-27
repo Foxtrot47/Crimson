@@ -82,7 +82,7 @@ public partial class StorePage : UserControl, INavigationAware
 
     private async void OnNavigationStarted(object? sender, WebViewNavigationStartingEventArgs e)
     {
-        if (e.Request is { } uri && IsLauncherRequest(uri))
+        if (e.Request is { } uri && EpicStoreLinks.IsLauncherRequest(uri))
         {
             _cancelledLauncherNavigation = true;
             e.Cancel = true;
@@ -126,7 +126,7 @@ public partial class StorePage : UserControl, INavigationAware
         e.Handled = true;
         if (e.Request is not { } uri) return;
 
-        if (IsLauncherRequest(uri))
+        if (EpicStoreLinks.IsLauncherRequest(uri))
         {
             await HandleLauncherRequestAsync(uri.ToString());
             return;
@@ -140,14 +140,14 @@ public partial class StorePage : UserControl, INavigationAware
 
     private async Task<bool> HandleLauncherRequestAsync(string rawUri)
     {
-        if (!Uri.TryCreate(rawUri, UriKind.Absolute, out var uri) || !IsLauncherRequest(uri))
+        if (!Uri.TryCreate(rawUri, UriKind.Absolute, out var uri) || !EpicStoreLinks.IsLauncherRequest(uri))
             return false;
 
         var catalogItemId = uri.Scheme.Equals("com.epicgames.launcher", StringComparison.OrdinalIgnoreCase)
-            ? GetQueryParameter(uri, "catalogItemId")
+            ? EpicStoreLinks.GetQueryParameter(uri, "catalogItemId")
             : null;
-        var sandboxId = GetQueryParameter(uri, "sandboxId");
-        var productSlug = GetProductSlug(WebView.Source);
+        var sandboxId = EpicStoreLinks.GetQueryParameter(uri, "sandboxId");
+        var productSlug = EpicStoreLinks.GetProductSlug(WebView.Source);
 
         LoadingBar.IsVisible = true;
         try
@@ -178,42 +178,6 @@ public partial class StorePage : UserControl, INavigationAware
         }
 
         return true;
-    }
-
-    private static bool IsLauncherRequest(Uri uri)
-    {
-        if (uri.Scheme.Equals("com.epicgames.launcher", StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        return uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
-               uri.Host.EndsWith(".ol.epicgames.com", StringComparison.OrdinalIgnoreCase) &&
-               uri.AbsolutePath.Contains("/launcher/api/installer/download/", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string? GetQueryParameter(Uri uri, string name)
-    {
-        foreach (var parameter in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var parts = parameter.Split('=', 2);
-            if (Uri.UnescapeDataString(parts[0]).Equals(name, StringComparison.OrdinalIgnoreCase))
-                return parts.Length == 2 ? Uri.UnescapeDataString(parts[1]) : string.Empty;
-        }
-
-        return null;
-    }
-
-    private static string? GetProductSlug(Uri? uri)
-    {
-        if (uri is null) return null;
-
-        var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        for (var i = 0; i < segments.Length - 1; i++)
-        {
-            if (segments[i].Equals("p", StringComparison.OrdinalIgnoreCase))
-                return Uri.UnescapeDataString(segments[i + 1]);
-        }
-
-        return null;
     }
 
     private void RetryButton_Click(object? sender, RoutedEventArgs e)

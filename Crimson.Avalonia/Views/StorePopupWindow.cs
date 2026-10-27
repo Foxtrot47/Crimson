@@ -52,7 +52,7 @@ public sealed class StorePopupWindow : Window
 
     private async void OnNavigationStarted(object? sender, WebViewNavigationStartingEventArgs e)
     {
-        if (e.Request is { } navigationUri && IsLauncherRequest(navigationUri))
+        if (e.Request is { } navigationUri && EpicStoreLinks.IsLauncherRequest(navigationUri))
         {
             _cancelledLauncherNavigation = true;
             e.Cancel = true;
@@ -85,7 +85,7 @@ public sealed class StorePopupWindow : Window
         e.Handled = true;
         if (e.Request is not { } uri) return;
 
-        if (IsLauncherRequest(uri))
+        if (EpicStoreLinks.IsLauncherRequest(uri))
         {
             _ = _handleLauncherRequest(uri.ToString());
             return;
@@ -103,15 +103,5 @@ public sealed class StorePopupWindow : Window
             child.Close();
         _children.Clear();
         Content = null;
-    }
-
-    private static bool IsLauncherRequest(Uri uri)
-    {
-        if (uri.Scheme.Equals("com.epicgames.launcher", StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        return uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
-               uri.Host.EndsWith(".ol.epicgames.com", StringComparison.OrdinalIgnoreCase) &&
-               uri.AbsolutePath.Contains("/launcher/api/installer/download/", StringComparison.OrdinalIgnoreCase);
     }
 }
