@@ -4,6 +4,7 @@ Release notes are taken from the matching entry here, so every release needs one
 
 ## [Unreleased]
 
+- Importing finds the games Ubisoft Connect already installed, from either of the registry views it writes, and imports the folder it reports instead of asking for one.
 - Sync cloud saves before launch and after exit for games that declare cloud save support.
 - Ask which copy survives when local and cloud saves diverge, with options to keep local, keep cloud, or skip.
 - Lock Play while a game runs unless it allows multiple instances, and show cloud save progress on the game page.
