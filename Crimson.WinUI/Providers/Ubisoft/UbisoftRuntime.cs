@@ -10,7 +10,6 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Crimson.Providers.Ubisoft.Protocol;
-using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 using Serilog;
 using static Crimson.Providers.Ubisoft.Protocol.UbisoftWire;
