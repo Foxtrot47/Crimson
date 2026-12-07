@@ -562,6 +562,15 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
     private void ApplyStoreDetails(StoreProductDetails? details)
     {
         IsStoreDetailsUnavailable = details is null;
+        // Epic's store link is known synchronously from the library; Ubisoft's comes from this same
+        // fetch, so the link only appears once it completes.
+        if (Game is { } game && _details?.GetStorePageUri(game.AppName) is { } refreshedStoreUri &&
+            refreshedStoreUri != _storePageUri)
+        {
+            _storePageUri = refreshedStoreUri;
+            OnPropertyChanged(nameof(StorePageUri));
+            OnPropertyChanged(nameof(CanViewStore));
+        }
         // Providers without developer data (Ubisoft) still name the publisher under the title.
         DeveloperName = GetDetailText(FirstNonEmpty(details?.DeveloperName, details?.PublisherName));
         PublisherName = GetDetailText(details?.PublisherName);

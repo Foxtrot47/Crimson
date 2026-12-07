@@ -29,6 +29,8 @@ Release notes are taken from the matching entry here, so every release needs one
 - An Epic install, update or repair interrupted by a crash resumes on the next start, and cancelling an install deletes only files it wrote.
 - Game shortcuts open through the `crimson:` protocol instead of pointing at Crimson.exe, so Crimson no longer takes a game's icon in the taskbar and Task Manager. Existing shortcuts are converted on the next start.
 - Ubisoft games start without an internet connection, as in Ubisoft Connect's offline mode. A Denuvo game needs one earlier online start.
+- Ubisoft sign-in opens Ubisoft's own hosted login page instead of a form built into Crimson, so the same sign-in also leaves the embedded Ubisoft Store signed in.
+- Ubisoft Connect's store is browsable from the game page and the shell's Store view.
 
 ## [1.0.0] - 2026-10-23
 

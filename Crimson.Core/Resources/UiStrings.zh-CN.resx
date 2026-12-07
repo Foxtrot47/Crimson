@@ -1241,4 +1241,13 @@
     <value>This game needs an internet connection to activate. Go online and start it again.</value>
     <comment>Launch error: a Denuvo-protected Ubisoft game was started offline with no activation saved from an earlier online launch.</comment>
   </data>
+  <data name="TheUbisoftStoreCouldNotBeOpened" xml:space="preserve">
+    <value>无法打开 Ubisoft Store</value>
+  </data>
+  <data name="TheUbisoftStoreDidNotFinishLoadingTryAgain" xml:space="preserve">
+    <value>Ubisoft Store 未能完成加载。请重试。</value>
+  </data>
+  <data name="UbisoftStore" xml:space="preserve">
+    <value>Ubisoft Store</value>
+  </data>
 </root>

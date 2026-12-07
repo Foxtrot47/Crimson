@@ -62,6 +62,33 @@ A cold start uses the cache.
 | Expired (4), unavailable (0), no manifest, or bound to another store (`third_party_platform`) | listed, not installable |
 | Installed manifest ≠ latest manifest | `NeedUpdate` |
 
+## Store
+
+`UbisoftStorePage` embeds `store.ubisoft.com`/`store.ubi.com` the same way `EpicStorePage` embeds Epic's
+storefront, in its own WebView2 profile (`WebViewEnvironmentFactory.CreateAsync("ubisoft")`). It opens
+already signed in because `UbisoftLoginPage` (the sign-in view itself) uses that same profile: signing in
+there is a real browser visit to `connect.ubisoft.com/login`, so Ubisoft's own session cookies are already
+on disk by the time the store page navigates there. Two experiments that do not work are worth recording:
+attaching the native ticket as a header (`Authorization: Ubi_v1 t=<ticket>`) loads the page signed out,
+and the `POST /v2/crosschannelauth/public/sso/refresh` → `ssoId` → `Ubi-SsoId` cross-channel exchange the
+official client's own bundle implements returns a usable ticket but needs a web-registered `appId` (not
+Crimson's native one) and an iframe/postMessage handshake (`sdk.html`) neither reverse-engineered nor
+implemented here; a correct native `appId` plus repeated exchange calls against a live ticket also once
+produced a forced remote logout of the native session, so this path is deliberately not pursued further.
+
+`UbisoftLoginPage` intercepts `POST /v3/profiles/sessions` on that same login page (via
+`WebResourceResponseReceived`, not a posted message) and reads the ticket straight out of the response
+body - the same endpoint and JSON shape `UbisoftApi.Password`/`TwoFactor` already parse, so the resulting
+session authenticates every other native call with no separate exchange. Ubisoft's own page handles
+2FA, CAPTCHA, "forgot password" and account creation; none of that is reimplemented. A session obtained
+this way has no local password to replay, so a silent reconnect on a later launch relies on the session's
+own remember-me ticket; if that has also expired, the browser login reopens instead of silently failing.
+
+A game's "View in store" link uses `UbisoftGameCatalog`'s already-fetched `websiteUrl` (the game page
+requests it on load); it is only available once that request completes, and only when the gateway
+returned a `store.ubisoft.com`/`store.ubi.com` link. Ubisoft publishes no public store search API,
+so `SearchStore` returns no results; browsing and product links work, cross-store search does not.
+
 ## Installer
 
 `UbisoftInstallManager` implements `ILauncherInstaller`, `IInstallLanguageSource` and
@@ -265,7 +292,7 @@ Everything is under `%LOCALAPPDATA%\Crimson\providers\ubisoft\`:
 | File/directory | Contents |
 | --- | --- |
 | `session.dat` | Windows-protected session and sign-in email; deleted on disconnect |
-| `signin.dat` | Remembered sign-in (**Keep me signed in** only), encrypted for the current Windows user |
+| `signin.dat` | Legacy remembered sign-in from before the browser login (**Keep me signed in**); no longer written, only read for accounts that already had one |
 | `ownership.json` | The account's ownership list with configurations and manifest IDs; no CD keys or encryption keys |
 | `installed.json` | Installed products: folder, manifest, languages, chunks, completed prerequisites, pending setup |
 | `cloudsaves/<product>.json` | Last-synced cloud slot state |

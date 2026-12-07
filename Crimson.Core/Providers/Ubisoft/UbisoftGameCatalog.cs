@@ -42,6 +42,19 @@ public sealed class UbisoftGameCatalog(UbisoftApi api, Func<string>? locale = nu
         }
     }
 
+    /// <summary>
+    /// The last successfully fetched game for this space and locale, without starting or waiting on a
+    /// request. A store-page link needs this synchronously; it is only non-null once <see cref="GetGameAsync"/>
+    /// has already completed for the same space and locale, which the game page requests as soon as it loads.
+    /// </summary>
+    public UbisoftCatalogGame? TryGetCached(string spaceId, string? locale = null) =>
+        _games.TryGetValue((spaceId, locale ?? _locale()), out var request) && request.IsCompletedSuccessfully
+            ? request.Result
+            : null;
+
+    /// <summary>Drops every cached game so the next lookup reaches the gateway again.</summary>
+    public void ClearCache() => _games.Clear();
+
     /// <summary>Seconds played as Ubisoft records them; null when Ubisoft has no record for the account.</summary>
     public async Task<long?> GetPlaytimeSecondsAsync(UbisoftSession session, string spaceId, CancellationToken token = default)
     {

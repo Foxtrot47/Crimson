@@ -570,6 +570,33 @@ public class UbisoftLibraryTests
         Assert.Null(await fixture.Library.GetGamePlaytimeSeconds("ubisoft:1"));
     }
 
+    [Fact]
+    public async Task StorePageLinkIsNullUntilCatalogDataArrivesThenUsesTheGatewaysWebsite()
+    {
+        await using var fixture = await CatalogFixture((_, _) => Json(new
+        {
+            data = new { game = new { websiteUrl = "https://store.ubisoft.com/us/trackmania/123.html" } },
+        }));
+
+        Assert.Null(fixture.Library.GetStorePageUri("ubisoft:1"));
+        await fixture.Library.GetStoreProductDetails("ubisoft:1");
+
+        Assert.Equal("https://store.ubisoft.com/us/trackmania/123.html", fixture.Library.GetStorePageUri("ubisoft:1")!.AbsoluteUri);
+    }
+
+    [Fact]
+    public async Task StorePageLinkIsNullWhenTheGatewaysWebsiteIsNotTheUbisoftStore()
+    {
+        await using var fixture = await CatalogFixture((_, _) => Json(new
+        {
+            data = new { game = new { websiteUrl = "https://game.ubisoft.com" } },
+        }));
+
+        await fixture.Library.GetStoreProductDetails("ubisoft:1");
+
+        Assert.Null(fixture.Library.GetStorePageUri("ubisoft:1"));
+    }
+
     private sealed class UserProtector : IUserCredentialProtector
     {
         public string Protect(string value) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(value));

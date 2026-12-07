@@ -345,7 +345,16 @@ public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGame
     private string? SpaceId(UbisoftOwnedProduct product) =>
         !string.IsNullOrWhiteSpace(product.SpaceId) ? product.SpaceId : _metadata.Config(product)?.SpaceId;
 
-    public Uri? GetStorePageUri(string appName) { NativeId(appName); return null; }
+    public Uri? GetStorePageUri(string appName)
+    {
+        var productId = NativeId(appName);
+        if (_catalog is null || Find(productId) is not { } product || SpaceId(product) is not { } spaceId)
+            return null;
+        return _catalog.TryGetCached(spaceId)?.WebsiteUrl is { } website &&
+            Uri.TryCreate(website, UriKind.Absolute, out var uri) && UbisoftStorePolicy.IsAllowedStoreUri(uri)
+                ? uri
+                : null;
+    }
 
     public bool Supports(string appName) =>
         _cloudSaves is not null && Find(NativeId(appName)) is { } product && _metadata.Config(product)?.CloudSaves == true;

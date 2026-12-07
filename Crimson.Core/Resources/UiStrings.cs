@@ -306,6 +306,8 @@ public static class UiStrings
     public static string TheReportPageCouldNotBeOpenedErrorCodeReportOpenFailed => Get(nameof(TheReportPageCouldNotBeOpenedErrorCodeReportOpenFailed));
     public static string TheseInstallationsAreNoLongerAvailableToImportCloseAndTryAgain => Get(nameof(TheseInstallationsAreNoLongerAvailableToImportCloseAndTryAgain));
     public static string TheSelectedEpicInstallationsCouldNotBeQueued => Get(nameof(TheSelectedEpicInstallationsCouldNotBeQueued));
+    public static string TheUbisoftStoreCouldNotBeOpened => Get(nameof(TheUbisoftStoreCouldNotBeOpened));
+    public static string TheUbisoftStoreDidNotFinishLoadingTryAgain => Get(nameof(TheUbisoftStoreDidNotFinishLoadingTryAgain));
     public static string ThisGameIsNoLongerAvailableInTheCurrentLibrary => Get(nameof(ThisGameIsNoLongerAvailableInTheCurrentLibrary));
     public static string ThisImportCouldNotBeQueued => Get(nameof(ThisImportCouldNotBeQueued));
     public static string ThisOperationRequiresAnInstalledGame => Get(nameof(ThisOperationRequiresAnInstalledGame));
@@ -360,6 +362,7 @@ public static class UiStrings
     public static string UbisoftSigningIn => Get(nameof(UbisoftSigningIn));
     public static string UbisoftSignInUnavailable => Get(nameof(UbisoftSignInUnavailable));
     public static string UbisoftSomeGameFilesCouldNotBeRemoved => Get(nameof(UbisoftSomeGameFilesCouldNotBeRemoved));
+    public static string UbisoftStore => Get(nameof(UbisoftStore));
     public static string UbisoftSystemSetupNotApplied => Get(nameof(UbisoftSystemSetupNotApplied));
     public static string UbisoftTwoFactorPrompt => Get(nameof(UbisoftTwoFactorPrompt));
     public static string UbisoftUninstallFileListUnavailable => Get(nameof(UbisoftUninstallFileListUnavailable));

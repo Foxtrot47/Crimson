@@ -89,6 +89,28 @@ public class UbisoftAuthenticationTests
         Assert.NotNull(store.Session);
         Assert.Equal(2, count);
     }
+
+    [Fact]
+    public async Task BrowserSessionAdoptsLikeARestSignInAndRemembersOnlyWithATicket()
+    {
+        var store = new MemoryStore();
+        var auth = new UbisoftAuthentication(new UbisoftApi(new HttpClient()), store);
+
+        await auth.SignInWithBrowserSession(JsonSerializer.SerializeToElement(SessionPayload()));
+
+        Assert.Equal(AuthenticationStatus.LoggedIn, auth.AuthenticationStatus);
+        Assert.Equal("login-secret", auth.Session!.Ticket);
+        Assert.NotNull(store.Session);
+
+        var noTicketStore = new MemoryStore();
+        var noTicketAuth = new UbisoftAuthentication(new UbisoftApi(new HttpClient()), noTicketStore);
+
+        await noTicketAuth.SignInWithBrowserSession(JsonSerializer.SerializeToElement(SessionPayload(remember: null)));
+
+        Assert.Equal(AuthenticationStatus.LoggedIn, noTicketAuth.AuthenticationStatus);
+        Assert.True(string.IsNullOrEmpty(noTicketAuth.Session!.RememberMeTicket));
+        Assert.Null(noTicketStore.Session);
+    }
     [Fact]
     public async Task ProtectedStoreDoesNotWritePlainTokensOrPasswords()
     {

@@ -81,6 +81,29 @@ public sealed class GameInfoDetailsTests
     }
 
     [Fact]
+    public void FinishedStoreRequestPicksUpAStorePageLinkThatOnlyItResolved()
+    {
+        var viewModel = CreateViewModel();
+        typeof(GameInfoViewModel).GetField("_game", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(viewModel, Game("game", "Title"));
+        var stub = UseDetails(viewModel, new LauncherGameDetails());
+        Assert.False(viewModel.CanViewStore);
+        var changes = new List<string?>();
+        viewModel.PropertyChanged += (_, args) => changes.Add(args.PropertyName);
+        var method = typeof(GameInfoViewModel).GetMethod("ApplyStoreDetails", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        // Ubisoft's catalog request behind GetStoreProductDetails is also what fills GetStorePageUri's
+        // cache, so the link only appears once that same request has completed.
+        stub.StorePageUri = new Uri("https://store.ubisoft.com/us/trackmania/123.html");
+        method.Invoke(viewModel, [null]);
+
+        Assert.True(viewModel.CanViewStore);
+        Assert.Equal(stub.StorePageUri, viewModel.StorePageUri);
+        Assert.Contains(nameof(GameInfoViewModel.StorePageUri), changes);
+        Assert.Contains(nameof(GameInfoViewModel.CanViewStore), changes);
+    }
+
+    [Fact]
     public void LastUpdatedUsesSavedTimestampInLocalTime()
     {
         var viewModel = CreateViewModel();
@@ -125,9 +148,13 @@ public sealed class GameInfoDetailsTests
     };
 
     // The page only asks the owning provider for local details.
-    private static void UseDetails(GameInfoViewModel viewModel, LauncherGameDetails details) =>
+    private static StubDetails UseDetails(GameInfoViewModel viewModel, LauncherGameDetails details)
+    {
+        var stub = new StubDetails(details);
         typeof(GameInfoViewModel).GetField("_details", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(viewModel, new StubDetails(details));
+            .SetValue(viewModel, stub);
+        return stub;
+    }
 
     private sealed class StubDetails(LauncherGameDetails details) : IGameDetailsSource
     {
@@ -137,9 +164,10 @@ public sealed class GameInfoDetailsTests
         public LauncherGameDetails? GetGameDetails(string appName) => details;
         public Task<long?> GetGamePlaytimeSeconds(string appName, CancellationToken cancellationToken = default) =>
             Task.FromResult<long?>(null);
+        public Uri? StorePageUri { get; set; }
         public Task<StoreProductDetails?> GetStoreProductDetails(string appName, CancellationToken cancellationToken = default) =>
             Task.FromResult<StoreProductDetails?>(null);
-        public Uri? GetStorePageUri(string appName) => null;
+        public Uri? GetStorePageUri(string appName) => StorePageUri;
     }
 
     private static void Apply(GameInfoViewModel viewModel, string method, object argument) =>

@@ -126,6 +126,26 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
         ClearPendingSignIn();
     }
 
+    /// <summary>
+    /// Completes sign-in from the embedded browser login's own session response (the JSON body of its
+    /// <c>POST /v3/profiles/sessions</c> call, the same endpoint and shape <see cref="SignIn"/> uses).
+    /// There is no typed password to remember here, so a silent reconnect on a later launch relies on
+    /// the session's own remember-me ticket; if that has also expired, the browser login reopens.
+    /// </summary>
+    public async Task SignInWithBrowserSession(JsonElement sessionJson, CancellationToken token = default)
+    {
+        await _gate.WaitAsync(token);
+        try
+        {
+            var session = UbisoftSession.Parse(sessionJson, remember: true);
+            await Adopt(session, remember: !string.IsNullOrEmpty(session.RememberMeTicket), token);
+            credentials?.Delete();
+            ClearPendingSignIn();
+            log?.Information("Ubisoft: signed in through the browser login");
+        }
+        finally { _gate.Release(); }
+    }
+
     private void ClearPendingSignIn()
     {
         _pendingEmail = "";
