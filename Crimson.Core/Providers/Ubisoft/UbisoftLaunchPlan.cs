@@ -59,6 +59,9 @@ public sealed record UbisoftLaunchPlan(uint ProductId, string InstallPath, strin
     /// <summary>Ends with a separator.</summary>
     public string SaveDirectory { get; init; } = "";
 
+    /// <summary>The session the game gets when Ubisoft cannot be reached at launch.</summary>
+    public UbisoftPcSession? OfflineSession { get; init; }
+
     /// <summary>Picks the executable the official client would start.</summary>
     /// <exception cref="InvalidOperationException">No configured executable exists in the installation.</exception>
     public static UbisoftLaunchPlan Resolve(UbisoftInstalledGame installed, UbisoftOwnedProduct product,

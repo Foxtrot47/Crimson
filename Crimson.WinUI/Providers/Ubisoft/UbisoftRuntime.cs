@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Net.Http;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
@@ -10,29 +11,57 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Crimson.Providers.Ubisoft.Protocol;
+using Crimson.Resources;
 using Microsoft.Win32.SafeHandles;
 using Serilog;
 using static Crimson.Providers.Ubisoft.Protocol.UbisoftWire;
 
 namespace Crimson.Providers.Ubisoft;
 
-public sealed class UbisoftRuntime(UbisoftApi api, IUbisoftTickets tickets, ILogger log, string providerRoot) : IUbisoftRuntime
+public sealed class UbisoftRuntime(UbisoftApi api, IUbisoftTickets tickets, UbisoftActivationCache activations, ILogger log,
+    string providerRoot) : IUbisoftRuntime
 {
     public async Task<IUbisoftRunningGame> Start(UbisoftSession session, UbisoftLaunchPlan plan, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (!File.Exists(plan.Executable)) throw new FileNotFoundException("The game executable does not exist.");
-        var profile = await api.Get(session, "/v3/users/me", token);
-        if (!profile.TryGetProperty("userId", out var user) || user.GetString() != session.UserId)
-            throw new InvalidOperationException("Ubisoft account identity could not be validated.");
-        var pc = await tickets.GetPcSession(session.Ticket, session.SessionId, plan.ProductId, token);
+        if (!File.Exists(plan.Executable)) throw new UbisoftLaunchException(UiStrings.UbisoftLaunchExecutableMissing);
+        UbisoftAccount account;
+        UbisoftPcSession pc;
+        try
+        {
+            var profile = await api.Get(session, "/v3/users/me", token);
+            if (!profile.TryGetProperty("userId", out var user) || user.GetString() != session.UserId)
+                throw new UbisoftLaunchException(UiStrings.UbisoftReconnectAccount);
+            account = UbisoftAccount.FromProfile(session.UserId, profile);
+            pc = await tickets.GetPcSession(session.Ticket, session.SessionId, plan.ProductId, token);
+        }
+        catch (Exception error) when (plan.OfflineSession is not null && IsUnreachable(error, token))
+        {
+            // Ubisoft Connect's offline mode: the game starts from the stored sign-in and cached ownership.
+            log.Information("Ubisoft is unreachable ({ErrorType}); starting product {ProductId} offline",
+                error.GetType().Name, plan.ProductId);
+            account = UbisoftAccount.FromSession(session);
+            pc = plan.OfflineSession;
+        }
         token.ThrowIfCancellationRequested();
         Directory.CreateDirectory(plan.SaveDirectory);
-        var protocol = new UbisoftGameSession(session, plan, pc, profile, tickets);
-        var running = new Running(api, log, session, plan.ProductId, protocol, Path.GetFullPath(providerRoot), token);
+        var protocol = new UbisoftGameSession(session, plan, pc, account, tickets, activations);
+        var running = new Running(api, log, session, plan.ProductId, protocol, pc.Offline, Path.GetFullPath(providerRoot), token);
         try { running.Start(plan); return running; }
         catch { await running.DisposeAsync(); throw; }
     }
+
+    /// <summary>
+    /// No answer from Ubisoft at all: a transport failure or a timeout. An HTTP status or a refused Demux sign-in
+    /// means Ubisoft answered, so the launch fails instead of going offline.
+    /// </summary>
+    internal static bool IsUnreachable(Exception error, CancellationToken token) => error switch
+    {
+        HttpRequestException { StatusCode: null } => true,
+        UbisoftDemuxException { Reason: UbisoftDemuxFailure.Closed or UbisoftDemuxFailure.Timeout, AuthenticationFailed: false } => true,
+        OperationCanceledException => !token.IsCancellationRequested,
+        _ => false
+    };
 
     private sealed class Running : IUbisoftRunningGame
     {
@@ -41,6 +70,7 @@ public sealed class UbisoftRuntime(UbisoftApi api, IUbisoftTickets tickets, ILog
         private readonly UbisoftSession _login;
         private readonly uint _productId;
         private readonly UbisoftGameSession _protocol;
+        private readonly bool _offline;
         private readonly string _root;
         private readonly CancellationTokenSource _stop;
         private readonly ConcurrentDictionary<NamedPipeServerStream, byte> _pipes = new();
@@ -57,13 +87,14 @@ public sealed class UbisoftRuntime(UbisoftApi api, IUbisoftTickets tickets, ILog
         private bool _playSessionStarted;
         public Task Completion => _done.Task;
         internal Running(UbisoftApi api, ILogger log, UbisoftSession login, uint productId,
-            UbisoftGameSession protocol, string root, CancellationToken token)
-        { _api = api; _log = log; _login = login; _productId = productId; _protocol = protocol; _root = root; _stop = CancellationTokenSource.CreateLinkedTokenSource(token); }
+            UbisoftGameSession protocol, bool offline, string root, CancellationToken token)
+        { _api = api; _log = log; _login = login; _productId = productId; _protocol = protocol; _offline = offline; _root = root; _stop = CancellationTokenSource.CreateLinkedTokenSource(token); }
         internal void Start(UbisoftLaunchPlan plan)
         {
             _executable = Path.GetFullPath(plan.Executable);
             _installRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(plan.InstallPath));
-            string[] names = ["game_start_ipc_pipe_", "uplay_api_process_ipc_pipe_", "uplay_ipc_pipe_", "uplay_aux_ipc_pipe_",
+            // The game registers directly because UbisoftProcess supplies the starter's environment; nothing opens game_start.
+            string[] names = ["uplay_api_process_ipc_pipe_", "uplay_ipc_pipe_", "uplay_aux_ipc_pipe_",
                 "uplay_service_ipc_pipe_", "upc_api_process_ipc_pipe_standard", "uplay_protocol_ipc_pipe_", "uplay_overlay_ipc_pipe_",
                 "orbit_ipc_pipe_", "uplay_crash_reporter_ipc_pipe_"];
             var prefix = $"terminal_{Process.GetCurrentProcess().SessionId}_";
@@ -73,8 +104,9 @@ public sealed class UbisoftRuntime(UbisoftApi api, IUbisoftTickets tickets, ILog
             _stop.Token.ThrowIfCancellationRequested();
             _startup.Start(plan.Executable, plan.Arguments, plan.WorkingDirectory);
             _workers.Add(WatchStartup());
-            _heartbeat = Heartbeat();
-            _log.Information("Ubisoft runtime bridge started for product {ProductId}", _productId);
+            // Offline there is no play session to report.
+            if (!_offline) _heartbeat = Heartbeat();
+            _log.Information("Ubisoft runtime bridge started for product {ProductId}{Mode}", _productId, _offline ? " offline" : "");
         }
         private NamedPipeServerStream CreatePipe(string name, bool first)
         {
@@ -88,20 +120,14 @@ public sealed class UbisoftRuntime(UbisoftApi api, IUbisoftTickets tickets, ILog
         }
 
         /// <summary>The session carries account identity and a uplay_pc ticket, so only the game's own processes
-        /// under this installation (or the starter) may connect.</summary>
-        private bool IsAllowedClient(NamedPipeServerStream pipe)
+        /// under this installation may connect.</summary>
+        private bool IsAllowedClient(string kind, NamedPipeServerStream pipe)
         {
             if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out var pid)) return false;
-            try
-            {
-                using var process = Process.GetProcessById((int)pid);
-                return IsOwnedProcess(process);
-            }
-            catch (Exception error) when (error is ArgumentException or InvalidOperationException or
-                System.ComponentModel.Win32Exception or NotSupportedException)
-            {
-                return false;
-            }
+            if (IsOwnedProcess((int)pid)) return true;
+            _log.Warning("Ubisoft runtime refused a {Pipe} client: pid {Pid} ({Image})", kind, pid,
+                ImagePath((int)pid, new char[ImagePathCapacity]) ?? "unreadable");
+            return false;
         }
         private async Task Accept(string kind, string name, NamedPipeServerStream pipe)
         {
@@ -110,7 +136,7 @@ public sealed class UbisoftRuntime(UbisoftApi api, IUbisoftTickets tickets, ILog
                 while (!_stop.IsCancellationRequested)
                 {
                     await pipe.WaitForConnectionAsync(_stop.Token);
-                    if (!IsAllowedClient(pipe))
+                    if (!IsAllowedClient(kind, pipe))
                     {
                         _pipes.TryRemove(pipe, out _);
                         pipe.Dispose();
@@ -160,7 +186,6 @@ public sealed class UbisoftRuntime(UbisoftApi api, IUbisoftTickets tickets, ILog
             {
                 var response = await Respond(kind, await ReadFrame(pipe, _stop.Token));
                 if (response is not null) await WriteFrame(pipe, response, _stop.Token);
-                if (kind == "uplay_api_process_ipc_pipe_") _startup.SignalReady();
                 // Unimplemented auxiliary traffic is drained, never replayed from a capture.
             }
         }
@@ -168,7 +193,6 @@ public sealed class UbisoftRuntime(UbisoftApi api, IUbisoftTickets tickets, ILog
         {
             switch (kind)
             {
-                case "game_start_ipc_pipe_": return _protocol.GameStartResponse(request);
                 case "uplay_api_process_ipc_pipe_": return RegisterGameProcess(request);
                 case "uplay_ipc_pipe_": return _protocol.SessionResponse(request);
                 case "uplay_aux_ipc_pipe_":
@@ -187,7 +211,7 @@ public sealed class UbisoftRuntime(UbisoftApi api, IUbisoftTickets tickets, ILog
         private void RegisterProcess(int pid)
         {
             var process = Process.GetProcessById(pid); // retain a handle before the starter exits
-            if (!IsOwnedProcess(process) || _registered.Count >= 16)
+            if (!IsOwnedProcess(pid) || _registered.Count >= 16)
             {
                 process.Dispose();
                 throw new InvalidDataException("The registering process does not belong to this installation.");
@@ -195,25 +219,48 @@ public sealed class UbisoftRuntime(UbisoftApi api, IUbisoftTickets tickets, ILog
             _registered[pid] = process;
             _ = process.Handle;
             var generation = Interlocked.Increment(ref _activeGeneration);
+            _log.Information("Ubisoft game process {Pid} registered", pid);
             _workers.Add(WatchActive(process, generation));
         }
 
-        private bool IsOwnedProcess(Process process)
+        /// <summary>
+        /// EasyAntiCheat strips memory-read access from handles to the game it protects, so the image path is read with
+        /// limited query access, never through <see cref="Process.MainModule"/>.
+        /// </summary>
+        private bool IsOwnedProcess(int pid, char[]? buffer = null)
         {
+            if (!ProcessIdToSessionId((uint)pid, out var session) || session != CurrentSession) return false;
+            if (ImagePath(pid, buffer ?? new char[ImagePathCapacity]) is not { } image) return false;
             try
             {
-                if (process.SessionId != Process.GetCurrentProcess().SessionId) return false;
-                var image = process.MainModule?.FileName;
-                if (image is not { Length: > 0 }) return false;
                 var full = Path.GetFullPath(image);
                 return string.Equals(full, _executable, StringComparison.OrdinalIgnoreCase) ||
                     full.StartsWith(_installRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
             }
-            catch (Exception error) when (error is ArgumentException or InvalidOperationException or
-                System.ComponentModel.Win32Exception or NotSupportedException or IOException)
+            catch (Exception error) when (error is ArgumentException or NotSupportedException or IOException)
             {
                 return false;
             }
+        }
+
+        private static string? ImagePath(int pid, char[] buffer)
+        {
+            using var handle = OpenProcess(QueryLimitedInformation, false, (uint)pid);
+            if (handle.IsInvalid) return null;
+            var length = buffer.Length;
+            return QueryFullProcessImageName(handle, 0, buffer, ref length) ? new string(buffer, 0, length) : null;
+        }
+
+        /// <summary>Whether any process of this installation still runs in this session, such as EAC.exe or the game it starts.</summary>
+        private bool InstallationRunning()
+        {
+            var buffer = new char[ImagePathCapacity];
+            var running = false;
+            foreach (var process in Process.GetProcesses())
+            {
+                using (process) running = running || IsOwnedProcess(process.Id, buffer);
+            }
+            return running;
         }
 
         /// <summary>Ends every process this runtime started when the bridge can no longer serve it.</summary>
@@ -235,9 +282,12 @@ public sealed class UbisoftRuntime(UbisoftApi api, IUbisoftTickets tickets, ILog
                 try
                 {
                     await process.WaitForExitAsync(_stop.Token);
-                    _log.Information("Ubisoft game process exited ({ExitCode})", process.ExitCode);
-                    // EAC may replace a bootstrap process; a subsequent registration wins over this exit.
+                    _log.Information("Ubisoft game process {Pid} exited ({ExitCode})", process.Id, process.ExitCode);
+                    // The registering process hands off to EAC.exe, which starts the protected game; that game registers
+                    // again once EAC is up. Serve until it does or until no process of the installation remains.
                     await Task.Delay(TimeSpan.FromSeconds(15), _stop.Token);
+                    while (generation == Volatile.Read(ref _activeGeneration) && InstallationRunning())
+                        await Task.Delay(TimeSpan.FromSeconds(2), _stop.Token);
                     if (generation == Volatile.Read(ref _activeGeneration)) _done.TrySetResult();
                 }
                 catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
@@ -258,10 +308,10 @@ public sealed class UbisoftRuntime(UbisoftApi api, IUbisoftTickets tickets, ILog
                     if (Volatile.Read(ref _connections) == 0)
                     {
                         _startup.Terminate();
-                        FailWith(Crimson.Resources.UiStrings.UbisoftLegacyLauncherRequired);
+                        FailWith(UiStrings.UbisoftLegacyLauncherRequired);
                         return;
                     }
-                    Fail("Game registration", new TimeoutException());
+                    Fail("Game registration", new TimeoutException(), UiStrings.UbisoftGameRegistrationTimedOut);
                 }
                 await exit;
             }
@@ -286,14 +336,21 @@ public sealed class UbisoftRuntime(UbisoftApi api, IUbisoftTickets tickets, ILog
         {
             _log.Warning("Ubisoft runtime stopped: {Reason}", message);
             TerminateOwnedProcesses();
-            _done.TrySetException(new InvalidOperationException(message));
+            _done.TrySetException(new UbisoftLaunchException(message));
         }
-        private void Fail(string stage, Exception error)
+        private void Fail(string stage, Exception error, string? message = null)
         {
             var reason = error is UbisoftActivationException activation ? activation.Result.ToString() : error.GetType().Name;
             _log.Warning("Ubisoft runtime {Stage} failed: {Reason}", stage, reason);
             TerminateOwnedProcesses();
-            _done.TrySetException(new InvalidOperationException($"Ubisoft {stage} failed: {reason}."));
+            message ??= error switch
+            {
+                UbisoftActivationException { Result: UbisoftActivationResult.ExceededActivations } => UiStrings.UbisoftActivationLimitReached,
+                UbisoftActivationException => UiStrings.UbisoftActivationFailed,
+                UbisoftLaunchException launch => launch.Message,
+                _ => UiStrings.UbisoftGameConnectionFailed
+            };
+            _done.TrySetException(new UbisoftLaunchException(message));
         }
         public async ValueTask DisposeAsync()
         {
@@ -317,6 +374,17 @@ public sealed class UbisoftRuntime(UbisoftApi api, IUbisoftTickets tickets, ILog
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint processId);
+        private const uint QueryLimitedInformation = 0x1000;
+        private const int ImagePathCapacity = 32768;
+        private static readonly uint CurrentSession = (uint)Process.GetCurrentProcess().SessionId;
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern SafeProcessHandle OpenProcess(uint access, bool inherit, uint processId);
+        [DllImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool QueryFullProcessImageName(SafeProcessHandle process, uint flags, char[] name, ref int size);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool ProcessIdToSessionId(uint processId, out uint sessionId);
 
         /// <summary>Listeners can add handlers while the snapshot is awaited; repeat until the bag stops growing.</summary>
         private async Task DrainWorkersAsync()

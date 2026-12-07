@@ -29,7 +29,7 @@ because proto3 services omit a zero ID.
 | --- | --- |
 | `ownership_service` | `Initialize` returns every product of the account (about 450 KB) with its full YAML configuration, latest manifest, download ID, branches, associations, ownership, type and state. It also issues ownership tokens (`f28` → `f27`), uplay_pc tickets and session product lists. CD keys (`f2`) and encryption keys (`f24`) are stripped as soon as the reply is parsed. |
 | `download_service` | Initialised with an ownership token. Returns signed CDN URLs for `manifests/<id>.manifest`, `.metadata`, `.licenses` and `slices_v3/<shard>/<SHA1>`, one URL list per path in request order, at most 64 paths per request. |
-| `denuvo_service` | Relays the game's encoded challenge and returns Ubisoft's answer. There is no automatic retry; identical challenges share one task per launch. |
+| `denuvo_service` | Relays the game's encoded challenge and returns Ubisoft's answer. There is no automatic retry. The aux request is `getCachedOrFreshTokenReq`, so the issued token is kept per account and product in `activations/` (protected like the session) and answers later launches whatever their challenge, as Ubisoft Connect does. Watch Dogs 2 sends a new challenge on every launch. `invalidateCachedTokenReq`, which has no reply, deletes the stored token. A launch issues at most twice. |
 | `cloudsave_service` | Signs PUT/GET/DELETE requests for save objects. |
 
 The flow-controlled configuration catalog stream, `catalog.bin`, `manifests.json`, `metadata.json`
@@ -46,6 +46,13 @@ Titles, descriptions and artwork come from each product's configuration (`Ubisof
 - names are localised through `localizations.<locale>` and then `default`;
 - the locale is matched exactly first, then by language prefix, following the app's UI language;
 - images are served from `https://static3.cdn.ubi.com/orbit/uplay_launcher_3_0/assets/`.
+
+The game page adds `UbisoftGameCatalog` data from the Ubisoft Connect GraphQL gateway
+(`POST /v1/profiles/me/uplay/graphql`, `game(spaceId)`): release date, localised description
+(`Ubi-LocaleCode`), website and `viewer.meta.playTime` (seconds; null for games Ubisoft never
+timed). The gateway has no developer, publisher, genre or screenshot fields, so the publisher comes
+from the configuration's `installer.publisher`. Most manifests carry no version string; the installed
+build shows the first 12 hex digits of the manifest ID.
 
 A cold start uses the cache.
 
@@ -130,7 +137,7 @@ Transfer samples feed the Downloads page and graph exactly as Epic's do.
 | Repair | Verify, then download files that failed, then re-apply pending system setup. |
 | Import | Candidates come from `HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\<id>\InstallDir` or a picked folder. Sizes are compared with the manifest selection. The import records the build the selection came from and marks `NeedsRepair` when files differ, then queues a Verify. |
 | Move | `Directory.Move` on the same volume; otherwise copy, verify, then delete. The destination is durably recorded before the source is removed, and a failed record write rolls the move back. The folder keeps its name in the new parent. The registry is rewritten. |
-| Uninstall | Deletes the selection's files, `.Crimson`, empty folders and the runtime DLLs Crimson copied. Registry keys are removed through one elevated setup. With the last Ubisoft game, `Launcher\InstallDir` is removed too, but only while it still points at a Crimson runtime folder. User files stay. The manifest's `uninstallRuns` (the official client's uninstallers) are not run. |
+| Uninstall | Deletes the selection's files, `.Crimson`, empty folders and the runtime DLLs Crimson copied. Registry keys are removed through one elevated setup. With the last Ubisoft game, `Launcher\InstallDir` is removed too, but only while it still points at a Crimson runtime folder. User files stay. The manifest's `uninstallRuns` (the official client's uninstallers) are not run. Like Epic it fails closed: without the manifest (or that of another installation whose folder contains this one or lies inside it) nothing is deleted; the other installation's files are left in place; a file that cannot be deleted fails the operation, keeps the record and marks it `NeedsRepair`. |
 
 ## System setup (one UAC prompt for registry changes)
 
@@ -172,6 +179,10 @@ so. The next launch or repair offers the prompt again. A launch is not started w
 without the runtime folder value or the game's registry keys the game fails on its own, so Crimson reports
 `UbisoftLaunchNeedsAdministrator` instead.
 
+A launch is also refused, with `UbisoftFinishOperationsBeforePlaying`, while an operation for the game or one
+of its add-ons (configuration `addons` and product associations) runs or is queued. Operations queued while
+launch setup runs wait for it to finish.
+
 ## Launch
 
 `UbisoftLaunchPlan` takes the first `start_game.online` executable, or else the first `offline` one,
@@ -184,6 +195,20 @@ in `.Crimson/ubisoft-runtime.json`: `uplay_r1*.dll` and `uplay_aux_r1*.dll` for 
 `uplay_r2*.dll` for the R2 SDK (`upc_r2_loader64.dll`, e.g. Trackmania). A game counts as using the modern
 runtime when a bounded search of the install tree finds `uplay_r1_loader*`, `uplay_r2_loader*`,
 `upc_r1_loader*` or `upc_r2_loader*`.
+
+Crimson starts the game itself, without `UbisoftGameLauncher.exe`. Every runtime (`uplay_r1`, `uplay_aux_r1`,
+`uplay_r2`) asks that starter to restart the game unless `UPLAY_ARGUMENTS` is set in the game's environment (UPLAY_Start
+at `0x18000A550` in the bundled `uplay_r164.dll`). The starter sets `UPLAY_ARGUMENTS` and `UPC_GAME_STARTER_RUNNING=TRUE`
+before it creates the game, and `UbisoftProcess` sets the same two variables (`UPLAY_ARGUMENTS=-uplay_overlay_no_ui`,
+because Crimson has no overlay) and inherits no handles. The game then opens the aux and `uplay_api_process` pipes
+directly and registers with `f5 = 1`. Without the variables, Watch Dogs 2 exits about 2 s after starting, having
+connected to no pipe.
+
+With EasyAntiCheat, the game that registers first exits right after the session reply, while its activation request is
+still in flight. It has started `EAC.exe`, and `EAC.exe` starts the protected game, which connects and registers again.
+The bridge keeps serving while any process of the installation runs, so it doesn't close its pipes during EAC's startup.
+Pipe clients are identified with `QueryFullProcessImageName` under limited query access, because EAC strips memory-read
+access from handles to the game it protects. Refused clients are logged.
 
 The game session uses named pipes, a session generated from the ownership product list, a live
 uplay_pc ticket and the Denuvo relay. One Ubisoft title runs at a time. Pipe clients are restricted to
@@ -204,6 +229,13 @@ It also carries each consumable's balance. Requests are answered as follows:
 - **Achievements:** a list request returns an empty list; image and unlock requests are answered "unavailable" rather than reported as successful.
 - **Product list:** returns the game, its owned released add-ons and its consumables. It is answered only for the signed-in account.
 
+**Offline.** When Ubisoft gives no answer at launch (a transport error or a timeout, not an HTTP status or a refused
+sign-in), the game starts the way Ubisoft Connect's offline mode does: `InitRsp.connected = false`,
+`isInOfflineMode = true`, no `upcTicket`, the account from the stored sign-in, and owned products from the cached
+ownership list. There is no play-session heartbeat. A Denuvo game starts offline only with an activation cached by an
+earlier online launch; without one, the launch fails asking to go online. Saves made offline stay marked dirty and
+upload after the next game session that ends online.
+
 ## Cloud saves
 
 These apply to products whose configuration says `cloud_saves: yes`. Local saves live in
@@ -215,8 +247,13 @@ writes a save.
 | Before launch | `GET /v1/profiles/<profile>/entities?name=upcCloudSaveUplayId_<product>`. Slots whose cloud hash or time differs from the last sync are downloaded, unless the local slot is dirty. If the local slot is dirty and the cloud copy changed, the shared conflict dialog decides. |
 | After exit | Each dirty slot is compressed (zlib) and `PUT` to a URL signed by `cloudsave_service`, with `Content-MD5`. The entity is then `PUT` with revision + 1, slot hash = lowercase MD5 hex of the uncompressed save, size, time and PC name. The flags are cleared. |
 
+A slot hash names a save in one of two ways. Ubisoft Connect lists the 32-hex-character id it writes into the save
+header at byte 8 (verified on both Watch Dogs 2 cloud slots; the id is not the MD5 of the save, and its algorithm is
+unknown). The game leaves those bytes zeroed in a save it has just written. Crimson's own uploads list the MD5.
+Downloads and comparisons accept either.
+
 Before any local save is overwritten, a backup is written to
-`savegames-backup/<product>/<timestamp>/`. Sync state is kept in `cloudsaves/<product>.json`.
+`savegames-backup/<account>/<product>/<timestamp>/` (retaining the latest 5 snapshots per account and product). Sync state is kept in `cloudsaves/<product>.json`.
 Storage is written before the entity, so the entity never points at missing bytes; the official client
 uses the opposite order. The exact revision and size semantics of the entity have not been confirmed
 against the live service.
@@ -233,6 +270,7 @@ Everything is under `%LOCALAPPDATA%\Crimson\providers\ubisoft\`:
 | `installed.json` | Installed products: folder, manifest, languages, chunks, completed prerequisites, pending setup |
 | `cloudsaves/<product>.json` | Last-synced cloud slot state |
 | `savegames/…`, `savegames-backup/…` | Local saves and backups taken before a cloud download replaced them |
+| `activations/<account>/<product>.dat` | The last Denuvo game token issued for the product, protected like the session |
 
 Per installation, `<install>/.Crimson/` holds the resume file and the record of copied runtime DLLs.
 
@@ -256,7 +294,9 @@ Crimson therefore keeps a session alive the same way:
 Extension is the primary path, which is why a running Crimson no longer asks for the password.
 The stored sign-in in `signin.dat` remains the fallback for a long absence - the same trade the
 official client makes with `ConnectSecureStorage.dat`. Disconnect stops the loop and deletes both
-files.
+files. It also ends a running Ubisoft game, because the game's IPC session belongs to the account.
+Activation tokens in `activations/` stay: they are keyed by account and are only served to the
+account that was issued them.
 
 `connect.ubisoft.com/api/sso/v1/refresh` is a different thing: it exchanges a valid session for a
 web `ssoId` used by `ssoSet.html` for the store, and does not renew the services session.

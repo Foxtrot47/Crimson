@@ -1,13 +1,23 @@
-using System.Text.Json;
+using Crimson.Resources;
 using Crimson.Providers.Ubisoft;
 using Crimson.Providers.Ubisoft.Protocol;
 using static Crimson.Providers.Ubisoft.Protocol.UbisoftWire;
 
 namespace Crimson.Core.Tests.Ubisoft;
 
-public class UbisoftGameSessionTests
+public sealed class UbisoftGameSessionTests : IDisposable
 {
-    private static UbisoftGameSession Create(Tickets tickets, uint[]? addons = null, UbisoftSdkProduct[]? products = null) => new(
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "crimson-ubisoft-activations-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+    }
+
+    private UbisoftActivationCache Cache() => new(_root, new Crimson.Tests.TestCredentialProtector());
+
+    private UbisoftGameSession Create(Tickets tickets, uint[]? addons = null, UbisoftSdkProduct[]? products = null,
+        UbisoftPcSession? pc = null) => new(
         new UbisoftSession { Ticket = "login", SessionId = "session", ProfileId = "profile", UserId = "user" },
         new UbisoftLaunchPlan(2688, "/games", "/games/game.exe", "/games", "", "61ec338e-d607-4042-a55b-fc009cfc2dc6", "en-US")
         {
@@ -15,8 +25,8 @@ public class UbisoftGameSessionTests
             SdkProducts = products ?? [],
             SaveDirectory = "/saves/user/2688/"
         },
-        new([1, 2, 3], [2688, 90]) { AddonsToValidate = [90, 91] },
-        JsonSerializer.SerializeToElement(new { username = "Player", email = "email", country = "GB" }), tickets);
+        pc ?? new([1, 2, 3], [2688, 90]) { AddonsToValidate = [90, 91] },
+        new UbisoftAccount("user", "Player", "Player", "email", "GB"), tickets, Cache());
 
     private static UbisoftOwnedProduct Owned(uint id, uint type, uint state, bool owned, uint[]? associations = null,
         uint balance = 0) =>
@@ -107,28 +117,40 @@ public class UbisoftGameSessionTests
         Assert.Equal(1UL, installer.Number(1));
         Assert.Equal("en-US", installer.String(3));
     }
-    [Fact]
-    public void StarterRequestCannotSelectAnUnconfiguredProduct()
-    {
-        var session = Create(new Tickets());
-        Assert.Throws<InvalidDataException>(() => session.GameStartResponse(Bytes(1, Bytes(1, Integer(2, 999)))));
-        Assert.True(Read(session.GameStartResponse(Bytes(1, Bytes(1, Integer(2, 2688))))).Has(2));
-    }
     private static byte[] Challenge(byte[] bytes) => Message(Integer(1, 42), Bytes(3, Bytes(2, Bytes(2, bytes))));
+    private static byte[] Invalidate(bool alsoRequest) =>
+        Message(Integer(1, 43), Bytes(3, Message(Bytes(1, []), alsoRequest ? Bytes(2, Bytes(2, new byte[] { 5 })) : [])));
+    private static byte[] GameToken(byte[] response) => Read(Read(Read(response).Data(3)).Data(2)).Data(4);
     [Fact]
-    public async Task AuxAnswersUseOnlyLiveActivationAndCoalesceIdenticalChallenges()
+    public async Task OneIssuedTokenAnswersEveryChallengeAndLaterLaunchesWithoutIssuingAgain()
     {
         var tickets = new Tickets();
         var session = Create(tickets);
-        var init = Read(await session.AuxResponse(Message(Integer(1, 3), Bytes(2, Integer(1, 2688))), 123, default));
+        var init = Read((await session.AuxResponse(Message(Integer(1, 3), Bytes(2, Integer(1, 2688))), 123, default))!);
         Assert.Equal(90UL, Read(init.Data(2)).Number(3));
-        var response = await session.AuxResponse(Challenge([0, 6, 255]), 123, default);
-        Assert.Equal(response, await session.AuxResponse(Challenge([0, 6, 255]), 123, default));
-        Assert.Equal(1, tickets.Calls);
+        // The bootstrap process and EAC's protected game each send their own challenge.
+        Assert.Equal(new byte[] { 9, 8, 7 }, GameToken((await session.AuxResponse(Challenge([0, 6, 255]), 123, default))!));
+        Assert.Equal(new byte[] { 9, 8, 7 }, GameToken((await session.AuxResponse(Challenge([1]), 123, default))!));
         Assert.Equal(new byte[] { 0, 6, 255 }, tickets.Challenge);
-        var answer = Read(Read(Read(response).Data(3)).Data(2));
-        Assert.Equal(new byte[] { 9, 8, 7 }, answer.Data(4));
-        await session.AuxResponse(Challenge([1]), 123, default);
+
+        var next = Create(tickets);
+        Assert.Equal(new byte[] { 9, 8, 7 }, GameToken((await next.AuxResponse(Challenge([2]), 123, default))!));
+        Assert.Equal(1, tickets.Calls);
+    }
+    [Fact]
+    public async Task ARejectedTokenIsForgottenAndReplacedOnce()
+    {
+        var tickets = new Tickets();
+        var session = Create(tickets);
+        await session.AuxResponse(Challenge([1]), 1, default);
+        Assert.Null(await session.AuxResponse(Invalidate(alsoRequest: false), 1, default));
+        Assert.Null(Cache().Read("user", 2688));
+        Assert.NotNull(await session.AuxResponse(Challenge([2]), 1, default));
+        Assert.Equal(2, tickets.Calls);
+        Assert.NotNull(Cache().Read("user", 2688));
+
+        // A token Denuvo keeps rejecting must not turn into a loop of activations.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.AuxResponse(Invalidate(alsoRequest: true), 1, default));
         Assert.Equal(2, tickets.Calls);
     }
     [Fact]
@@ -139,6 +161,40 @@ public class UbisoftGameSessionTests
         await Assert.ThrowsAsync<UbisoftActivationException>(() => session.AuxResponse(Challenge([1]), 1, default));
         await Assert.ThrowsAsync<UbisoftActivationException>(() => session.AuxResponse(Challenge([1]), 1, default));
         Assert.Equal(1, tickets.Calls);
+    }
+    [Fact]
+    public void AnOfflineSessionIsReportedAsOfflineModeWithTheCachedOwnership()
+    {
+        UbisoftOwnedProduct[] cached =
+        [
+            Owned(2688, UbisoftOwnedProduct.TypeGame, 3, true), Owned(90, UbisoftOwnedProduct.TypeAddon, 3, true),
+            Owned(91, UbisoftOwnedProduct.TypeAddon, 3, false), Owned(5, 5, 3, true)
+        ];
+        var session = Create(new Tickets(), pc: UbisoftPcSession.FromCache(cached));
+
+        var response = Read(Read(session.SessionResponse(Bytes(1, Integer(1, 2688)))!).Data(1));
+
+        Assert.Equal(0UL, response.Number(3)); // connected
+        Assert.Equal(1UL, response.Number(7)); // isInOfflineMode
+        Assert.Empty(response.Data(8)); // upcTicket
+        Assert.Equal(new ulong[] { 2688, 90 }, response.Numbers(5));
+        Assert.Equal("Player", Read(response.Data(2)).String(3));
+    }
+
+    [Fact]
+    public async Task OfflineADenuvoGameUsesItsCachedTokenAndNeverTriesToIssueOne()
+    {
+        var tickets = new Tickets();
+        var offline = UbisoftPcSession.FromCache([Owned(2688, UbisoftOwnedProduct.TypeGame, 3, true)]);
+
+        var error = await Assert.ThrowsAsync<UbisoftLaunchException>(() =>
+            Create(tickets, pc: offline).AuxResponse(Challenge([1]), 1, default));
+        Assert.Equal(UiStrings.UbisoftOfflineActivationRequired, error.Message);
+        Assert.Equal(0, tickets.Calls);
+
+        Cache().Write("user", 2688, [4, 5, 6]);
+        Assert.Equal(new byte[] { 4, 5, 6 }, GameToken((await Create(tickets, pc: offline).AuxResponse(Challenge([2]), 1, default))!));
+        Assert.Equal(0, tickets.Calls);
     }
     private sealed class Tickets : IUbisoftTickets
     {

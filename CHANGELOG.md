@@ -4,29 +4,31 @@ Release notes are taken from the matching entry here, so every release needs one
 
 ## [Unreleased]
 
-- Library cards show the cover, title and the game's primary action on hover, so a game can be installed, updated, repaired or started without opening its page. A running operation takes that spot and shows its progress.
-- With no store connected, the library shows a card for each store with its logo and a Sign in button. The Accounts section in Settings shows each store's logo and who is signed in, with a single Sign in or Sign out button.
-- A saved Ubisoft sign-in shows the cached library at launch without waiting for Ubisoft to answer, and the library keeps its loading screen until every store has answered instead of briefly asking to connect a store.
-- One Import button replaces the per-store import buttons in the library. It opens a dialog with a card for each store: a connected store imports its installed games, and any other offers to sign in first.
-- Importing finds the games Ubisoft Connect already installed, from either of the registry views it writes, and imports the folder it reports instead of asking for one.
-- Signing in to a store opens a compact dialog headed by the store's logo and name with a close button. Epic's sign-in page fills it edge to edge instead of sitting clipped inside a frame, and Ubisoft's form sizes to whichever step is showing.
-- Sync cloud saves before launch and after exit for games that declare cloud save support.
-- Ask which copy survives when local and cloud saves diverge, with options to keep local, keep cloud, or skip.
-- Lock Play while a game runs unless it allows multiple instances, and show cloud save progress on the game page.
-- Track a game by its whole process tree, so sessions that hand off to another executable still upload saves when the game really exits.
-- Size content dialogs per dialog instead of forcing one width globally.
-- Drop the unused Windows AI/ML runtime payload from release assets.
-- Ubisoft Connect games install, update, verify, repair, import, move and uninstall from Crimson, with no Ubisoft Connect installation needed. Downloads appear on the Downloads page with speed and progress, and can be paused, resumed and cancelled.
-- Install languages: choose them in the install dialog and change them later in the game's properties. Crimson downloads only the files the chosen languages need.
-- Import from Ubisoft Connect: games already installed by the official client, or in any folder you pick, are added without downloading them again.
-- Ubisoft cloud saves sync before a game starts and after it exits. When both copies changed, you choose which to keep, and a local save is backed up before it is replaced.
-- Ubisoft games built on the newer R2 runtime, such as Trackmania, start from Crimson.
-- The Ubisoft library loads from Ubisoft's ownership service in about a second. Game names and artwork follow the app language.
-- The registry entries and prerequisites a Ubisoft game needs are applied after one administrator prompt per operation. The prompt covers registry changes; prerequisite installers run without elevation and may show their own Windows prompts. If you never approve the registry prompt, the game still installs, and the prompt is offered again at the next launch or repair. A Ubisoft game does not start until its setup prompt is approved, because without that setup it fails to start.
-- Ubisoft manifests are checked against their published ID before use, and resumed downloads verify completed files and partial slices instead of trusting the progress file.
-- The Ubisoft setup helper exchanges its request over a private pipe tied to the Crimson process, and never executes game-supplied programs as administrator.
-- Crimson points Ubisoft games at its runtime when you start a game, not when you install it, because Ubisoft Connect changes that setting whenever it runs. The administrator prompt appears only if the setting changed since the last launch. Uninstalling the last Ubisoft game removes the setting, unless Ubisoft Connect owns it.
-- Before an administrator prompt, Crimson shows what the prompt is for and opens the prompt from there, after a 3-second countdown or right away with **Continue**. If you decline the Windows prompt, Crimson stays on that screen and offers **Try again**; **Cancel** skips it.
+- Library cards show the cover, title and primary action on hover, so a game can be installed, updated, repaired or started without opening its page.
+- With no store connected, the library shows a Sign in card per store. Settings shows each store's logo and signed-in account.
+- A saved Ubisoft sign-in shows the cached library at launch, and the library waits for every store before offering to connect one.
+- One Import button opens a dialog with a card per store: a connected store imports its installed games, any other offers to sign in. Ubisoft Connect installs are found from either registry view.
+- Store sign-in opens a compact dialog headed by the store's logo.
+- Cloud saves sync before launch and after exit for games that declare support. When local and cloud copies diverge, choose keep local, keep cloud or skip.
+- Play is locked while a game runs unless it allows multiple instances, and the game page shows cloud save progress.
+- A game is tracked by its whole process tree, so saves upload when it really exits.
+- Content dialogs are sized individually.
+- The unused Windows AI/ML runtime is dropped from release assets.
+- Ubisoft Connect games install, update, verify, repair, import, move and uninstall from Crimson without Ubisoft Connect, with progress, pause, resume and cancel on the Downloads page.
+- Install languages are chosen in the install dialog and changed in the game's properties; only the files they need download.
+- Ubisoft games on the R1 and R2 runtimes, such as Watch Dogs 2 and Trackmania, start from Crimson, including EasyAntiCheat titles.
+- A Denuvo-protected game activates once: Crimson keeps the token and asks for a new one only when the game rejects it.
+- Ubisoft cloud saves, including those made by Ubisoft Connect, sync with a backup before a local save is replaced.
+- The Ubisoft library loads in about a second, with names and artwork in the app language.
+- Ubisoft registry entries and prerequisites are applied at launch after one administrator prompt per operation, explained first with a 3-second countdown (**Continue** skips it, **Cancel** skips setup). A Ubisoft game does not start until it is approved. Uninstalling the last Ubisoft game removes the setting, unless Ubisoft Connect owns it.
+- Ubisoft manifests are checked against their published ID, resumed downloads verify completed files, and the setup helper uses a private pipe and never executes game-supplied programs as administrator.
+- Ubisoft games offer Start menu and desktop shortcuts at install, and uninstalling one removes its shortcuts.
+- As with Epic, a Ubisoft game does not start while it or one of its add-ons has a running or queued operation. Uninstalling removes nothing without the game's file list, keeps the files of another installation in an overlapping folder, and fails, keeping the game, when a file cannot be deleted.
+- A Ubisoft game stays marked running until its saves have uploaded after exit, stays in the sidebar while it runs, and a failure after it started is shown instead of only logged. The Ubisoft library refreshes when it is older than 20 minutes and keeps its games when Ubisoft briefly returns an empty list.
+- Session renewals no longer reload the Ubisoft library, and a sign-in Ubisoft refuses signs the account out; a network error does not.
+- An Epic install, update or repair interrupted by a crash resumes on the next start, and cancelling an install deletes only files it wrote.
+- Game shortcuts open through the `crimson:` protocol instead of pointing at Crimson.exe, so Crimson no longer takes a game's icon in the taskbar and Task Manager. Existing shortcuts are converted on the next start.
+- Ubisoft games start without an internet connection, as in Ubisoft Connect's offline mode. A Denuvo game needs one earlier online start.
 
 ## [1.0.0] - 2026-10-23
 

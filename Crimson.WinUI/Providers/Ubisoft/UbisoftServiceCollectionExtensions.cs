@@ -37,8 +37,10 @@ public static class UbisoftServiceCollectionExtensions
             provider.GetRequiredService<IHttpClientFactory>().CreateClient("UbisoftCloudSaves"),
             provider.GetRequiredService<ILogger>()));
         services.AddSingleton<ICloudSaveConflictSource>(provider => provider.GetRequiredService<UbisoftCloudSaves>());
+        services.AddSingleton(provider => new UbisoftActivationCache(root, provider.GetRequiredService<ICredentialProtector>()));
         services.AddSingleton<IUbisoftRuntime>(provider => new UbisoftRuntime(provider.GetRequiredService<UbisoftApi>(),
-            provider.GetRequiredService<IUbisoftTickets>(), provider.GetRequiredService<ILogger>(), root));
+            provider.GetRequiredService<IUbisoftTickets>(), provider.GetRequiredService<UbisoftActivationCache>(),
+            provider.GetRequiredService<ILogger>(), root));
         services.AddSingleton(provider => new UbisoftInstallManager(provider.GetRequiredService<UbisoftAuthentication>(),
             provider.GetRequiredService<IUbisoftProductSource>(), provider.GetRequiredService<UbisoftInstalledStore>(),
             provider.GetRequiredService<IUbisoftSystemSetup>(), provider.GetRequiredService<IGameShortcutManager>(),

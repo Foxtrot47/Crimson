@@ -9,6 +9,17 @@ namespace Crimson.Providers.Ubisoft.Protocol;
 public sealed record UbisoftPcSession(byte[] PcTicket, IReadOnlyList<uint> OwnedProducts)
 {
     public IReadOnlyList<uint> AddonsToValidate { get; init; } = [];
+
+    /// <summary>Assembled from cached ownership because Ubisoft could not be reached; it carries no ticket.</summary>
+    public bool Offline { get; init; }
+
+    /// <summary>What Ubisoft Connect gives a game in offline mode: the cached ownership list and no <c>uplay_pc</c> ticket.</summary>
+    public static UbisoftPcSession FromCache(IReadOnlyList<UbisoftOwnedProduct> products) =>
+        new([], UbisoftTickets.SessionProducts(products, UbisoftOwnedProduct.TypeGame, UbisoftOwnedProduct.TypeAddon))
+        {
+            AddonsToValidate = UbisoftTickets.SessionProducts(products, UbisoftOwnedProduct.TypeAddon),
+            Offline = true
+        };
 }
 
 public interface IUbisoftTickets
