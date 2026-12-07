@@ -107,7 +107,9 @@ internal static class UbisoftWire
     }
     internal static byte[] Unframe(byte[] frame)
     {
-        if (frame.Length < 4 || BinaryPrimitives.ReadInt32BigEndian(frame) != frame.Length - 4)
+        if (frame.Length < 4) throw new InvalidDataException("Invalid nested frame size.");
+        var size = BinaryPrimitives.ReadInt32BigEndian(frame);
+        if (size is <= 0 or > MaximumFrameSize || size != frame.Length - 4)
             throw new InvalidDataException("Invalid nested frame size.");
         return frame[4..];
     }

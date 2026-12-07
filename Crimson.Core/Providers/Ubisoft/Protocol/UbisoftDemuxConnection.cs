@@ -1,9 +1,11 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.Authentication;
 using System.Text;
 using System.Threading;
@@ -37,11 +39,15 @@ internal sealed class UbisoftDemuxConnection : IAsyncDisposable
 
     private readonly Stream _stream;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private readonly object _stateLock = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly ConcurrentDictionary<uint, TaskCompletionSource<IReadOnlyList<Field>>> _pending = new();
+    private readonly ConcurrentDictionary<uint, (string ServiceName, TaskCompletionSource<UbisoftDemuxChannel> Waiter)> _pendingOpens = new();
     private readonly ConcurrentDictionary<uint, UbisoftDemuxChannel> _channels = new();
     private Task _reader = Task.CompletedTask;
+    private Task _inflightWrite = Task.CompletedTask;
     private int _nextRequestId; // 0 is the authentication request; Interlocked.Increment yields 1, 2, ...
+    private int _disposed;
     private UbisoftDemuxException? _failure;
 
     internal event Action<uint>? ProductStarted;
@@ -117,14 +123,15 @@ internal sealed class UbisoftDemuxConnection : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrEmpty(serviceName);
         var id = (uint)Interlocked.Increment(ref _nextRequestId);
-        var response = await RequestAsync(id, Bytes(1, Message(Integer(1, id), Bytes(3, Text(2, serviceName)))), ct, DefaultTimeout);
-        var opened = Read(response.Data(3));
-        var connectionId = opened.Number(1);
-        if (opened.Number(2) != 1 || connectionId is 0 or > uint.MaxValue)
-            throw new UbisoftDemuxException(UbisoftDemuxFailure.Rejected, $"Ubisoft refused to open '{serviceName}'.");
-        var channel = new UbisoftDemuxChannel(this, (uint)connectionId, serviceName);
-        _channels[channel.ConnectionId] = channel;
-        return channel;
+        var waiter = new TaskCompletionSource<UbisoftDemuxChannel>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_pendingOpens.TryAdd(id, (serviceName, waiter))) throw new InvalidOperationException("Duplicate Demux request id.");
+        try
+        {
+            ThrowIfFailed();
+            await WriteAsync(Bytes(1, Message(Integer(1, id), Bytes(3, Text(2, serviceName)))), ct);
+            return await AwaitAsync(waiter.Task, DefaultTimeout, ct, $"open '{serviceName}'");
+        }
+        finally { _pendingOpens.TryRemove(id, out _); }
     }
 
     private async Task<IReadOnlyList<Field>> RequestAsync(uint id, byte[] upstream, CancellationToken ct, TimeSpan timeout)
@@ -153,16 +160,33 @@ internal sealed class UbisoftDemuxConnection : IAsyncDisposable
     {
         ThrowIfFailed();
         var frame = Frame(upstream);
-        await _writeLock.WaitAsync(ct);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(DefaultTimeout);
+        try
+        {
+            await _writeLock.WaitAsync(deadline.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            var timeout = WriteTimeout();
+            Fail(timeout);
+            throw timeout;
+        }
         try
         {
             ThrowIfFailed();
             // The write itself is not cancelled: an interrupted TLS record would poison the stream.
             var write = WriteFrameAsync(frame);
-            try { await write.WaitAsync(ct); }
+            Volatile.Write(ref _inflightWrite, write);
+            try { await write.WaitAsync(deadline.Token); }
             catch (OperationCanceledException)
             {
-                Fail(new UbisoftDemuxException(UbisoftDemuxFailure.Closed, "Ubisoft Demux write was abandoned."));
+                _ = write.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                var failure = ct.IsCancellationRequested
+                    ? new UbisoftDemuxException(UbisoftDemuxFailure.Closed, "Ubisoft Demux write was abandoned.")
+                    : WriteTimeout();
+                Fail(failure);
+                if (!ct.IsCancellationRequested) throw failure;
                 throw;
             }
         }
@@ -174,6 +198,9 @@ internal sealed class UbisoftDemuxConnection : IAsyncDisposable
         }
         finally { _writeLock.Release(); }
     }
+
+    private static UbisoftDemuxException WriteTimeout() => new(
+        UbisoftDemuxFailure.Timeout, $"Ubisoft Demux write timed out after {DefaultTimeout.TotalSeconds:0} s.");
 
     private async Task WriteFrameAsync(byte[] frame)
     {
@@ -205,7 +232,33 @@ internal sealed class UbisoftDemuxConnection : IAsyncDisposable
 
     private void DispatchResponse(IReadOnlyList<Field> response)
     {
-        var id = (uint)response.Number(1); // absent request_id == 0
+        var rawId = response.Number(1); // absent request_id == 0
+        if (rawId > uint.MaxValue) return;
+        var id = (uint)rawId;
+        if (_pendingOpens.TryRemove(id, out var opening))
+        {
+            var opened = Read(response.Data(3));
+            var connectionId = opened.Number(1);
+            if (opened.Number(2) != 1 || connectionId is 0 or > uint.MaxValue)
+            {
+                opening.Waiter.TrySetException(new UbisoftDemuxException(
+                    UbisoftDemuxFailure.Rejected, $"Ubisoft refused to open '{opening.ServiceName}'."));
+                return;
+            }
+            var channel = new UbisoftDemuxChannel(this, (uint)connectionId, opening.ServiceName);
+            lock (_stateLock)
+            {
+                if (_failure is { } failure)
+                {
+                    channel.Close(failure);
+                    opening.Waiter.TrySetException(failure);
+                    return;
+                }
+                _channels[channel.ConnectionId] = channel;
+            }
+            opening.Waiter.TrySetResult(channel);
+            return;
+        }
         if (_pending.TryGetValue(id, out var waiter)) waiter.TrySetResult(response);
     }
 
@@ -222,19 +275,25 @@ internal sealed class UbisoftDemuxConnection : IAsyncDisposable
 
     private void DeliverChannelData(IReadOnlyList<Field> data)
     {
-        if (_channels.TryGetValue((uint)data.Number(1), out var channel) && data.Data(2).Length > 0)
-            channel.Deliver(Unframe(data.Data(2)));
+        var rawId = data.Number(1);
+        if (rawId > uint.MaxValue) return;
+        var chunk = data.Data(2);
+        if (_channels.TryGetValue((uint)rawId, out var channel) && chunk.Length > 0)
+            channel.ReceiveChunk(chunk);
     }
 
     private void CloseChannel(IReadOnlyList<Field> closed)
     {
-        if (!_channels.TryRemove((uint)closed.Number(1), out var channel)) return;
+        var rawId = closed.Number(1);
+        if (rawId > uint.MaxValue) return;
+        if (!_channels.TryRemove((uint)rawId, out var channel)) return;
         var reason = closed.Number(2) == 3 ? UbisoftDemuxFailure.Banned : UbisoftDemuxFailure.Closed;
         channel.Close(new UbisoftDemuxException(reason, $"Ubisoft closed the '{channel.ServiceName}' connection."));
     }
 
     private static void Raise(Action<uint>? handler, ulong productId)
     {
+        if (productId > uint.MaxValue) return;
         try { handler?.Invoke((uint)productId); }
         catch { /* subscriber faults must not kill the reader loop */ }
     }
@@ -247,20 +306,27 @@ internal sealed class UbisoftDemuxConnection : IAsyncDisposable
 
     private void Fail(UbisoftDemuxException failure)
     {
-        Interlocked.CompareExchange(ref _failure, failure, null);
-        failure = _failure!;
+        List<UbisoftDemuxChannel> channels;
+        lock (_stateLock)
+        {
+            _failure ??= failure;
+            failure = _failure;
+            channels = [.. _channels.Values];
+            _channels.Clear();
+        }
         foreach (var waiter in _pending.Values) waiter.TrySetException(failure);
-        foreach (var channel in _channels.Values) channel.Close(failure);
-        _channels.Clear();
+        foreach (var opening in _pendingOpens.Values) opening.Waiter.TrySetException(failure);
+        foreach (var channel in channels) channel.Close(failure);
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (_lifetime.IsCancellationRequested) return;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         Fail(new UbisoftDemuxException(UbisoftDemuxFailure.Closed, "Ubisoft Demux connection was disposed."));
         _lifetime.Cancel();
         await _stream.DisposeAsync();
         try { await _reader; } catch { /* already surfaced through Fail */ }
+        try { await Volatile.Read(ref _inflightWrite); } catch { /* already surfaced or closed */ }
         _lifetime.Dispose();
     }
 }
@@ -270,6 +336,7 @@ internal sealed class UbisoftDemuxChannel
 {
     private readonly UbisoftDemuxConnection _connection;
     private readonly ConcurrentDictionary<uint, TaskCompletionSource<IReadOnlyList<Field>>> _pending = new();
+    private readonly List<byte> _receiveBuffer = [];
     private int _nextRequestId;
     private UbisoftDemuxException? _closed;
 
@@ -303,13 +370,40 @@ internal sealed class UbisoftDemuxChannel
         finally { _pending.TryRemove(id, out _); }
     }
 
+    /// <summary>Reassembles fragmented or coalesced <c>Push.data</c> chunks into complete service frames.</summary>
+    internal void ReceiveChunk(byte[] chunk)
+    {
+        if (_receiveBuffer.Count + chunk.Length > (MaximumFrameSize + 4) * 2)
+            throw new InvalidDataException("Ubisoft channel buffer exceeded maximum frame size.");
+        _receiveBuffer.AddRange(chunk);
+
+        var consumed = 0;
+        while (_receiveBuffer.Count - consumed >= 4)
+        {
+            var span = CollectionsMarshal.AsSpan(_receiveBuffer)[consumed..];
+            var size = BinaryPrimitives.ReadInt32BigEndian(span);
+            if (size is <= 0 or > MaximumFrameSize)
+                throw new InvalidDataException("Invalid nested frame size.");
+            if (span.Length - 4 < size) break;
+
+            var payload = span.Slice(4, size).ToArray();
+            consumed += 4 + size;
+            Deliver(payload);
+        }
+
+        if (consumed > 0) _receiveBuffer.RemoveRange(0, consumed);
+        if (_receiveBuffer.Count > MaximumFrameSize + 4)
+            throw new InvalidDataException("Ubisoft channel buffer exceeded maximum frame size.");
+    }
+
     /// <summary>Handles one service Downstream (<c>{1: Rsp}</c> or <c>{2: Push}</c>). Service pushes are ignored.</summary>
     internal void Deliver(byte[] serviceDownstream)
     {
         var downstream = Read(serviceDownstream);
         if (!downstream.Has(1)) return;
         var response = Read(downstream.Data(1));
-        if (_pending.TryGetValue((uint)response.Number(1), out var waiter)) waiter.TrySetResult(response);
+        var rawId = response.Number(1);
+        if (rawId <= uint.MaxValue && _pending.TryGetValue((uint)rawId, out var waiter)) waiter.TrySetResult(response);
     }
 
     internal void Close(UbisoftDemuxException reason)

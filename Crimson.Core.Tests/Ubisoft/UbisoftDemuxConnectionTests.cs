@@ -235,6 +235,39 @@ public class UbisoftDemuxConnectionTests
         Assert.Equal("bWQ1", options.String(2));
         Assert.False(items[1].Has(2));
     }
+
+    [Fact]
+    public async Task ChannelReassemblesFragmentedAndCoalescedPushDataFrames()
+    {
+        FakeDemuxServer server = null!;
+        server = new FakeDemuxServer
+        {
+            OnServiceRequest = (_, connection, request) =>
+            {
+                var id = request.Number(1);
+                if (id == 1) return null;
+                // Build two framed service responses and split/coalesce them across Push.data chunks.
+                var frame1 = Frame(Bytes(1, Message(Integer(1, 1), Text(9, "one"))));
+                var frame2 = Frame(Bytes(1, Message(Integer(1, 2), Text(9, "two"))));
+                var combined = frame1.Concat(frame2).ToArray();
+                var split = frame1.Length + 2;
+                server.Send(Bytes(2, Bytes(1, Message(Integer(1, connection), Bytes(2, combined[..3])))));
+                server.Send(Bytes(2, Bytes(1, Message(Integer(1, connection), Bytes(2, combined[3..split])))));
+                server.Send(Bytes(2, Bytes(1, Message(Integer(1, connection), Bytes(2, combined[split..])))));
+                return null;
+            }
+        };
+        await using var connection = await UbisoftDemuxConnection.ConnectAsync(server, "t", default);
+        var channel = await connection.OpenAsync("probe_service", default);
+
+        var first = channel.CallAsync(Text(9, "a"), default);
+        var second = channel.CallAsync(Text(9, "b"), default);
+
+        Assert.Equal("one", (await first).String(9));
+        Assert.Equal("two", (await second).String(9));
+        Assert.Throws<InvalidDataException>(() => Unframe([0, 0, 0, 0]));
+        await Task.WhenAll(connection.DisposeAsync().AsTask(), connection.DisposeAsync().AsTask());
+    }
 }
 
 /// <summary>
