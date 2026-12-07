@@ -69,6 +69,16 @@ public class EpicInstallManager : IDisposable
     private string? _stoppageReason;
     private OperationFailure? _stoppageFailure;
     private OperationFailure? _recoveryStateFailure;
+    private const int _pendingStateSaveIntervalInMS = 5000;
+    // Serializes install_state.json writes so a late progress save cannot resurrect a cleared record.
+    private readonly object _pendingStateLock = new();
+    private InstallItem? _persistedInstall;
+    private Timer? _pendingStateTimer;
+    private int _savedCompletedChunkCount = -1;
+    // Manifest paths that already existed when a fresh install began; null when unknown.
+    private List<string>? _preexistingInstallFiles;
+    // A job restored after restart has no workers until it is resumed.
+    private bool _awaitingRestoredResume;
 
     public InstallItem? CurrentInstall { get; private set; }
     public OperationSnapshot? CurrentOperation
@@ -172,6 +182,12 @@ public class EpicInstallManager : IDisposable
         {
             _disposed = true;
             StopTransferSampling();
+        }
+        // The pending record stays on disk so an interrupted job resumes on next start.
+        lock (_pendingStateLock)
+        {
+            _pendingStateTimer?.Dispose();
+            _pendingStateTimer = null;
         }
     }
 
@@ -370,13 +386,17 @@ public class EpicInstallManager : IDisposable
             _installStopWatch.Reset();
             _installStopWatch.Start();
             _pauseEvent.Set();
+            StartPendingStateSaving(CurrentInstall);
 
+            // No token on Task.Run: a worker the pool has not started yet when the job is cancelled
+            // would end Canceled, and awaiting it would throw out of the stoppage and leave the job
+            // stuck in Cancelling. The workers observe the token themselves and always end normally.
             _downloadTasks = Enumerable.Range(0, _numberOfThreads)
-                .Select(_ => Task.Run(ProcessDownloadQueue, _cancellationTokenSource.Token))
+                .Select(_ => Task.Run(ProcessDownloadQueue))
                 .ToList();
 
             _installTasks = Enumerable.Range(0, _numberOfThreads)
-                .Select(_ => Task.Run(ProcessIOQueue, _cancellationTokenSource.Token))
+                .Select(_ => Task.Run(ProcessIOQueue))
                 .ToList();
 
             _downloadQueue.CompleteAdding();
@@ -436,6 +456,13 @@ public class EpicInstallManager : IDisposable
 
             var currentInstall = CurrentInstall;
             if (currentInstall == null) return;
+            // Before the start record: the previous job's finished chunks must not be saved as this job's.
+            ResetQueues();
+            if (!isResuming)
+            {
+                _preexistingInstallFiles = null;
+                BeginPendingState(currentInstall);
+            }
             currentInstall.Phase = OperationPhase.Preparing;
             PublishStatusChanged(currentInstall);
             _logger.Information("ProcessNext: Processing {Action} of {AppName}. Game Location {Location} ",
@@ -449,6 +476,11 @@ public class EpicInstallManager : IDisposable
                 ? await Task.Run(() => Manifest.ReadAll(manifestData), _cancellationTokenSource.Token)
                 : Manifest.ReadAll(manifestData);
             ApplyOperationInstallTags(currentInstall, data);
+            if (!isResuming && currentInstall.Action == ActionType.Install)
+            {
+                _preexistingInstallFiles = FindExistingManifestFiles(currentInstall.Location, data);
+                SavePendingState(currentInstall);
+            }
 
             // TODO Handle stats if game is installed
 
@@ -473,7 +505,6 @@ public class EpicInstallManager : IDisposable
                 throw new UnauthorizedAccessException("No write permissions to install location");
             }
 
-            ResetQueues();
             await PrepareTasksForAction(currentInstall, gameData, data, downloadedChunks);
         }
         catch (Exception ex)
@@ -1302,6 +1333,8 @@ public class EpicInstallManager : IDisposable
         install.Status = ActionStatus.Success;
         _installHistory.Add(install);
         PublishStatusChanged(install);
+        // Keep ownership until the pending record is gone; a stale one would rerun the finished job.
+        if (!TryClearPendingState(install)) return;
         CurrentInstall = null;
         ProcessNext();
     }
@@ -1309,12 +1342,13 @@ public class EpicInstallManager : IDisposable
     private void FailCurrentInstallation(Exception exception)
     {
         _logger.Error(exception, "UpdateInstalledGameStatus failed");
-        if (CurrentInstall is not null)
+        if (CurrentInstall is { } install)
         {
-            CurrentInstall.Status = ActionStatus.Failed;
-            CurrentInstall.Failure ??= OperationFailureClassifier.Classify(exception);
-            _installHistory.Add(CurrentInstall);
-            PublishStatusChanged(CurrentInstall);
+            install.Status = ActionStatus.Failed;
+            install.Failure ??= OperationFailureClassifier.Classify(exception);
+            _installHistory.Add(install);
+            PublishStatusChanged(install);
+            if (!TryClearPendingState(install)) return;
         }
 
         CurrentInstall = null;
@@ -1428,6 +1462,7 @@ public class EpicInstallManager : IDisposable
     /// <param name="data"></param>
     private void GetChunksToDownload(Manifest data, List<BigInteger> chunksToSkip = null)
     {
+        var skippedChunks = chunksToSkip is null ? null : new HashSet<BigInteger>(chunksToSkip);
         var addedChunkGuids = new HashSet<BigInteger>();
         var chunkDownloadList = new List<ChunkInfo>();
         double totalWrittenSize = 0;
@@ -1436,7 +1471,7 @@ public class EpicInstallManager : IDisposable
         {
             foreach (var chunkPart in fileManifest.ChunkParts)
             {
-                if (chunksToSkip != null && chunksToSkip.FirstOrDefault(chunk => chunk == chunkPart.GuidNum) != 0)
+                if (skippedChunks?.Contains(chunkPart.GuidNum) == true)
                 {
                     // Add up file sizes of all chunks written to subtract from total
                     totalWrittenSize += chunkPart.Size;
@@ -1784,16 +1819,8 @@ public class EpicInstallManager : IDisposable
             PublishStatusChanged(CurrentInstall);
             _logger.Information("Installation cancelled");
         }
-        var state = new InstallManagerState
-        {
-            CurrentInstall = null,
-            IoQueue = null,
-            CompletedChunks = null
-        };
-
-        var json = JsonSerializer.Serialize(state, EpicInstallJsonContext.Default.InstallManagerState);
         // Keep ownership until pending-state persistence completes.
-        if (!TrySaveStoppedState(CurrentInstall, json)) return;
+        if (!TryClearPendingState(CurrentInstall)) return;
         CurrentInstall = null;
 
         ProcessNext();
@@ -1824,13 +1851,18 @@ public class EpicInstallManager : IDisposable
         _storage.LocalAppStateDictionary.TryGetValue(install.AppName, out var state);
         if (state is not null && state.InstallStatus != InstallState.NotInstalled) return;
 
-        if (!string.IsNullOrWhiteSpace(state?.CachedManifestVersion))
+        // Without a record of what already existed (cancelled before preparation, or a pending record
+        // from an older build) game files are kept; only temporary chunks and empty folders go.
+        var preexisting = _preexistingInstallFiles;
+        if (preexisting is not null && !string.IsNullOrWhiteSpace(state?.CachedManifestVersion))
         {
             var bytes = await _storage.GetCachedManifestBytes(install.AppName, state.CachedManifestVersion)
                 ?? throw new InvalidDataException("The installation manifest is unavailable. Partial files were preserved.");
             var manifest = Manifest.ReadAll(bytes);
             ApplyOperationInstallTags(install, manifest);
             var protectedPaths = await GetProtectedInstallPathsAsync(install, [install.AppName]);
+            // A manifest path that existed before the install began may hold the user's file.
+            protectedPaths.UnionWith(preexisting.Select(name => InstallPathPolicy.ResolveFile(install.Location, name)));
             var paths = manifest.FileManifestList.Elements
                 .Select(file => InstallPathPolicy.ResolveFile(install.Location, file.Filename))
                 .Where(path => !protectedPaths.Contains(path)).ToList();
@@ -1840,26 +1872,117 @@ public class EpicInstallManager : IDisposable
         InstallPathPolicy.RemoveEmptyDirectories(install.Location, GetRemainingInstallRoots([install.AppName]));
     }
 
-    private bool TrySaveStoppedState(InstallItem install, string json)
+    private static List<string> FindExistingManifestFiles(string root, Manifest manifest) =>
+        Directory.Exists(root)
+            ? manifest.FileManifestList.Elements.Select(file => file.Filename)
+                .Where(name => File.Exists(InstallPathPolicy.ResolveFile(root, name))).ToList()
+            : [];
+
+    private static bool IsResumable(ActionType action) =>
+        action is ActionType.Install or ActionType.Update or ActionType.Repair;
+
+    // Recorded when the job starts, not only on pause, so a crash or kill mid-job resumes on next start.
+    private void BeginPendingState(InstallItem install)
     {
+        if (!IsResumable(install.Action)) return;
+        lock (_pendingStateLock)
+        {
+            _persistedInstall = install;
+            _savedCompletedChunkCount = -1;
+        }
+        SavePendingState(install);
+    }
+
+    private void SavePendingState(InstallItem install)
+    {
+        lock (_pendingStateLock)
+        {
+            if (!ReferenceEquals(_persistedInstall, install)) return;
+            try
+            {
+                WritePendingState(install);
+            }
+            catch (Exception exception)
+            {
+                _logger.Warning("Pending operation could not be saved ({ErrorType})", exception.GetType().Name);
+            }
+        }
+    }
+
+    private void StartPendingStateSaving(InstallItem install)
+    {
+        lock (_pendingStateLock)
+        {
+            if (!ReferenceEquals(_persistedInstall, install)) return;
+            _pendingStateTimer?.Dispose();
+            _pendingStateTimer = new Timer(_ => SavePendingProgress(install), null,
+                _pendingStateSaveIntervalInMS, _pendingStateSaveIntervalInMS);
+        }
+    }
+
+    private void SavePendingProgress(InstallItem install)
+    {
+        if (!Monitor.TryEnter(_pendingStateLock)) return;
         try
         {
-            _storage.SaveInstallState(json);
-            return true;
+            // Nothing new finished: paused, stalled, or still writing.
+            if (!ReferenceEquals(_persistedInstall, install) || _completedChunks.Count == _savedCompletedChunkCount) return;
+            WritePendingState(install);
         }
         catch (Exception exception)
         {
-            var failure = OperationFailureClassifier.Classify(exception) with
-            {
-                Code = "operation_state_save_failed",
-                Message = UiStrings.CrimsonCouldNotSaveTheOperationSRecoveryState,
-                SuggestedAction = UiStrings.RestoreFreeSpaceAndFolderAccessThenRestartCrimsonAndReviewPendingOperations,
-                CanRetry = false
-            };
-            _recoveryStateFailure = failure;
-            ReportError(install, failure, OperationPhase.Finalizing);
-            return false;
+            _logger.Warning("Pending operation progress could not be saved ({ErrorType})", exception.GetType().Name);
         }
+        finally
+        {
+            Monitor.Exit(_pendingStateLock);
+        }
+    }
+
+    // Caller holds _pendingStateLock.
+    private void WritePendingState(InstallItem install)
+    {
+        var completed = _completedChunks.ToArray();
+        var json = JsonSerializer.Serialize(new InstallManagerState
+        {
+            CurrentInstall = install,
+            CompletedChunks = [.. completed],
+            PreexistingFiles = _preexistingInstallFiles
+        }, EpicInstallJsonContext.Default.InstallManagerState);
+        _storage.SaveInstallState(json);
+        _savedCompletedChunkCount = completed.Length;
+    }
+
+    private bool TryClearPendingState(InstallItem install)
+    {
+        Exception? saveException = null;
+        lock (_pendingStateLock)
+        {
+            _persistedInstall = null;
+            _pendingStateTimer?.Dispose();
+            _pendingStateTimer = null;
+            try
+            {
+                _storage.SaveInstallState(JsonSerializer.Serialize(new InstallManagerState(),
+                    EpicInstallJsonContext.Default.InstallManagerState));
+            }
+            catch (Exception exception)
+            {
+                saveException = exception;
+            }
+        }
+        if (saveException is null) return true;
+
+        var failure = OperationFailureClassifier.Classify(saveException) with
+        {
+            Code = "operation_state_save_failed",
+            Message = UiStrings.CrimsonCouldNotSaveTheOperationSRecoveryState,
+            SuggestedAction = UiStrings.RestoreFreeSpaceAndFolderAccessThenRestartCrimsonAndReviewPendingOperations,
+            CanRetry = false
+        };
+        _recoveryStateFailure = failure;
+        ReportError(install, failure, OperationPhase.Finalizing);
+        return false;
     }
 
     private async Task WaitForInstallWorkersAsync()
@@ -2109,6 +2232,7 @@ public class EpicInstallManager : IDisposable
     public Task StopProcessing()
     {
         InstallItem? install;
+        bool restoredIdle;
         lock (_installItemLock)
         {
             install = CurrentInstall;
@@ -2125,12 +2249,15 @@ public class EpicInstallManager : IDisposable
 
             install.Status = ActionStatus.Cancelling;
             _userCancelled = true;
+            restoredIdle = _awaitingRestoredResume;
+            _awaitingRestoredResume = false;
         }
 
         _pauseEvent.Set();
         RequestStoppage("Cancel install");
         PublishStatusChanged(install);
-        return Task.CompletedTask;
+        // No workers exist yet to observe the cancellation and finish the stoppage.
+        return restoredIdle ? HandleInstallationStoppage(GetStoppageReason()) : Task.CompletedTask;
     }
 
     private string GetStoppageReason() => Volatile.Read(ref _stoppageReason) ?? "Cancel install";
@@ -2167,15 +2294,8 @@ public class EpicInstallManager : IDisposable
             CurrentInstall.Status = ActionStatus.Paused;
             PublishStatusChanged(CurrentInstall);
 
-            var state = new InstallManagerState
-            {
-                CurrentInstall = CurrentInstall,
-                IoQueue = [.. _ioQueue],
-                CompletedChunks = [.. _completedChunks]
-            };
-
-            var json = JsonSerializer.Serialize(state, EpicInstallJsonContext.Default.InstallManagerState);
-            _storage.SaveInstallState(json);
+            lock (_pendingStateLock)
+                WritePendingState(CurrentInstall);
             _logger.Information("Saved installation state");
             _logger.Debug("Successfully paused installation of {game}", CurrentInstall.AppName);
         }
@@ -2191,12 +2311,18 @@ public class EpicInstallManager : IDisposable
             return;
         }
 
-        // Workers are only absent after a restart (LoadPendingInstalls); in that case
-        // the pipeline has to be rebuilt. Otherwise the original workers are still
-        // alive and parked on _pauseEvent, so releasing them is enough. Calling
-        // ProcessNext here would spawn a second set of workers over the same queues
-        // and re-invoke _downloadQueue.CompleteAdding().
-        if (_downloadTasks is null || _installTasks is null)
+        // Only a job restored after restart (LoadPendingInstalls) lacks workers; its
+        // pipeline has to be rebuilt. Otherwise the original workers are still alive
+        // and parked on _pauseEvent, so releasing them is enough. Calling ProcessNext
+        // here would spawn a second set of workers over the same queues and re-invoke
+        // _downloadQueue.CompleteAdding().
+        bool restored;
+        lock (_installItemLock)
+        {
+            restored = _awaitingRestoredResume;
+            _awaitingRestoredResume = false;
+        }
+        if (restored)
         {
             ProcessNext(true);
             return;
@@ -2229,10 +2355,21 @@ public class EpicInstallManager : IDisposable
         try
         {
             if (restored.EpicImportSource is not null) await RestoreEpicImportAccountAsync(restored);
-            state.IoQueue?.ForEach(task => _ioQueue.Add(task));
+            _preexistingInstallFiles = state.PreexistingFiles;
             var completedChunks = state.CompletedChunks ?? [];
-            completedChunks.ForEach(chunk => _completedChunks.Add(chunk));
             await PrepareTasks(true, completedChunks);
+            // PrepareTasks resets the queues; carry the finished chunks so later saves still list them.
+            completedChunks.ForEach(chunk => _completedChunks.Add(chunk));
+            if (IsResumable(restored.Action))
+            {
+                lock (_pendingStateLock)
+                {
+                    _persistedInstall = restored;
+                    _savedCompletedChunkCount = completedChunks.Count;
+                }
+            }
+            lock (_installItemLock)
+                _awaitingRestoredResume = true;
             restored.Status = ActionStatus.Paused;
             PublishStatusChanged(restored);
             _pauseEvent.Set();
@@ -2341,6 +2478,7 @@ public enum IoTaskType
 public class InstallManagerState
 {
     public InstallItem CurrentInstall { get; set; }
-    public List<IoTask> IoQueue { get; set; }
     public List<BigInteger> CompletedChunks { get; set; }
+    /// <summary>Manifest files that existed before a fresh install began; cancel cleanup keeps them.</summary>
+    public List<string>? PreexistingFiles { get; set; }
 }

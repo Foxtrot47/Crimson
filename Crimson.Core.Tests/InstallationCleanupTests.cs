@@ -279,6 +279,8 @@ public sealed class InstallationCleanupTests : IDisposable
         _fixture.Storage.LocalAppStateDictionary["available"].CachedManifestVersion = version;
         var location = Path.Combine(_fixture.Root, "new-game");
         Directory.CreateDirectory(location);
+        // The destination was empty when the job began, so every manifest file is the install's own.
+        SetField("_preexistingInstallFiles", new List<string>());
         return new InstallItem("available", ActionType.Install, location);
     }
 

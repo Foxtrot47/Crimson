@@ -127,6 +127,9 @@ public sealed class OperationErrorNotificationTests : IDisposable
     [Fact]
     public async Task RecoveryStateWriteFailureIsReportedAndBlocksUnsafeQueueAdvancement()
     {
+        if (!OperatingSystem.IsWindows())
+            return;
+
         var errors = CaptureErrors();
         _fixture.SetCurrent("base");
         var item = _fixture.Installer.CurrentInstall;

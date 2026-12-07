@@ -467,7 +467,7 @@ namespace Crimson.Utils
 
             var jsonString = JsonSerializer.Serialize(_localAppStateDictionary, CrimsonJsonContext.Default.DictionaryStringLocalAppState);
 
-            File.WriteAllText(LocalAppStateFile, jsonString);
+            WriteAtomically(LocalAppStateFile, jsonString);
         }
 
         public void AddToLocalAppState(string appName, LocalAppState appState)
@@ -476,7 +476,23 @@ namespace Crimson.Utils
 
             var jsonString = JsonSerializer.Serialize(_localAppStateDictionary, CrimsonJsonContext.Default.DictionaryStringLocalAppState);
 
-            File.WriteAllText(LocalAppStateFile, jsonString);
+            WriteAtomically(LocalAppStateFile, jsonString);
+        }
+
+        // A crash or failed write leaves the previous file whole. Each writer gets its own temporary
+        // file so concurrent saves cannot interleave; the last completed move wins.
+        private static void WriteAtomically(string path, string contents)
+        {
+            var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                File.WriteAllText(temporary, contents);
+                File.Move(temporary, path, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(temporary)) File.Delete(temporary);
+            }
         }
 
         public string GetSettingsData()
@@ -496,13 +512,7 @@ namespace Crimson.Utils
             streamWriter.Close();
         }
 
-        public void SaveInstallState(string data)
-        {
-            using var fileStream = File.Open(InstallationStateFile, FileMode.Create, FileAccess.Write, FileShare.None);
-            using var streamWriter = new StreamWriter(fileStream);
-            streamWriter.Write(data);
-            streamWriter.Close();
-        }
+        public void SaveInstallState(string data) => WriteAtomically(InstallationStateFile, data);
 
         public string GetInstallState()
         {
