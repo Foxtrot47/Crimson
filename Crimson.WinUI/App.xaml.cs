@@ -127,9 +127,10 @@ namespace Crimson
                 {
                     AllowAutoRedirect = true, UseCookies = false, MaxConnectionsPerServer = 16
                 });
-                services.AddSingleton<IGameShortcutManager>(provider => new GameShortcutManager(
+                services.AddSingleton(provider => new GameShortcutManager(
                     provider.GetRequiredService<IHttpClientFactory>().CreateClient("Artwork"),
                     provider.GetRequiredService<ILogger>(), provider.GetServices<IProviderContentPolicy>()));
+                services.AddSingleton<IGameShortcutManager>(provider => provider.GetRequiredService<GameShortcutManager>());
                 services.AddEpicLauncher();
                 services.AddUbisoftLauncher(GetAppDataPath());
                 services.AddSingleton<LauncherRegistry>(provider => new LauncherRegistry(
@@ -149,6 +150,28 @@ namespace Crimson
                 services.AddTransient<AppInstallDialogViewModel>();
             }).
             Build();
+        }
+
+        /// <summary>
+        /// Game shortcuts open <c>crimson:</c> URIs. A package declares the protocol in its manifest; an unpackaged
+        /// build registers it for its current location, so a moved portable folder keeps working.
+        /// </summary>
+        private static void PrepareGameShortcuts()
+        {
+            if (!GameShortcutManager.IsPackaged() && Environment.ProcessPath is { } executable)
+            {
+                try
+                {
+                    ActivationRegistrationManager.RegisterForProtocolActivation(
+                        GameLaunchRequest.ProtocolScheme, executable + ",0", "Crimson", executable);
+                }
+                catch (Exception ex)
+                {
+                    GetService<ILogger>().Warning(ex, "Failed to register the {Scheme} protocol", GameLaunchRequest.ProtocolScheme);
+                }
+            }
+
+            GetService<GameShortcutManager>().UpgradeLegacyShortcuts();
         }
 
         private static string GetAppDataPath() => Path.Combine(
@@ -172,6 +195,7 @@ namespace Crimson
                 await LaunchFromShortcutAsync(appName);
             else
                 ShowMainWindow();
+            _ = Task.Run(PrepareGameShortcuts);
             // A shortcut checks only its own store; the rest of the app needs every account answered.
             await Task.Run(EnsureAuthenticationAsync);
 

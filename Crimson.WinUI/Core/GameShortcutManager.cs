@@ -1,5 +1,4 @@
 ﻿using Crimson.Providers;
-using Crimson.Resources;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -76,18 +75,67 @@ public sealed class GameShortcutManager : IGameShortcutManager
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var iconPath = await GetIconPathAsync(game, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        CreateShellLink(path, game, iconPath);
+        CreateInternetShortcut(path, game.AppName, iconPath);
+        // The new shortcut replaces this game's executable shortcut from older builds.
+        RemoveOwnedShortcut(GetLegacyShortcutPath(path), game.AppName);
     }
 
     public void Remove(LauncherGame game)
     {
+        var startMenu = GetShortcutPath(game, GameShortcutLocation.StartMenu);
+        var desktop = GetShortcutPath(game, GameShortcutLocation.Desktop);
         var errors = new[]
         {
-            RemoveOwnedShortcut(GetShortcutPath(game, GameShortcutLocation.StartMenu), game.AppName),
-            RemoveOwnedShortcut(GetShortcutPath(game, GameShortcutLocation.Desktop), game.AppName),
+            RemoveOwnedShortcut(startMenu, game.AppName),
+            RemoveOwnedShortcut(GetLegacyShortcutPath(startMenu), game.AppName),
+            RemoveOwnedShortcut(desktop, game.AppName),
+            RemoveOwnedShortcut(GetLegacyShortcutPath(desktop), game.AppName),
             TryDeleteFile(Path.Combine(_iconDirectory, "games", GetIconFileName(game.Id)), game.AppName)
         }.OfType<Exception>().ToArray();
         if (errors.Length > 0) throw new AggregateException("Shortcut cleanup failed.", errors);
+    }
+
+    /// <summary>
+    /// Rewrites executable shortcuts written by older builds as protocol shortcuts. Windows resolves a running
+    /// executable to any Start menu shortcut that targets it, so a game shortcut pointing at Crimson.exe gave the
+    /// launcher that game's icon in the taskbar and Task Manager.
+    /// </summary>
+    public void UpgradeLegacyShortcuts()
+    {
+        UpgradeLegacyShortcuts(_startMenuDirectory);
+        UpgradeLegacyShortcuts(_desktopDirectory);
+    }
+
+    internal void UpgradeLegacyShortcuts(string directory)
+    {
+        if (!Directory.Exists(directory)) return;
+        foreach (var legacyPath in Directory.EnumerateFiles(directory, "*.lnk"))
+        {
+            try
+            {
+                string appName;
+                string iconPath;
+                using (var link = ShellLinkInterop.Create())
+                {
+                    link.Load(legacyPath);
+                    if (!TargetsCrimson(link.GetPath()) ||
+                        !GameLaunchRequest.TryParseCommandLine(link.GetArguments(), out var argument))
+                        continue;
+                    // Older Epic shortcuts carry the unqualified app name.
+                    appName = GameId.Parse(argument).ToString();
+                    iconPath = link.GetIconLocation().Path;
+                }
+
+                var path = Path.ChangeExtension(legacyPath, ".url");
+                if (File.Exists(path) && !IsOwnedShortcut(path, appName)) continue;
+                CreateInternetShortcut(path, appName, iconPath);
+                File.Delete(legacyPath);
+            }
+            catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                _log.Warning(ex, "Failed to upgrade the legacy game shortcut {Path}", legacyPath);
+            }
+        }
     }
 
     private string GetShortcutPath(LauncherGame game, GameShortcutLocation location)
@@ -97,6 +145,8 @@ public sealed class GameShortcutManager : IGameShortcutManager
             : _startMenuDirectory;
         return Path.Combine(directory, GameShortcutNaming.GetShortcutFileName(game.Id.ProviderId == GameId.LegacyProviderId ? game.AppTitle : $"{game.AppTitle} ({game.Id.ProviderId})"));
     }
+
+    private static string GetLegacyShortcutPath(string path) => Path.ChangeExtension(path, ".lnk");
 
     private Exception? RemoveOwnedShortcut(string path, string appName) =>
         IsOwnedShortcut(path, appName) ? TryDeleteFile(path, appName) : null;
@@ -132,13 +182,26 @@ public sealed class GameShortcutManager : IGameShortcutManager
 
     private static bool ReadShortcutOwnership(string path, string appName)
     {
+        if (string.Equals(Path.GetExtension(path), ".url", StringComparison.OrdinalIgnoreCase))
+        {
+            return OnSingleThreadedApartment(() =>
+            {
+                using var shortcut = ShellLinkInterop.CreateInternetShortcut();
+                shortcut.Load(path);
+                return Uri.TryCreate(shortcut.GetUrl(), UriKind.Absolute, out var uri) &&
+                    GameLaunchRequest.TryParse(uri, out var launched) &&
+                    string.Equals(launched, appName, StringComparison.Ordinal);
+            });
+        }
+
         using var link = ShellLinkInterop.Create();
         link.Load(path);
-        var target = link.GetPath();
-        var targetsCrimson = string.Equals(target, GetPackagedAliasPath(), StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(target, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase);
-        return targetsCrimson && MatchesOwnedArguments(link.GetArguments(), appName);
+        return TargetsCrimson(link.GetPath()) && MatchesOwnedArguments(link.GetArguments(), appName);
     }
+
+    private static bool TargetsCrimson(string target) =>
+        string.Equals(target, GetPackagedAliasPath(), StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(target, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Accepts the current qualified command line and the unqualified Epic form written by older builds.</summary>
     internal static bool MatchesOwnedArguments(string actual, string appName)
@@ -304,22 +367,45 @@ public sealed class GameShortcutManager : IGameShortcutManager
         writer.Write(png);
     }
 
-    internal static void CreateShellLink(
-        string path,
-        LauncherGame game,
-        string iconPath,
-        bool? packaged = null)
+    /// <summary>
+    /// A <c>crimson:</c> protocol shortcut. It names no executable, so Windows never mistakes it for the
+    /// launcher's own Start menu entry.
+    /// </summary>
+    internal static void CreateInternetShortcut(string path, string appName, string iconPath)
     {
-        RequireAvailableShortcutPath(path, game.AppName);
-        using var link = ShellLinkInterop.Create();
-        link.SetPath((packaged ?? IsPackaged())
-            ? GetPackagedAliasPath()
-            : Environment.ProcessPath ?? throw new InvalidOperationException("Executable path is unavailable."));
-        link.SetArguments(GameLaunchRequest.CreateCommandLineArgument(game.AppName));
-        link.SetDescription(UiStrings.Format(UiStrings.ShortcutDescriptionFormat, game.AppTitle));
-        if (!string.IsNullOrEmpty(iconPath))
-            link.SetIconLocation(iconPath, 0);
-        link.Save(path);
+        RequireAvailableShortcutPath(path, appName);
+        OnSingleThreadedApartment(() =>
+        {
+            using var shortcut = ShellLinkInterop.CreateInternetShortcut();
+            shortcut.SetUrl(GameLaunchRequest.CreateProtocolUri(appName).AbsoluteUri);
+            if (!string.IsNullOrEmpty(iconPath))
+                shortcut.SetIconLocation(iconPath, 0);
+            shortcut.Save(path);
+            return true;
+        });
+    }
+
+    /// <summary>
+    /// The Internet shortcut object is apartment-threaded and its interfaces have no registered proxies, so it
+    /// must be created and used on a single-threaded apartment; callers here run on the thread pool.
+    /// </summary>
+    private static T OnSingleThreadedApartment<T>(Func<T> action)
+    {
+        if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+            return action();
+
+        T result = default!;
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try { result = action(); }
+            catch (Exception ex) { error = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (error is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
+        return result;
     }
 
     internal static string GetPackagedAliasPath() => Path.Combine(
@@ -328,7 +414,7 @@ public sealed class GameShortcutManager : IGameShortcutManager
         "WindowsApps",
         "crimson.exe");
 
-    private static bool IsPackaged()
+    internal static bool IsPackaged()
     {
         try
         {

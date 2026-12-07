@@ -42,7 +42,7 @@ public sealed class ShortcutOwnershipTests : IDisposable
         var manager = CreateManager();
         var existingGame = CreateGame("existing");
         var path = GetDesktopPath(existingGame);
-        GameShortcutManager.CreateShellLink(path, existingGame, string.Empty, packaged: true);
+        GameShortcutManager.CreateInternetShortcut(path, existingGame.AppName, string.Empty);
         var original = File.ReadAllBytes(path);
 
         manager.Remove(CreateGame("new"));
@@ -56,24 +56,37 @@ public sealed class ShortcutOwnershipTests : IDisposable
         CreateManager();
         var game = CreateGame("existing");
         var path = GetDesktopPath(game);
-        GameShortcutManager.CreateShellLink(path, game, string.Empty, packaged: true);
+        GameShortcutManager.CreateInternetShortcut(path, game.AppName, string.Empty);
         var original = File.ReadAllBytes(path);
 
         Assert.Throws<IOException>(() =>
-            GameShortcutManager.CreateShellLink(path, CreateGame("new"), string.Empty, packaged: true));
+            GameShortcutManager.CreateInternetShortcut(path, CreateGame("new").AppName, string.Empty));
 
         Assert.Equal(original, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void RemoveDeletesMatchingCrimsonShortcut()
+    {
+        var manager = CreateManager();
+        var game = CreateGame("owned");
+        var path = GetDesktopPath(game);
+        GameShortcutManager.CreateInternetShortcut(path, game.AppName, string.Empty);
+
+        manager.Remove(game);
+
+        Assert.False(File.Exists(path));
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void RemoveDeletesMatchingCrimsonShortcut(bool packaged)
+    public void RemoveDeletesALegacyExecutableShortcut(bool packaged)
     {
         var manager = CreateManager();
         var game = CreateGame("owned");
-        var path = GetDesktopPath(game);
-        GameShortcutManager.CreateShellLink(path, game, string.Empty, packaged);
+        var path = Path.ChangeExtension(GetDesktopPath(game), ".lnk");
+        LegacyShortcut.Create(path, game.AppName, packaged);
 
         manager.Remove(game);
 
@@ -88,8 +101,8 @@ public sealed class ShortcutOwnershipTests : IDisposable
         var ubisoft = new LauncherGame { Id = new GameId("ubisoft", "123"), AppTitle = "Same Title" };
         var eaPath = Path.Combine(_root, "desktop", GameShortcutNaming.GetShortcutFileName("Same Title (ea)"));
         var ubisoftPath = Path.Combine(_root, "desktop", GameShortcutNaming.GetShortcutFileName("Same Title (ubisoft)"));
-        GameShortcutManager.CreateShellLink(eaPath, ea, string.Empty, packaged: true);
-        GameShortcutManager.CreateShellLink(ubisoftPath, ubisoft, string.Empty, packaged: true);
+        GameShortcutManager.CreateInternetShortcut(eaPath, ea.AppName, string.Empty);
+        GameShortcutManager.CreateInternetShortcut(ubisoftPath, ubisoft.AppName, string.Empty);
 
         manager.Remove(ea);
 
@@ -103,7 +116,7 @@ public sealed class ShortcutOwnershipTests : IDisposable
         var manager = CreateManager();
         var game = CreateGame("owned");
         var path = GetDesktopPath(game);
-        GameShortcutManager.CreateShellLink(path, game, string.Empty, packaged: true);
+        GameShortcutManager.CreateInternetShortcut(path, game.AppName, string.Empty);
         using var held = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
 
         var error = Assert.Throws<AggregateException>(() => manager.Remove(game));
@@ -135,5 +148,19 @@ public sealed class ShortcutOwnershipTests : IDisposable
         _logger.Dispose();
         if (Directory.Exists(_root))
             Directory.Delete(_root, recursive: true);
+    }
+}
+
+/// <summary>An executable shortcut as builds before protocol shortcuts wrote it.</summary>
+internal static class LegacyShortcut
+{
+    public static void Create(string path, string argument, bool packaged = true, string? iconPath = null)
+    {
+        using var link = ShellLinkInterop.Create();
+        link.SetPath(packaged ? GameShortcutManager.GetPackagedAliasPath() : Environment.ProcessPath!);
+        link.SetArguments(GameLaunchRequest.CreateCommandLineArgument(argument));
+        if (iconPath is not null)
+            link.SetIconLocation(iconPath, 0);
+        link.Save(path);
     }
 }

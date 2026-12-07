@@ -14,7 +14,7 @@ public static class GameShortcutNaming
             sanitized = "Game";
         if (sanitized.Length > 120)
             sanitized = sanitized[..120].TrimEnd(' ', '.');
-        return $"{sanitized}.lnk";
+        return $"{sanitized}.url";
     }
 
     public static string GetIconFileName(string appName)

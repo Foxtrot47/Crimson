@@ -85,7 +85,7 @@ public sealed class InstallerCompletionTests : IDisposable
         await creating.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(ActionStatus.Pending, item.Status);
-        Assert.Equal(2, Directory.EnumerateFiles(_root, "*.lnk", SearchOption.AllDirectories).Count());
+        Assert.Equal(2, Directory.EnumerateFiles(_root, "*.url", SearchOption.AllDirectories).Count());
     }
 
     [Fact]

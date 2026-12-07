@@ -5,12 +5,14 @@ using System.Runtime.InteropServices.Marshalling;
 namespace Crimson.Core;
 
 /// <summary>
-/// Shell-link access through source-generated COM interop, which stays correct when the app is trimmed;
-/// classic <c>[ComImport]</c> interop depends on runtime-built marshalling that trimming does not support.
+/// Shell-link (<c>.lnk</c>) and Internet-shortcut (<c>.url</c>) access through source-generated COM interop, which
+/// stays correct when the app is trimmed; classic <c>[ComImport]</c> interop depends on runtime-built marshalling
+/// that trimming does not support.
 /// </summary>
 internal sealed partial class ShellLinkInterop : IDisposable
 {
     private static readonly Guid ShellLinkClassId = new("00021401-0000-0000-C000-000000000046");
+    private static readonly Guid InternetShortcutClassId = new("FBF23B40-E3F0-101B-8488-00AA003E56F8");
     private static readonly StrategyBasedComWrappers ComWrappers = new();
     private const uint InprocServerContext = 0x1;
     private const uint RawPath = 0x4; // SLGP_RAWPATH
@@ -27,9 +29,17 @@ internal sealed partial class ShellLinkInterop : IDisposable
         _persist = (IPersistFile)instance;
     }
 
-    internal static ShellLinkInterop Create()
+    internal static ShellLinkInterop Create() => Create(ShellLinkClassId);
+
+    /// <summary>
+    /// The shell's own <c>.url</c> writer: it stores non-ANSI values (an icon path under a non-ASCII profile
+    /// folder) in the Unicode section Windows reads back, which a hand-written INI file would not.
+    /// </summary>
+    internal static ShellLinkInterop CreateInternetShortcut() => Create(InternetShortcutClassId);
+
+    private static ShellLinkInterop Create(Guid classId)
     {
-        Marshal.ThrowExceptionForHR(CoCreateInstance(ShellLinkClassId, IntPtr.Zero, InprocServerContext, typeof(IShellLinkW).GUID, out var pointer));
+        Marshal.ThrowExceptionForHR(CoCreateInstance(classId, IntPtr.Zero, InprocServerContext, typeof(IShellLinkW).GUID, out var pointer));
         try
         {
             return new ShellLinkInterop(ComWrappers.GetOrCreateObjectForComInstance(pointer, CreateObjectFlags.UniqueInstance));
@@ -64,13 +74,31 @@ internal sealed partial class ShellLinkInterop : IDisposable
         }
     }
 
+    internal unsafe (string Path, int Index) GetIconLocation()
+    {
+        var buffer = new char[MaximumLength];
+        fixed (char* path = buffer)
+        {
+            _link.GetIconLocation(path, buffer.Length, out var index);
+            return (new string(path), index);
+        }
+    }
+
     internal void SetPath(string path) => _link.SetPath(path);
 
     internal void SetArguments(string arguments) => _link.SetArguments(arguments);
 
-    internal void SetDescription(string description) => _link.SetDescription(description);
-
     internal void SetIconLocation(string iconPath, int iconIndex) => _link.SetIconLocation(iconPath, iconIndex);
+
+    /// <summary>Internet shortcuts only.</summary>
+    internal void SetUrl(string url) => ((IUniformResourceLocatorW)(object)_instance).SetURL(url, 0);
+
+    /// <summary>Internet shortcuts only.</summary>
+    internal string? GetUrl()
+    {
+        ((IUniformResourceLocatorW)(object)_instance).GetURL(out var url);
+        return url;
+    }
 
     public void Dispose() => _instance.FinalRelease();
 
@@ -113,5 +141,14 @@ internal sealed partial class ShellLinkInterop : IDisposable
         void Save(string? fileName, [MarshalAs(UnmanagedType.Bool)] bool remember);
         void SaveCompleted(string fileName);
         void GetCurFile(out IntPtr fileName);
+    }
+
+    [GeneratedComInterface(StringMarshalling = StringMarshalling.Utf16)]
+    [Guid("CABB0DA0-DA57-11CF-9974-0020AFD79762")]
+    internal partial interface IUniformResourceLocatorW
+    {
+        void SetURL(string url, uint flags);
+        void GetURL(out string? url);
+        void InvokeCommand(IntPtr commandInfo);
     }
 }

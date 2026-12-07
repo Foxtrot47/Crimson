@@ -120,11 +120,13 @@ shortcut manager accepts `LauncherGame` and a registered artwork policy. Without
 an artwork policy it uses the Crimson icon. Existing Epic shortcut/icon filenames
 are preserved; other providers get names and icon keys scoped to their provider.
 
-New shortcuts encode the qualified ID, for example
-`--launch-game=ubisoft%3A123` or `crimson://launch?app=ea%3A123`. Existing unqualified
-shortcuts resolve specifically to Epic. Unknown qualified provider IDs fail
-instead of falling back to Epic. Existing unqualified shortcut ownership is
-recognized when updating or removing Epic shortcuts.
+Game shortcuts are Internet shortcuts (`.url`) to `crimson://launch?app=ea%3A123`; an
+unpackaged build registers the protocol for its current location at startup. They never
+target Crimson.exe: Windows resolves a running executable to a Start menu shortcut that
+targets it and would show that game's icon for Crimson in the taskbar and Task Manager.
+At startup, `.lnk` shortcuts from older builds (`--launch-game=ubisoft%3A123`) are
+rewritten as `.url` shortcuts. Unqualified Epic arguments resolve to Epic; unknown
+qualified provider IDs fail instead of falling back to Epic.
 
 ## EA and Ubisoft integration notes
 
