@@ -20,8 +20,22 @@ public interface IUbisoftSessionStore
 public sealed class UbisoftSessionStore(string providerRoot, ICredentialProtector protector) : IUbisoftSessionStore
 {
     private readonly string _file = Path.Combine(providerRoot, "session.dat");
-    public async Task<UbisoftSession?> Load(CancellationToken token) => File.Exists(_file)
-        ? JsonSerializer.Deserialize(protector.Unprotect(await File.ReadAllTextAsync(_file, token)), CrimsonJsonContext.Default.UbisoftSession) : null;
+    public async Task<UbisoftSession?> Load(CancellationToken token)
+    {
+        if (!File.Exists(_file)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize(
+                protector.Unprotect(await File.ReadAllTextAsync(_file, token)),
+                CrimsonJsonContext.Default.UbisoftSession);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            or System.Security.Cryptography.CryptographicException or JsonException
+            or FormatException or ArgumentException)
+        {
+            return null;
+        }
+    }
     public async Task Save(UbisoftSession session, CancellationToken token)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
@@ -84,7 +98,7 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
             _twoFactorChallenge = null;
             _pendingEmail = email.Trim();
             _pendingCredential = remember ? new UbisoftSignInCredential(_pendingEmail, password) : null;
-            var json = await api.Password(email, password, remember, token);
+            var json = await api.Password(_pendingEmail, password, remember, token);
             if (json.TryGetProperty("twoFactorAuthenticationTicket", out var challenge) && !string.IsNullOrEmpty(challenge.GetString()))
             {
                 _twoFactorChallenge = challenge.GetString();
@@ -101,6 +115,11 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
             log?.Information("Ubisoft: signed in; account remembered={Remembered}", remember);
             return false;
         }
+        catch
+        {
+            ClearPendingSignIn();
+            throw;
+        }
         finally { _gate.Release(); }
     }
     public async Task CompleteTwoFactor(string code, CancellationToken token = default)
@@ -114,16 +133,21 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
             await Adopt(UbisoftSession.Parse(json, _remember) with { Email = email }, _remember, token);
             if (_remember && _pendingCredential is { } credential) credentials?.Save(credential);
             else credentials?.Delete();
-            _twoFactorChallenge = null;
             ClearPendingSignIn();
             log?.Information("Ubisoft: two-factor sign-in completed; account remembered={Remembered}", _remember);
+        }
+        catch
+        {
+            ClearPendingSignIn();
+            throw;
         }
         finally { _gate.Release(); }
     }
     public void CancelSignIn()
     {
-        _twoFactorChallenge = null;
-        ClearPendingSignIn();
+        _gate.Wait();
+        try { ClearPendingSignIn(); }
+        finally { _gate.Release(); }
     }
 
     /// <summary>
@@ -148,6 +172,7 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
 
     private void ClearPendingSignIn()
     {
+        _twoFactorChallenge = null;
         _pendingEmail = "";
         _pendingCredential = null;
     }
@@ -168,10 +193,12 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
             // Re-checking a live session stays silent unless its outcome differs.
             if (AuthenticationStatus != AuthenticationStatus.LoggedIn) Publish(AuthenticationStatus.Checking);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            var fromStore = Session is null;
             var session = Session ?? await store.Load(timeout.Token);
             if (session is null) return await RestoreRememberedSessionAsync(timeout.Token);
-            // A stored session is the remembered identity; only an explicit disconnect forgets it.
-            _keepStoredSession = true;
+            // A session loaded from disk is the remembered identity; an in-memory non-remembered session stays ephemeral.
+            if (fromStore) _keepStoredSession = true;
+            var keepStored = _keepStoredSession;
             LastEmail = session.Email;
             log?.Information("Ubisoft: stored session found, expires in {Minutes:0} minutes",
                 (session.ExpiresAt - DateTimeOffset.UtcNow).TotalMinutes);
@@ -181,19 +208,19 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
                 Session = session;
                 Publish(AuthenticationStatus.LoggedIn);
                 StartRenewal();
-                LaunchExtension = Task.Run(() => ExtendRestoredSessionAsync(session));
+                LaunchExtension = Task.Run(() => ExtendRestoredSessionAsync(session, keepStored));
                 return AuthenticationStatus;
             }
             var usable = await RenewStoredSessionAsync(session, timeout.Token);
             if (usable is null) return AuthenticationStatus;
             await api.Get(usable, "/v3/users/me", timeout.Token);
-            await Adopt(usable, true, timeout.Token);
+            await Adopt(usable, keepStored, timeout.Token);
         }
         catch (UbisoftApiException ex) when (ex.Status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
             return await RecoverRefusedTicketAsync(ex);
         }
-        catch (Exception) { Session = null; Publish(AuthenticationStatus.LoginFailed); }
+        catch (Exception) { StopRenewal(); Session = null; Publish(AuthenticationStatus.LoginFailed); }
         finally { _gate.Release(); }
         return AuthenticationStatus;
     }
@@ -208,7 +235,7 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
         return AuthenticationStatus;
     }
 
-    private async Task ExtendRestoredSessionAsync(UbisoftSession session)
+    private async Task ExtendRestoredSessionAsync(UbisoftSession session, bool keepStored)
     {
         await _gate.WaitAsync();
         try
@@ -217,9 +244,8 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
             if (!ReferenceEquals(Session, session)) return;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             // Extend now so the next launch finds a live ticket.
-            var extended = UbisoftSession.Parse(await api.Extend(session, true, timeout.Token), true)
-                with { Email = session.Email };
-            await Adopt(extended, true, timeout.Token);
+            var parsed = UbisoftSession.Parse(await api.Extend(session, keepStored, timeout.Token), keepStored);
+            await Adopt(CarryOver(parsed, session, keepStored), keepStored, timeout.Token);
             log?.Information("Ubisoft: session extended at launch");
         }
         catch (UbisoftApiException ex) when (ex.Status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
@@ -237,16 +263,23 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
     private async Task<UbisoftSession?> RenewStoredSessionAsync(UbisoftSession session, CancellationToken token)
     {
         // Renewal is expected to fail: Ubisoft answers 401 "Ticket is invalid" to
-        // third-party clients. Keep the stored session and ask for the password again.
+        // third-party clients. Fall back to replaying a remembered sign-in when available.
         if (string.IsNullOrEmpty(session.RememberMeTicket))
         {
-            Session = null;
-            Publish(AuthenticationStatus.LoginFailed);
+            await RecoverRefusedTicketAsync("Stored session has no remember-me ticket");
             return null;
         }
-        return UbisoftSession.Parse(await api.Remember(session.RememberMeTicket, token), true)
-            with { Email = session.Email };
+        var parsed = UbisoftSession.Parse(await api.Remember(session.RememberMeTicket, token), true);
+        return CarryOver(parsed, session, keepRememberMe: true);
     }
+
+    private static UbisoftSession CarryOver(UbisoftSession parsed, UbisoftSession previous, bool keepRememberMe) =>
+        parsed with
+        {
+            Email = previous.Email,
+            RememberMeTicket = keepRememberMe && string.IsNullOrEmpty(parsed.RememberMeTicket)
+                ? previous.RememberMeTicket : parsed.RememberMeTicket
+        };
 
     internal async Task<AuthenticationStatus> HandleDemuxAuthFailureAsync(UbisoftSession rejectedSession, bool banned)
     {
@@ -380,9 +413,8 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
             var session = Session;
             if (session is null || session.ExpiresAt - DateTimeOffset.UtcNow > RenewAhead) return;
             if (session.ExpiresAt <= DateTimeOffset.UtcNow) return; // Too late: only a new sign-in helps.
-            var extended = UbisoftSession.Parse(await api.Extend(session, _keepStoredSession, token), _keepStoredSession)
-                with { Email = session.Email };
-            await Adopt(extended, _keepStoredSession || !string.IsNullOrEmpty(extended.RememberMeTicket), token);
+            var parsed = UbisoftSession.Parse(await api.Extend(session, _keepStoredSession, token), _keepStoredSession);
+            await Adopt(CarryOver(parsed, session, _keepStoredSession), _keepStoredSession, token);
             log?.Information("Ubisoft: renewal extended the session");
         }
         catch (UbisoftApiException error)
@@ -403,15 +435,15 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
     public async Task<UbisoftSession> RequireSession(CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        if (Session is null || Session.ExpiresAt <= DateTimeOffset.UtcNow.AddMinutes(2)) await CheckAuthStatus();
+        var current = Session;
+        if (current is null || current.ExpiresAt <= DateTimeOffset.UtcNow.AddMinutes(2)) await CheckAuthStatus();
         token.ThrowIfCancellationRequested();
         return Session ?? throw new InvalidOperationException("Connect your Ubisoft account again.");
     }
     private async Task Adopt(UbisoftSession session, bool remember, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        // Persist when asked to, or when a session was already stored and is merely being refreshed.
-        if (remember || _keepStoredSession) await store.Save(session, token);
+        if (remember) await store.Save(session, token);
         else await store.Delete();
         _keepStoredSession = remember;
         LastEmail = session.Email;
@@ -439,7 +471,6 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
     {
         await store.Delete();
         Session = null;
-        _twoFactorChallenge = null;
         ClearPendingSignIn();
         Publish(AuthenticationStatus.LoggedOut);
     }

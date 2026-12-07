@@ -111,6 +111,65 @@ public class UbisoftAuthenticationTests
         Assert.True(string.IsNullOrEmpty(noTicketAuth.Session!.RememberMeTicket));
         Assert.Null(noTicketStore.Session);
     }
+
+    [Fact]
+    public async Task NonRememberedSignInAndRecheckNeverPersistToStore()
+    {
+        var store = new MemoryStore();
+        var api = new UbisoftApi(new HttpClient(new Handler(_ => Task.FromResult(Json(SessionPayload())))));
+        var auth = new UbisoftAuthentication(api, store);
+
+        // Start with a remembered session, then sign in with remember: false.
+        await auth.SignIn("first@example.test", "pw1", remember: true);
+        Assert.NotNull(store.Session);
+
+        await auth.SignIn("second@example.test", "pw2", remember: false);
+        Assert.Null(store.Session);
+
+        // Re-checking the in-memory non-remembered session must keep it ephemeral.
+        Assert.Equal(AuthenticationStatus.LoggedIn, await auth.CheckAuthStatus());
+        await auth.LaunchExtension;
+        Assert.Null(store.Session);
+    }
+
+    [Fact]
+    public async Task ExtendPreservesExistingRememberMeTicketWhenOmittedByServer()
+    {
+        var store = new MemoryStore
+        {
+            Session = new UbisoftSession
+            {
+                Ticket = "live", SessionId = "session", ProfileId = "profile", UserId = "user",
+                Name = "Player", RememberMeTicket = "original-remember", Email = "player@example.test",
+                ExpiresAt = DateTimeOffset.UtcNow.AddHours(1)
+            }
+        };
+        var api = new UbisoftApi(new HttpClient(new Handler(_ => Task.FromResult(Json(SessionPayload(remember: null))))));
+        var auth = new UbisoftAuthentication(api, store);
+
+        Assert.Equal(AuthenticationStatus.LoggedIn, await auth.CheckAuthStatus());
+        await auth.LaunchExtension;
+
+        Assert.Equal("original-remember", auth.Session!.RememberMeTicket);
+        Assert.Equal("original-remember", store.Session!.RememberMeTicket);
+    }
+
+    [Fact]
+    public async Task CorruptSessionFileReturnsNullAndCredentialToStringIsRedacted()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "crimson-corrupt-session-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root);
+            await File.WriteAllTextAsync(Path.Combine(root, "session.dat"), "not-valid-base64!!!");
+            var store = new UbisoftSessionStore(root, new TestProtector());
+            Assert.Null(await store.Load(default));
+
+            var cred = new UbisoftSignInCredential("user@example.test", "SuperSecretPassword!");
+            Assert.DoesNotContain("SuperSecretPassword!", cred.ToString(), StringComparison.Ordinal);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
     [Fact]
     public async Task ProtectedStoreDoesNotWritePlainTokensOrPasswords()
     {

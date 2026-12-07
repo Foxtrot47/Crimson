@@ -9,7 +9,10 @@ using Crimson.Core;
 namespace Crimson.Providers.Ubisoft;
 
 /// <summary>What Crimson needs to reconnect an account without asking. Never logged, never in memory longer than a sign-in.</summary>
-public sealed record UbisoftSignInCredential(string Email, string Password);
+public sealed record UbisoftSignInCredential(string Email, string Password)
+{
+    public override string ToString() => "Ubisoft sign-in credential (redacted)";
+}
 
 /// <summary>
 /// Stores the sign-in needed for silent reconnection when the person asked to stay signed in.
