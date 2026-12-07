@@ -46,6 +46,7 @@ public sealed partial class MainWindow : Window
     ];
 
     private const string GameNavTagPrefix = "game:";
+    private const string StoreNavTagPrefix = "store:";
 
     private Crimson.Controls.EpicImportDialog? _epicImportDialog;
     private Crimson.Controls.GameImportDialog? _gameImportDialog;
@@ -56,6 +57,7 @@ public sealed partial class MainWindow : Window
     private readonly LauncherLibrary _libraryManager;
     private readonly LauncherRegistry _launchers;
     private readonly LauncherStores _stores;
+    private readonly LauncherFrontendRegistry _frontends;
     private Crimson.Controls.SignInDialog? _signInDialog;
     private string? _signInProviderId;
     private readonly OperationErrorPresenter _operationErrors;
@@ -116,7 +118,8 @@ public sealed partial class MainWindow : Window
         _libraryManager = App.GetService<LauncherLibrary>();
         _launchers = App.GetService<LauncherRegistry>();
         _stores = App.GetService<LauncherStores>();
-        StoreNavItem.Visibility = _stores.HasStores ? Visibility.Visible : Visibility.Collapsed;
+        _frontends = App.GetService<LauncherFrontendRegistry>();
+        BuildStoreMenu();
         _notifications = App.GetService<NotificationService>();
         _artworkCache = App.GetService<IArtworkCache>();
         Notifications.Bind(_notifications);
@@ -415,7 +418,8 @@ public sealed partial class MainWindow : Window
     // The provider owns the destination; the shell only routes it to the hosting page.
     internal void NavigateToStore(StoreDestination destination)
     {
-        NavControl.SelectedItem = StoreNavItem;
+        NavControl.SelectedItem = NavControl.MenuItems.OfType<NavigationViewItem>()
+            .FirstOrDefault(item => item.Tag as string == StoreNavTagPrefix + destination.ProviderId) ?? StoreNavItem;
         if (ContentFrame.Content is StorePage storePage)
         {
             storePage.Open(destination);
@@ -538,6 +542,13 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        if (tag.StartsWith(StoreNavTagPrefix, StringComparison.Ordinal))
+        {
+            if (_launchers.Get(tag[StoreNavTagPrefix.Length..]).Store is { } store)
+                NavigateToStore(new StoreDestination(tag[StoreNavTagPrefix.Length..], store.HomeUri));
+            return;
+        }
+
         switch (tag)
         {
             case "Crimson.Views.LibraryPage":
@@ -608,6 +619,45 @@ public sealed partial class MainWindow : Window
         var games = _libraryCache.Where(game => !game.IsDlc() && IsPaneListed(game, null)).ToList();
         TrayIconView.UpdateInstalledGames(games, _authManager.Accounts.Any(account => account.IsConnected),
             appName => _installManager.GetActiveOperationForGame(appName) is not null);
+    }
+
+    /// <summary>
+    /// One store opens from the generic item; two or more need their own, since it alone cannot say
+    /// which store it would open. Available regardless of sign-in: browsing does not need an account.
+    /// </summary>
+    private void BuildStoreMenu()
+    {
+        for (var i = NavControl.MenuItems.Count - 1; i >= 0; i--)
+        {
+            if (NavControl.MenuItems[i] is NavigationViewItem { Tag: string tag } &&
+                tag.StartsWith(StoreNavTagPrefix, StringComparison.Ordinal))
+                NavControl.MenuItems.RemoveAt(i);
+        }
+
+        var providers = _stores.Providers;
+        if (providers.Count < 2)
+        {
+            StoreNavItem.Visibility = providers.Count == 1 ? Visibility.Visible : Visibility.Collapsed;
+            return;
+        }
+
+        StoreNavItem.Visibility = Visibility.Collapsed;
+        var insertAt = NavControl.MenuItems.IndexOf(StoreNavItem) + 1;
+        foreach (var provider in providers)
+            NavControl.MenuItems.Insert(insertAt++, CreateStoreNavItem(provider));
+    }
+
+    private NavigationViewItem CreateStoreNavItem(ILauncherProvider provider)
+    {
+        var frontend = _frontends.Get(provider.Id);
+        return new NavigationViewItem
+        {
+            Content = provider.Store!.DisplayName,
+            Tag = StoreNavTagPrefix + provider.Id,
+            Icon = string.IsNullOrWhiteSpace(frontend.StoreLogo)
+                ? new SymbolIcon(Symbol.Shop)
+                : new ImageIcon { Source = new BitmapImage(new Uri(frontend.StoreLogo)) }
+        };
     }
 
     private void RebuildInstalledMenu(bool force = false)
