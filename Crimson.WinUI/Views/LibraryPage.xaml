@@ -42,7 +42,7 @@
                 <Setter Property="Width" Value="40" />
                 <Setter Property="Height" Value="40" />
                 <Setter Property="Padding" Value="0" />
-                <Setter Property="Background" Value="#C42B1C" />
+                <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
                 <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="Template">
                     <Setter.Value>
@@ -53,12 +53,12 @@
                                         <VisualState x:Name="Normal" />
                                         <VisualState x:Name="PointerOver">
                                             <VisualState.Setters>
-                                                <Setter Target="Fill.Background" Value="#D9372A" />
+                                                <Setter Target="Fill.Background" Value="{ThemeResource AccentFillColorSecondaryBrush}" />
                                             </VisualState.Setters>
                                         </VisualState>
                                         <VisualState x:Name="Pressed">
                                             <VisualState.Setters>
-                                                <Setter Target="Fill.Background" Value="#A82418" />
+                                                <Setter Target="Fill.Background" Value="{ThemeResource AccentFillColorTertiaryBrush}" />
                                             </VisualState.Setters>
                                         </VisualState>
                                         <VisualState x:Name="Disabled">
@@ -157,7 +157,7 @@
                                                 Visibility="{x:Bind HasPrimaryAction, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                                                 <FontIcon
                                                     FontSize="18"
-                                                    Foreground="White"
+                                                    Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
                                                     Glyph="{x:Bind PrimaryAction, Mode=OneWay, Converter={StaticResource GamePrimaryActionGlyphConverter}}" />
                                             </Button>
                                             <StackPanel
