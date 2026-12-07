@@ -171,7 +171,7 @@ public sealed partial class EpicStorePage : Page, ILauncherStoreView
                 return;
 
             var popup = await EpicStorePopupWindow.CreateAsync(
-                _environment, _log, HandleLauncherRequestAsync, _refreshPolicy.ObserveNavigation);
+                _environment, _log, HandleLauncherRequestAsync, _refreshPolicy.ObserveNavigation, e.WindowFeatures);
             e.NewWindow = popup.CoreWebView2;
         }
         catch (Exception ex)
