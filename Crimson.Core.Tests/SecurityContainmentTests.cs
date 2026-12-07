@@ -153,6 +153,35 @@ public sealed class SecurityContainmentTests
     }
 
     [Fact]
+    public void Redactor_HandlesMultiTokenAuthorizationQuotedSpacesAndUbisoftSecrets()
+    {
+        var input = string.Join(" ",
+            "Authorization: Bearer SECRET_BEARER_1",
+            "Authorization: Basic SECRET_BASIC_2",
+            "Authorization: Ubi_v1 t=SECRET_UBI_3",
+            "\"password\": \"correct horse battery\"",
+            "\"ticket\": \"SECRET_TICKET_4\"",
+            "\"rememberMeTicket\": \"SECRET_REMEMBER_5\"",
+            "\"twoFactorAuthenticationTicket\": \"SECRET_2FA_6\"",
+            "Ubi-SessionId: SECRET_SESSION_7",
+            "Ubi-2FA-Code: 987654");
+
+        var redacted = SensitiveDataRedactor.Fields(input);
+
+        Assert.DoesNotContain("SECRET_BEARER_1", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_BASIC_2", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_UBI_3", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("correct", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("horse", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("battery", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_TICKET_4", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_REMEMBER_5", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_2FA_6", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_SESSION_7", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("987654", redacted, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task OAuthFailure_DoesNotMutateDefaultAuthorizationOrLogSecrets()
     {
         const string exchangeCanary = "ExchangeCanary_4f29";

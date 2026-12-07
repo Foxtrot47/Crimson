@@ -17,10 +17,14 @@ public static partial class SensitiveDataRedactor
 
     public static string Fields(string value) => SensitiveFieldPattern().Replace(
         value,
-        match => $"{match.Groups[1].Value}{match.Groups[2].Value}{Redacted}");
+        match =>
+        {
+            var quote = match.Groups[3].Success ? "\"" : match.Groups[4].Success ? "'" : "";
+            return $"{match.Groups[1].Value}{match.Groups[2].Value}{quote}{Redacted}{quote}";
+        });
 
     [GeneratedRegex(
-        "(?i)(access_token|refresh_token|exchange_code|authorization|password|code)([\\\"']?\\s*[:=]\\s*[\\\"']?)([^&\\s\\\"',}]+)",
+        "(?i)(?<![A-Za-z0-9_-])(access_token|refresh_token|exchange_code|authorization|password|code|ticket|rememberMeTicket|twoFactorAuthenticationTicket|sessionId|ubi-sessionid|ubi-2fa-code|ubi-2facode)([\"']?\\s*[:=]\\s*)(?:(\")(?:\\\\.|[^\"\\\\])*\"|(')(?:\\\\.|[^'\\\\])*'|(?:Bearer|Basic|Ubi_v1|ubi_2fa_v1)\\s+(?:t=)?[^&\\s\"',}\\r\\n]+|[^&\\s\"',}\\r\\n]+)",
         RegexOptions.CultureInvariant)]
     private static partial Regex SensitiveFieldPattern();
 }
