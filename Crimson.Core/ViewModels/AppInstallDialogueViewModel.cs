@@ -144,6 +144,8 @@ public partial class AppInstallDialogViewModel : ObservableObject
         {
             Activate();
             _gameAppName = gameInfo.AppName;
+            // Derived from the app name; the dialog's OneWay bindings read it before any game is set.
+            OnPropertyChanged(nameof(SupportsShortcuts));
             GameTitle = gameInfo.AppTitle;
             GameImageUrl = SelectImageUrl(gameInfo);
             InstallLocation = Path.Combine(_settingsManager?.DefaultInstallLocation ?? _storageService.DefaultInstallPath,

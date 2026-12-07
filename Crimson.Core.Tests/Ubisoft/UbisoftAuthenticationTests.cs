@@ -83,7 +83,7 @@ public class UbisoftAuthenticationTests
             return Task.FromResult(count == 1 ? Json(SessionPayload()) : new HttpResponseMessage(HttpStatusCode.Unauthorized));
         })));
         var auth = new UbisoftAuthentication(api, store);
-        Assert.Equal(AuthenticationStatus.LoginFailed, await auth.CheckAuthStatus());
+        Assert.Equal(AuthenticationStatus.LoggedOut, await auth.CheckAuthStatus());
         Assert.Null(auth.Session);
         // Ubisoft's remember-me renewal is unusable, so a rejected ticket must not forget the account.
         Assert.NotNull(store.Session);

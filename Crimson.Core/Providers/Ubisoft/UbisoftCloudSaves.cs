@@ -11,6 +11,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -37,6 +38,7 @@ public sealed class UbisoftCloudSaves : ICloudSaveConflictSource
     private const string FlagSuffix = ".upload";
     private const string SaveExtension = ".save";
     private const int MaximumSaveBytes = 256 * 1024 * 1024;
+    internal const int MaximumBackupsPerProduct = 5;
     private static readonly string[] StorageHosts =
         ["ubisoft-uplay-savegames.s3.us-east-1.amazonaws.com", "ubisoft-uplay-savegames.s3.amazonaws.com"];
 
@@ -160,9 +162,8 @@ public sealed class UbisoftCloudSaves : ICloudSaveConflictSource
         {
             var known = state.Slots.GetValueOrDefault(slot.Filename);
             var local = LocalSlot.Read(directory, slot.Filename);
-            // A synced slot that is gone locally (deleted, or the save folder was reset) comes back from the cloud.
-            if (known is not null && known.Matches(slot) && local.Exists) continue;
-            if (local.Exists && string.Equals(local.Md5, slot.Hash, StringComparison.OrdinalIgnoreCase))
+            if (IsSyncedAndPresent(known, slot, local)) continue;
+            if (local.Holds(slot))
             {
                 state.Slots[slot.Filename] = SlotState.Synced(slot, local.Md5);
                 continue;
@@ -172,6 +173,10 @@ public sealed class UbisoftCloudSaves : ICloudSaveConflictSource
         }
         return (download, conflicts);
     }
+
+    /// <summary>A synced slot that is gone locally (deleted, or the save folder was reset) is not current: it comes back from the cloud.</summary>
+    private static bool IsSyncedAndPresent(SlotState? known, CloudSlot slot, LocalSlot local) =>
+        known is not null && known.Matches(slot) && local.Exists;
 
     private async Task AfterExitAsync(UbisoftSession session, UbisoftOwnedProduct product, CancellationToken ct)
     {
@@ -231,8 +236,7 @@ public sealed class UbisoftCloudSaves : ICloudSaveConflictSource
         return (upload, conflicts);
     }
 
-    private static bool SameBytes([NotNullWhen(true)] CloudSlot? cloud, LocalSlot local) =>
-        cloud is not null && string.Equals(cloud.Hash, local.Md5, StringComparison.OrdinalIgnoreCase);
+    private static bool SameBytes([NotNullWhen(true)] CloudSlot? cloud, LocalSlot local) => cloud is not null && local.Holds(cloud);
 
     private static bool CloudChangedSince([NotNullWhen(true)] CloudSlot? cloud, SlotState? known) =>
         cloud is not null && (known is null || !known.Matches(cloud));
@@ -255,7 +259,7 @@ public sealed class UbisoftCloudSaves : ICloudSaveConflictSource
             var target = Path.Combine(directory, slot.Filename + SaveExtension);
             if (File.Exists(target))
             {
-                backup ??= BackupDirectory(productId);
+                backup ??= BackupDirectory(session.UserId, productId);
                 Directory.CreateDirectory(backup);
                 File.Copy(target, Path.Combine(backup, slot.Filename + SaveExtension), overwrite: true);
             }
@@ -266,6 +270,8 @@ public sealed class UbisoftCloudSaves : ICloudSaveConflictSource
             state.Slots[slot.Filename] = SlotState.Synced(slot, Md5Hex(bytes));
             _log.Information("Ubisoft cloud save: restored slot {Slot} of {Product} ({Size} bytes)", slot.Filename, productId, bytes.Length);
         }
+        if (backup is not null)
+            PruneBackups(session.UserId, productId);
     }
 
     private async Task UploadAsync(UbisoftSession session, UbisoftOwnedProduct product, CloudEntity? entity,
@@ -429,8 +435,30 @@ public sealed class UbisoftCloudSaves : ICloudSaveConflictSource
     private static string AppName(uint productId) =>
         new GameId(UbisoftLauncherProvider.ProviderId, productId.ToString(CultureInfo.InvariantCulture)).ToString();
 
-    private string BackupDirectory(uint productId) => Path.Combine(_root, "savegames-backup",
-        productId.ToString(CultureInfo.InvariantCulture), _clock().UtcDateTime.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture));
+    internal string BackupProductDirectory(string userId, uint productId) => Path.Combine(_root, "savegames-backup",
+        ProviderDataPaths.GameFileKey(new GameId(UbisoftLauncherProvider.ProviderId, userId)),
+        productId.ToString(CultureInfo.InvariantCulture));
+    private string BackupDirectory(string userId, uint productId) => Path.Combine(
+        BackupProductDirectory(userId, productId),
+        _clock().UtcDateTime.ToString("yyyyMMdd'T'HHmmssfff'Z'", CultureInfo.InvariantCulture));
+
+    private void PruneBackups(string userId, uint productId)
+    {
+        try
+        {
+            var parent = BackupProductDirectory(userId, productId);
+            if (!Directory.Exists(parent)) return;
+            var snapshots = Directory.GetDirectories(parent)
+                .OrderByDescending(Path.GetFileName, StringComparer.Ordinal)
+                .Skip(MaximumBackupsPerProduct);
+            foreach (var obsolete in snapshots)
+                Directory.Delete(obsolete, recursive: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            _log.Warning("Ubisoft cloud save: could not prune old backups for {Product} ({ErrorType})", productId, error.GetType().Name);
+        }
+    }
 
     private string StatePath(uint productId) =>
         Path.Combine(_root, "cloudsaves", productId.ToString(CultureInfo.InvariantCulture) + ".json");
@@ -463,7 +491,13 @@ public sealed class UbisoftCloudSaves : ICloudSaveConflictSource
         var previous = _status.GetValueOrDefault(appName, CloudSaveSyncStatus.Idle);
         if (status == CloudSaveSyncStatus.Idle) _status.TryRemove(appName, out _);
         else _status[appName] = status;
-        if (previous != status) SyncStatusChanged?.Invoke(appName, status);
+        if (previous == status) return;
+        try { SyncStatusChanged?.Invoke(appName, status); }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            // A throwing observer must not break the sync or leave the per-product gate held.
+            _log.Warning("Ubisoft: a cloud save status observer for {App} failed ({ErrorType})", appName, error.GetType().Name);
+        }
     }
 
     private static async Task<byte[]> ReadBoundedAsync(HttpContent content, CancellationToken ct)
@@ -505,13 +539,30 @@ public sealed class UbisoftCloudSaves : ICloudSaveConflictSource
 
     private static string Md5Hex(byte[] bytes) => Convert.ToHexStringLower(MD5.HashData(bytes));
 
+    /// <summary>
+    /// A slot's hash names its save in one of two ways. The official client writes a 32-hex-character id into the save
+    /// header at byte 8 and lists that id; the game leaves those bytes zeroed in a save it has just written, and the
+    /// id's algorithm is unknown. Crimson's own uploads list the MD5 of the uncompressed save.
+    /// </summary>
+    private static bool SlotHolds(CloudSlot slot, string md5, string? marker) => slot.Hash.Length > 0 &&
+        (string.Equals(slot.Hash, md5, StringComparison.OrdinalIgnoreCase) || string.Equals(slot.Hash, marker, StringComparison.OrdinalIgnoreCase));
+
+    private static string? HeaderMarker(ReadOnlySpan<byte> save)
+    {
+        if (save.Length < 40) return null;
+        var marker = save.Slice(8, 32);
+        foreach (var value in marker)
+            if (!char.IsAsciiHexDigit((char)value)) return null;
+        return Encoding.ASCII.GetString(marker);
+    }
+
     /// <summary>The entity's hash and size describe the uncompressed bytes; never replace a local slot without them.</summary>
     private static void VerifySlot(CloudSlot slot, byte[] bytes)
     {
         if (slot.Size > 0 && bytes.LongLength != slot.Size)
             throw new InvalidDataException("The downloaded cloud save has the wrong size.");
-        if (slot.Hash.Length == 32 && !string.Equals(Md5Hex(bytes), slot.Hash, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("The downloaded cloud save failed its MD5 check.");
+        if (slot.Hash.Length == 32 && !SlotHolds(slot, Md5Hex(bytes), HeaderMarker(bytes)))
+            throw new InvalidDataException("The downloaded cloud save does not match its slot hash.");
     }
 
     private static void TryDelete(string path)
@@ -574,12 +625,15 @@ public sealed class UbisoftCloudSaves : ICloudSaveConflictSource
         public required string Path { get; init; }
         public bool Exists { get; init; }
         public string Md5 { get; init; } = "";
+        public string? Marker { get; init; }
         public long Size { get; init; }
         public DateTimeOffset LastWriteUtc { get; init; }
         public bool Flagged { get; init; }
 
         public bool IsDirty(SlotState? known) =>
             Exists && (Flagged || (known is not null && !string.Equals(Md5, known.LocalMd5, StringComparison.OrdinalIgnoreCase)));
+
+        public bool Holds(CloudSlot slot) => Exists && SlotHolds(slot, Md5, Marker);
 
         public void ClearFlag() => TryDelete(Path + FlagSuffix);
 
@@ -589,11 +643,11 @@ public sealed class UbisoftCloudSaves : ICloudSaveConflictSource
             var info = new FileInfo(path);
             if (!info.Exists) return new LocalSlot { Name = name, Path = path };
             if (info.Length > MaximumSaveBytes) throw new InvalidDataException("Cloud save is too large.");
-            using var stream = info.OpenRead();
+            var bytes = File.ReadAllBytes(path);
             return new LocalSlot
             {
-                Name = name, Path = path, Exists = true, Size = info.Length, LastWriteUtc = info.LastWriteTimeUtc,
-                Md5 = Convert.ToHexStringLower(MD5.HashData(stream)), Flagged = File.Exists(path + FlagSuffix)
+                Name = name, Path = path, Exists = true, Size = bytes.Length, LastWriteUtc = info.LastWriteTimeUtc,
+                Md5 = Md5Hex(bytes), Marker = HeaderMarker(bytes), Flagged = File.Exists(path + FlagSuffix)
             };
         }
 

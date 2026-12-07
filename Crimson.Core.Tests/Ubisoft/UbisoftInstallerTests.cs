@@ -1,14 +1,17 @@
 ﻿using Crimson.Resources;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Crimson.Core;
 using Crimson.Models;
 using Crimson.Providers;
 using Crimson.Providers.Ubisoft;
 using Crimson.Providers.Ubisoft.Protocol;
+using Crimson.Utils;
 using ZstdSharp;
 using static Crimson.Providers.Ubisoft.Protocol.UbisoftWire;
 
@@ -17,6 +20,8 @@ namespace Crimson.Core.Tests.Ubisoft;
 public sealed class UbisoftInstallerTests : IDisposable
 {
     private const uint Product = 4242;
+    private const uint Addon = 4243;
+    private const uint OtherProduct = 77;
     private static readonly string App = new GameId(UbisoftLauncherProvider.ProviderId, "4242").ToString();
 
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "crimson-ubisoft-" + Guid.NewGuid().ToString("N"));
@@ -351,6 +356,40 @@ public sealed class UbisoftInstallerTests : IDisposable
         Assert.Equal(before + 1, _setup.Requests.Count); // already in place: no prompt
     }
 
+    [Theory]
+    [InlineData(Product, ActionType.Repair)]
+    [InlineData(Addon, ActionType.Install)]
+    public async Task Launch_is_refused_while_a_job_for_the_game_or_its_add_on_is_queued(uint queued, ActionType action)
+    {
+        Publish(new ManifestBuild().Chunk(1).File("game.exe", Content("game", 500)), associations: [Addon]);
+        var blocker = new ManifestBuild().Chunk(1).File("other.bin", Content("other", 500));
+        Publish(blocker, OtherProduct);
+        var slice = blocker.SlicesOf("other.bin")[0];
+        var fetching = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _cdn.Before = async (path, _) =>
+        {
+            if (path != slice) return;
+            fetching.TrySetResult();
+            await release.Task;
+        };
+        var blockerDone = Finished(ActionType.Install, AppOf(OtherProduct));
+        Assert.True(_manager.TryAddToQueue(new InstallItem(AppOf(OtherProduct), ActionType.Install,
+            Path.Combine(_folder, "games", "Other"))));
+        await fetching.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Another game's job does not hold this one back; a queued one for the game or its add-on does.
+        Assert.True(await _manager.PrepareLaunchAsync(Product, CancellationToken.None));
+        Assert.True(_manager.TryAddToQueue(new InstallItem(AppOf(queued), action, GameRoot)));
+        var error = await Assert.ThrowsAsync<UbisoftLaunchException>(() =>
+            _manager.PrepareLaunchAsync(Product, CancellationToken.None));
+
+        Assert.Equal(UiStrings.FinishOperationsBeforePlaying, error.Message);
+        _manager.CancelInstall(AppOf(queued));
+        release.SetResult();
+        Assert.Equal(ActionStatus.Success, (await blockerDone).Status);
+    }
+
     [Fact]
     public async Task A_pause_cannot_hold_finalizing_which_keeps_running()
     {
@@ -485,6 +524,211 @@ public sealed class UbisoftInstallerTests : IDisposable
         Assert.Equal("progress", File.ReadAllText(Path.Combine(GameRoot, "saves", "user.sav")));
         Assert.Null(_store.Find(Product));
         Assert.Contains(@"HKEY_LOCAL_MACHINE\SOFTWARE\Ubisoft\Launcher\Installs\4242\", _setup.Requests[^1].DeleteKeys);
+    }
+
+    [Fact]
+    public async Task Uninstall_without_the_file_list_fails_and_deletes_nothing()
+    {
+        var build = new ManifestBuild().Chunk(1).File(@"bin\game.exe", Content("game", 500));
+        Publish(build);
+        Assert.Equal(ActionStatus.Success, (await Run(new InstallItem(App, ActionType.Install, GameRoot))).Status);
+        // Offline, and the cached copy is gone.
+        _cdn.Objects.TryRemove($"manifests/{build.ManifestId}.manifest", out _);
+        var cache = Path.Combine(ProviderRoot, "manifests");
+        if (Directory.Exists(cache)) Directory.Delete(cache, recursive: true);
+        var before = Directory.EnumerateFileSystemEntries(GameRoot, "*", SearchOption.AllDirectories).Order().ToList();
+
+        var result = await Run(new InstallItem(App, ActionType.Uninstall, GameRoot));
+
+        Assert.Equal(ActionStatus.Failed, result.Status);
+        Assert.Equal("uninstall_manifest_unavailable", result.Failure?.Code);
+        Assert.Equal(before, Directory.EnumerateFileSystemEntries(GameRoot, "*", SearchOption.AllDirectories).Order().ToList());
+        Assert.NotNull(_store.Find(Product));
+    }
+
+    [Fact]
+    public async Task Uninstall_leaves_the_files_of_an_installation_nested_in_its_folder()
+    {
+        var shared = Content("shared", 600);
+        Publish(new ManifestBuild().Chunk(1).File(@"bin\game.exe", Content("game", 500)).File(@"dlc\shared.bin", shared));
+        Assert.Equal(ActionStatus.Success, (await Run(new InstallItem(App, ActionType.Install, GameRoot))).Status);
+        // Another product recorded inside this folder (an import, for example) owns dlc\shared.bin as well.
+        var nested = new ManifestBuild().Chunk(1).File("shared.bin", shared);
+        Publish(nested, OtherProduct);
+        var nestedRoot = Path.Combine(GameRoot, "dlc");
+        await _store.SaveAsync(new UbisoftInstalledGame
+        {
+            ProductId = OtherProduct, InstallPath = nestedRoot, ManifestId = nested.ManifestId, ChunkIds = [1]
+        });
+
+        var result = await Run(new InstallItem(App, ActionType.Uninstall, GameRoot));
+
+        Assert.Equal(ActionStatus.Success, result.Status);
+        Assert.False(File.Exists(Path.Combine(GameRoot, "bin", "game.exe")));
+        Assert.Equal(shared, File.ReadAllBytes(Path.Combine(nestedRoot, "shared.bin")));
+        Assert.NotNull(_store.Find(OtherProduct));
+    }
+
+    [Fact]
+    public async Task A_game_file_that_cannot_be_deleted_fails_the_uninstall_and_keeps_the_game()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        Publish(new ManifestBuild().Chunk(1).File(@"bin\game.exe", Content("game", 500)).File(@"data\a.big", Content("a", 500)));
+        Assert.Equal(ActionStatus.Success, (await Run(new InstallItem(App, ActionType.Install, GameRoot))).Status);
+        var locked = Path.Combine(GameRoot, "bin", "game.exe");
+
+        OperationSnapshot result;
+        using (File.Open(locked, FileMode.Open, FileAccess.Read, FileShare.None))
+            result = await Run(new InstallItem(App, ActionType.Uninstall, GameRoot));
+
+        Assert.Equal(ActionStatus.Failed, result.Status);
+        Assert.Equal("uninstall_incomplete", result.Failure?.Code);
+        Assert.True(File.Exists(locked));
+        // Still recorded so the uninstall can be retried; partly removed, so it needs a repair before playing.
+        Assert.True(_store.Find(Product)!.NeedsRepair);
+    }
+
+    [Fact]
+    public async Task Requested_shortcuts_follow_the_install_and_a_failing_one_does_not_fail_it()
+    {
+        Publish(new ManifestBuild().Chunk(1).File(@"bin\game.exe", Content("game", 500)));
+        var shortcuts = new RecordingShortcuts { FailDesktop = true };
+        var game = new LauncherGame { Id = GameId.Parse(App), AppTitle = "Library Title", CoverImageUrl = "https://example.test/c.png" };
+        var manager = new UbisoftInstallManager(_products, _store, _setup,
+            (_, _) => Task.FromResult<IUbisoftContentSource>(_source), _cdn, _registry, ProviderRoot, Runtime,
+            Serilog.Core.Logger.None, shortcuts, _ => game) { RetryDelay = TimeSpan.Zero };
+        var notices = new List<string>();
+        manager.OperationError += snapshot => notices.Add(snapshot.Failure!.Code);
+
+        async Task<OperationSnapshot> RunOn(InstallItem item)
+        {
+            var done = new TaskCompletionSource<OperationSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+            manager.OperationUpdated += snapshot =>
+            {
+                if (snapshot.Action == item.Action && snapshot.Status is ActionStatus.Success or ActionStatus.Failed)
+                    done.TrySetResult(snapshot);
+            };
+            Assert.True(manager.TryAddToQueue(item));
+            return await done.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+
+        var installed = await RunOn(new InstallItem(App, ActionType.Install, GameRoot)
+            { CreateDesktopShortcut = true, CreateStartMenuShortcut = true });
+        var removed = await RunOn(new InstallItem(App, ActionType.Uninstall, GameRoot));
+
+        Assert.True(manager.SupportsShortcuts);
+        Assert.Equal(ActionStatus.Success, installed.Status);
+        Assert.Equal(ActionStatus.Success, removed.Status);
+        Assert.Equal([(game, GameShortcutLocation.StartMenu)], shortcuts.Created);
+        Assert.Equal(["desktop_shortcut_failed"], notices);
+        Assert.Equal([game], shortcuts.Removed);
+    }
+
+    [Fact]
+    public async Task Retry_honours_CanRetry_ignores_cancelled_and_history_deduplicates_per_game()
+    {
+        Publish(new ManifestBuild().Chunk(1).File("game.exe", Content("game", 500)));
+        Directory.CreateDirectory(GameRoot);
+        await File.WriteAllTextAsync(Path.Combine(GameRoot, "foreign.txt"), "keep");
+
+        var nonRetryable = await Run(new InstallItem(App, ActionType.Install, GameRoot));
+        Assert.Equal(ActionStatus.Failed, nonRetryable.Status);
+        Assert.False(nonRetryable.Failure!.CanRetry);
+        Assert.False(_manager.RetryFailedOperation(App));
+
+        File.Delete(Path.Combine(GameRoot, "foreign.txt"));
+        _cdn.Before = (_, _) => throw new IOException("temporary network error");
+        var retryable = await Run(new InstallItem(App, ActionType.Install, GameRoot));
+        Assert.Equal(ActionStatus.Failed, retryable.Status);
+        Assert.True(retryable.Failure!.CanRetry);
+
+        _cdn.Before = null;
+        var retried = Finished(ActionType.Install);
+        Assert.True(_manager.RetryFailedOperation(App));
+        Assert.Equal(ActionStatus.Success, (await retried).Status);
+
+        var history = Assert.Single(_manager.GetHistoryOperations());
+        Assert.Equal(ActionStatus.Success, history.Status);
+        Assert.False(_manager.RetryFailedOperation(App));
+    }
+
+    [Fact]
+    public async Task Install_fails_with_permission_error_before_downloading_when_folder_is_not_writable()
+    {
+        Publish(new ManifestBuild().Chunk(1).File("game.exe", Content("game", 500)));
+        var cdnTouched = false;
+        _cdn.Before = (_, _) => { cdnTouched = true; return Task.CompletedTask; };
+        var manager = new UbisoftInstallManager(_products, _store, _setup,
+            (_, _) => Task.FromResult<IUbisoftContentSource>(_source), _cdn, _registry, ProviderRoot, Runtime,
+            Serilog.Core.Logger.None, permissions: new FakePermissionChecker(canWrite: false)) { RetryDelay = TimeSpan.Zero };
+
+        var done = new TaskCompletionSource<OperationSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.OperationUpdated += snapshot =>
+        {
+            if (snapshot.Status is ActionStatus.Success or ActionStatus.Failed or ActionStatus.Cancelled)
+                done.TrySetResult(snapshot);
+        };
+        Assert.True(manager.TryAddToQueue(new InstallItem(App, ActionType.Install, GameRoot)));
+        var result = await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(ActionStatus.Failed, result.Status);
+        Assert.Equal(OperationFailureKind.Permission, result.Failure!.Kind);
+        Assert.Equal("permission_denied", result.Failure.Code);
+        Assert.False(cdnTouched);
+        Assert.False(Directory.Exists(GameRoot));
+    }
+
+    [Fact]
+    public async Task Move_uses_volume_resolver_for_cross_volume_copy_on_same_drive_letter()
+    {
+        var payload = Content("move-data", 1_000);
+        Publish(new ManifestBuild().Chunk(1).File("game.exe", payload));
+        var volumes = new FakeVolumeResolver(sameVolume: false);
+        var manager = new UbisoftInstallManager(_products, _store, _setup,
+            (_, _) => Task.FromResult<IUbisoftContentSource>(_source), _cdn, _registry, ProviderRoot, Runtime,
+            Serilog.Core.Logger.None, volumes: volumes) { RetryDelay = TimeSpan.Zero };
+
+        async Task<OperationSnapshot> RunOn(InstallItem item)
+        {
+            var done = new TaskCompletionSource<OperationSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnUpdated(OperationSnapshot snapshot)
+            {
+                if (snapshot.Action == item.Action &&
+                    snapshot.Status is ActionStatus.Success or ActionStatus.Failed or ActionStatus.Cancelled)
+                    done.TrySetResult(snapshot);
+            }
+            manager.OperationUpdated += OnUpdated;
+            try
+            {
+                Assert.True(manager.TryAddToQueue(item));
+                return await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            finally { manager.OperationUpdated -= OnUpdated; }
+        }
+
+        Assert.Equal(ActionStatus.Success, (await RunOn(new InstallItem(App, ActionType.Install, GameRoot))).Status);
+        var destination = Path.Combine(_folder, "games", "Moved Game");
+        var moved = await RunOn(new InstallItem(App, ActionType.Move, GameRoot) { MoveLocation = destination });
+
+        Assert.Equal(ActionStatus.Success, moved.Status);
+        Assert.True(volumes.Checked);
+        Assert.Equal(payload, await File.ReadAllBytesAsync(Path.Combine(destination, "game.exe")));
+        Assert.False(Directory.Exists(GameRoot));
+    }
+
+    [Fact]
+    public async Task GetInstalledSizeBytes_returns_recorded_size_while_installed()
+    {
+        Publish(new ManifestBuild().Chunk(1).File("game.exe", Content("size", 1_234)));
+        Assert.Null(await _manager.GetInstalledSizeBytes(App));
+
+        Assert.Equal(ActionStatus.Success, (await Run(new InstallItem(App, ActionType.Install, GameRoot))).Status);
+        Assert.Equal(1_234L, await _manager.GetInstalledSizeBytes(App));
+
+        Assert.Equal(ActionStatus.Success, (await Run(new InstallItem(App, ActionType.Uninstall, GameRoot))).Status);
+        Assert.Null(await _manager.GetInstalledSizeBytes(App));
     }
 
     [Theory]
@@ -627,13 +871,17 @@ public sealed class UbisoftInstallerTests : IDisposable
         Assert.Equal(2688u, Assert.Single(await new UbisoftInstalledStore(ProviderRoot).LoadAsync()).ProductId);
     }
 
-    private void Publish(ManifestBuild build)
+    private void Publish(ManifestBuild build, uint productId = Product, IReadOnlyList<uint>? associations = null)
     {
         var manifestId = build.ManifestId; // builds the manifest object
         foreach (var (path, bytes) in build.Objects) _cdn.Objects[path] = bytes;
-        _products.Products[Product] = new UbisoftOwnedProduct(Product, true, UbisoftOwnedProduct.TypeGame,
-            UbisoftOwnedProduct.StateReleased, Product, 1, null, manifestId, 0, [], [], null, null, 0, 0, 0, 0, false, 0);
+        _products.Products[productId] = new UbisoftOwnedProduct(productId, true, UbisoftOwnedProduct.TypeGame,
+            UbisoftOwnedProduct.StateReleased, productId, 1, null, manifestId, 0, [], associations ?? [], null, null, 0, 0, 0, 0,
+            false, 0);
     }
+
+    private static string AppOf(uint productId) =>
+        new GameId(UbisoftLauncherProvider.ProviderId, productId.ToString(CultureInfo.InvariantCulture)).ToString();
 
     private async Task<OperationSnapshot> Run(InstallItem item)
     {
@@ -642,12 +890,13 @@ public sealed class UbisoftInstallerTests : IDisposable
         return await finished;
     }
 
-    private Task<OperationSnapshot> Finished(ActionType action)
+    private Task<OperationSnapshot> Finished(ActionType action, string? app = null)
     {
         var done = new TaskCompletionSource<OperationSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
         _manager.OperationUpdated += snapshot =>
         {
-            if (snapshot.Action == action && snapshot.Status is ActionStatus.Success or ActionStatus.Failed or ActionStatus.Cancelled)
+            if (snapshot.Action == action && (app is null || snapshot.AppName == app) &&
+                snapshot.Status is ActionStatus.Success or ActionStatus.Failed or ActionStatus.Cancelled)
                 done.TrySetResult(snapshot);
         };
         return done.Task.WaitAsync(TimeSpan.FromSeconds(30));
@@ -756,6 +1005,22 @@ public sealed class UbisoftInstallerTests : IDisposable
         }
     }
 
+    private sealed class RecordingShortcuts : IGameShortcutManager
+    {
+        public bool FailDesktop { get; init; }
+        public List<(LauncherGame, GameShortcutLocation)> Created { get; } = [];
+        public List<LauncherGame> Removed { get; } = [];
+
+        public Task CreateAsync(LauncherGame game, GameShortcutLocation location, CancellationToken cancellationToken = default)
+        {
+            if (FailDesktop && location == GameShortcutLocation.Desktop) throw new IOException("desktop is read-only");
+            Created.Add((game, location));
+            return Task.CompletedTask;
+        }
+
+        public void Remove(LauncherGame game) => Removed.Add(game);
+    }
+
     private sealed class FakeProducts : IUbisoftProductSource
     {
         public ConcurrentDictionary<uint, UbisoftOwnedProduct> Products { get; } = new();
@@ -841,5 +1106,22 @@ public sealed class UbisoftInstallerTests : IDisposable
         public bool LauncherNeedsDirectory(string directory) => !string.Equals(
             LauncherDirectory?.TrimEnd('\\'), directory.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
         public bool LauncherHasCrimsonDirectory() => UbisoftSystemSetupPolicy.IsCrimsonRuntimeDirectory(LauncherDirectory);
+    }
+
+    private sealed class FakePermissionChecker(bool canWrite) : IInstallPermissionChecker
+    {
+        public InstallPermissionCheckResult Check(string folderPath) =>
+            canWrite ? new(true) : new(false, nameof(UnauthorizedAccessException));
+    }
+
+    private sealed class FakeVolumeResolver(bool sameVolume) : IFileSystemVolumeResolver
+    {
+        public bool Checked { get; private set; }
+        public DriveInfo GetVolume(string path) => new(Path.GetPathRoot(Path.GetFullPath(path))!);
+        public bool AreOnSameVolume(string firstPath, string secondPath)
+        {
+            Checked = true;
+            return sameVolume;
+        }
     }
 }

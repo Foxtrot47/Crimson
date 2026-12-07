@@ -65,7 +65,15 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
     /// <summary>The extension of a restored session, which runs after the check so the cached library shows at once.</summary>
     internal Task LaunchExtension { get; private set; } = Task.CompletedTask;
     public event Action<AuthenticationStatus>? StatusChanged;
-    private void Publish(AuthenticationStatus status) { AuthenticationStatus = status; StatusChanged?.Invoke(status); }
+    // Renewals re-adopt the same account; repeating LoggedIn would make the library restart its refresh.
+    private void Publish(AuthenticationStatus status, bool accountChanged = false)
+    {
+        if (status == AuthenticationStatus && !accountChanged) return;
+        AuthenticationStatus = status;
+        StatusChanged?.Invoke(status);
+    }
+
+    private enum Replay { Reconnected, Rejected, ChallengeRequired, Unreachable }
 
     /// <returns>True when a two-factor code is required. The password is retained only until the sign-in finishes.</returns>
     public async Task<bool> SignIn(string email, string password, bool remember, CancellationToken token = default)
@@ -137,7 +145,8 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
         await _gate.WaitAsync();
         try
         {
-            Publish(AuthenticationStatus.Checking);
+            // Re-checking a live session stays silent unless its outcome differs.
+            if (AuthenticationStatus != AuthenticationStatus.LoggedIn) Publish(AuthenticationStatus.Checking);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             var session = Session ?? await store.Load(timeout.Token);
             if (session is null) return await RestoreRememberedSessionAsync(timeout.Token);
@@ -174,7 +183,7 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
         log?.Information("Ubisoft: no stored session; remembered sign-in {Remembered}",
             credentials?.Exists == true ? "available" : "missing");
         // Nothing usable on disk, but a remembered sign-in can still restore the session.
-        if (await TrySilentSignInAsync(token)) return AuthenticationStatus;
+        if (await TrySilentSignInAsync(token) == Replay.Reconnected) return AuthenticationStatus;
         Publish(AuthenticationStatus.LoggedOut);
         return AuthenticationStatus;
     }
@@ -219,27 +228,61 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
             with { Email = session.Email };
     }
 
-    private async Task<AuthenticationStatus> RecoverRefusedTicketAsync(UbisoftApiException error)
+    internal async Task<AuthenticationStatus> HandleDemuxAuthFailureAsync(UbisoftSession rejectedSession, bool banned)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            if (!ReferenceEquals(Session, rejectedSession)) return AuthenticationStatus;
+            if (banned)
+            {
+                StopRenewal();
+                Session = null;
+                log?.Warning("Ubisoft: Demux reported the account as banned; signed out");
+                Publish(AuthenticationStatus.LoggedOut);
+                return AuthenticationStatus;
+            }
+            return await RecoverRefusedTicketAsync("Demux auth rejected");
+        }
+        finally { _gate.Release(); }
+    }
+
+    private Task<AuthenticationStatus> RecoverRefusedTicketAsync(UbisoftApiException error) =>
+        RecoverRefusedTicketAsync(error.Status.ToString());
+
+    private async Task<AuthenticationStatus> RecoverRefusedTicketAsync(string reason)
     {
         // The ticket is no longer accepted. Reconnect silently when the person asked to stay
-        // signed in; otherwise keep the stored session so the next sign-in is pre-filled.
+        // signed in; otherwise sign out but keep the stored session so the next sign-in is pre-filled.
+        StopRenewal();
         Session = null;
-        log?.Information("Ubisoft: stored ticket refused ({Status}); replaying the remembered sign-in", error.Status);
-        if (await TrySilentSignInAsync(CancellationToken.None)) return AuthenticationStatus;
-        log?.Warning("Ubisoft: could not reconnect automatically; sign-in required");
-        Publish(AuthenticationStatus.LoginFailed);
+        log?.Information("Ubisoft: stored ticket refused ({Reason}); replaying the remembered sign-in", reason);
+        switch (await TrySilentSignInAsync(CancellationToken.None))
+        {
+            case Replay.Reconnected:
+                return AuthenticationStatus;
+            case Replay.Rejected:
+                log?.Warning("Ubisoft: could not reconnect automatically; signed out");
+                Publish(AuthenticationStatus.LoggedOut);
+                break;
+            default:
+                // A pending code or an unreachable service is not a refusal of the account.
+                log?.Warning("Ubisoft: could not reconnect automatically; sign-in required");
+                Publish(AuthenticationStatus.LoginFailed);
+                break;
+        }
         return AuthenticationStatus;
     }
     /// <summary>
     /// Reconnects with the stored sign-in, the way the official client does after its ticket dies.
     /// A challenge or rejection is not an error to report: it simply leaves the person to sign in.
     /// </summary>
-    private async Task<bool> TrySilentSignInAsync(CancellationToken token)
+    private async Task<Replay> TrySilentSignInAsync(CancellationToken token)
     {
         if (credentials?.Load() is not { } stored)
         {
             log?.Information("Ubisoft: no remembered sign-in to replay");
-            return false;
+            return Replay.Rejected;
         }
         LastEmail = stored.Email;
         try
@@ -255,20 +298,26 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
                 _remember = true;
                 _pendingEmail = stored.Email;
                 _pendingCredential = stored;
-                return false;
+                return Replay.ChallengeRequired;
             }
             var session = UbisoftSession.Parse(json, true) with { Email = stored.Email };
             _keepStoredSession = true;
             await Adopt(session, true, timeout.Token);
             ClearPendingSignIn();
             log?.Information("Ubisoft: reconnected with the remembered sign-in");
-            return true;
+            return Replay.Reconnected;
+        }
+        catch (UbisoftApiException error) when (error.Status is HttpStatusCode.Unauthorized or HttpStatusCode.BadRequest
+            or HttpStatusCode.Forbidden)
+        {
+            log?.Warning("Ubisoft: remembered sign-in was refused ({Status})", error.Status);
+            return Replay.Rejected;
         }
         catch (Exception error) when (error is UbisoftApiException or System.Net.Http.HttpRequestException
             or OperationCanceledException)
         {
-            log?.Warning("Ubisoft: remembered sign-in was refused ({ErrorType})", error.GetType().Name);
-            return false;
+            log?.Warning("Ubisoft: remembered sign-in could not reach the service ({ErrorType})", error.GetType().Name);
+            return Replay.Unreachable;
         }
     }
 
@@ -346,8 +395,9 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
         else await store.Delete();
         _keepStoredSession = remember;
         LastEmail = session.Email;
+        var accountChanged = Session?.UserId != session.UserId;
         Session = session;
-        Publish(AuthenticationStatus.LoggedIn);
+        Publish(AuthenticationStatus.LoggedIn, accountChanged);
         StartRenewal();
     }
     public async Task Logout()

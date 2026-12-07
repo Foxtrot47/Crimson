@@ -50,7 +50,7 @@ public sealed class UbisoftCloudSavesTests : IDisposable
         ["obj"] = new JsonObject { ["slots"] = new JsonArray(slot), ["timestamp"] = "1792522701", ["pc_name"] = "OTHER-PC" }
     };
 
-    private UbisoftCloudSaves Create()
+    private UbisoftCloudSaves Create(Func<DateTimeOffset>? clock = null)
     {
         var api = new UbisoftApi(new HttpClient(new Handler(async request =>
         {
@@ -68,7 +68,7 @@ public sealed class UbisoftCloudSavesTests : IDisposable
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Zlib(_cloudBytes)) };
         }));
         return new UbisoftCloudSaves(Provider, api, storage, _signer, new LoggerConfiguration().CreateLogger(),
-            () => new DateTimeOffset(2026, 11, 17, 12, 0, 0, TimeSpan.Zero));
+            clock ?? (() => new DateTimeOffset(2026, 11, 17, 12, 0, 0, TimeSpan.Zero)));
     }
 
     private static byte[] Zlib(byte[] bytes)
@@ -114,11 +114,12 @@ public sealed class UbisoftCloudSavesTests : IDisposable
     {
         Directory.CreateDirectory(Saves);
         await File.WriteAllTextAsync(SlotFile, "older local save");
+        var saves = Create();
 
-        await Create().SyncBeforeLaunchAsync(_session, _product);
+        await saves.SyncBeforeLaunchAsync(_session, _product);
 
         Assert.Equal(CloudV1, await File.ReadAllBytesAsync(SlotFile));
-        var backup = Assert.Single(Directory.GetFiles(Path.Combine(Provider, "savegames-backup", "2688"), "1.save", SearchOption.AllDirectories));
+        var backup = Assert.Single(Directory.GetFiles(saves.BackupProductDirectory(_session.UserId, ProductId), "1.save", SearchOption.AllDirectories));
         Assert.Equal("older local save", await File.ReadAllTextAsync(backup));
         Assert.Equal(UbisoftCloudSaveMethod.Get, _signer.Methods.Single());
         Assert.True(File.Exists(Path.Combine(Provider, "cloudsaves", "2688.json")));
@@ -165,6 +166,22 @@ public sealed class UbisoftCloudSavesTests : IDisposable
     }
 
     [Fact]
+    public async Task AnOfficialSlotNamedByItsHeaderIdIsRestoredAndThenKeptInSync()
+    {
+        // Ubisoft Connect lists the 32-character id it wrote at byte 8 of the save, not the save's MD5.
+        const string headerId = "ce3f0c93d6776590c495779577c61887";
+        _cloudBytes = [.. BitConverter.GetBytes(548), 0, 0, 0, 0, .. Encoding.ASCII.GetBytes(headerId), .. "progress"u8];
+        _entity = Entity(3, Slot(headerId, "2026-10-21T17:37:11.728Z", _cloudBytes.Length));
+        var saves = Create();
+
+        await saves.SyncBeforeLaunchAsync(_session, _product);
+        await saves.SyncBeforeLaunchAsync(_session, _product);
+
+        Assert.Equal(_cloudBytes, await File.ReadAllBytesAsync(SlotFile));
+        Assert.Single(_storage);
+    }
+
+    [Fact]
     public async Task ADirtySlotWhoseCloudCopyAlsoChangedAsksTheResolverWithTheQualifiedId()
     {
         var saves = await InSync();
@@ -187,6 +204,51 @@ public sealed class UbisoftCloudSavesTests : IDisposable
         Assert.Empty(_storage);
     }
 
+    [Fact]
+    public async Task BackupsAreIsolatedPerAccountAndPrunedToTheLatestFive()
+    {
+        var now = new DateTimeOffset(2026, 11, 17, 12, 0, 0, TimeSpan.Zero);
+        var saves = Create(() => now);
+        var other = _session with { UserId = "other-user", ProfileId = "other-profile" };
+        var otherSaves = UbisoftCloudSaves.SaveDirectory(Provider, other.UserId, ProductId);
+        Directory.CreateDirectory(Saves);
+        Directory.CreateDirectory(otherSaves);
+        await File.WriteAllTextAsync(SlotFile, "local-initial");
+
+        for (var i = 0; i < UbisoftCloudSaves.MaximumBackupsPerProduct + 2; i++)
+        {
+            now = now.AddMinutes(1);
+            _cloudBytes = Encoding.UTF8.GetBytes($"cloud-{i}");
+            _entity = Entity(i + 1, Slot(Md5Hex(_cloudBytes), now.ToString("O"), _cloudBytes.Length));
+            await saves.SyncBeforeLaunchAsync(_session, _product);
+        }
+
+        now = now.AddMinutes(1);
+        await File.WriteAllTextAsync(Path.Combine(otherSaves, "1.save"), "other-local");
+        await saves.SyncBeforeLaunchAsync(other, _product);
+
+        var kept = Directory.GetDirectories(saves.BackupProductDirectory(_session.UserId, ProductId))
+            .OrderBy(Path.GetFileName, StringComparer.Ordinal).ToList();
+        Assert.Equal(UbisoftCloudSaves.MaximumBackupsPerProduct, kept.Count);
+        // Overwrites backed up: local-initial, cloud-0, cloud-1, cloud-2, cloud-3, cloud-4, cloud-5 -> oldest 2 pruned.
+        Assert.Equal("cloud-1", await File.ReadAllTextAsync(Path.Combine(kept[0], "1.save")));
+        Assert.Equal("cloud-5", await File.ReadAllTextAsync(Path.Combine(kept[^1], "1.save")));
+
+        var otherBackup = Assert.Single(Directory.GetFiles(saves.BackupProductDirectory(other.UserId, ProductId), "1.save", SearchOption.AllDirectories));
+        Assert.Equal("other-local", await File.ReadAllTextAsync(otherBackup));
+    }
+
+    [Fact]
+    public async Task AThrowingStatusObserverDoesNotHoldTheProductGate()
+    {
+        var saves = Create();
+        saves.SyncStatusChanged += (_, _) => throw new InvalidOperationException("observer");
+
+        await saves.SyncBeforeLaunchAsync(_session, _product);
+
+        await saves.WaitForIdleAsync(ProductId).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(CloudSaveSyncStatus.Idle, saves.GetSyncStatus("ubisoft:2688"));
+    }
     private sealed class Signer : IUbisoftCloudSaveSigner
     {
         public readonly List<UbisoftCloudSaveMethod> Methods = [];

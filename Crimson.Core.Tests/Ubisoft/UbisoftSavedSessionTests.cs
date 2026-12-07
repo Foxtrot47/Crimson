@@ -115,6 +115,47 @@ public class UbisoftSavedSessionTests
     }
 
     [Fact]
+    public async Task UnreachableReplayAfterRefusedTicketKeepsTheAccount()
+    {
+        using var fixture = new Fixture();
+        fixture.Credentials.Save(new UbisoftSignInCredential(Email, Password));
+        fixture.Store.Session = ExpiredSession();
+        // The remember-me ticket is refused; the password replay cannot reach Ubisoft.
+        fixture.Respond = request => request.Headers.Authorization!.Scheme == "Basic"
+            ? throw new HttpRequestException("offline")
+            : new HttpResponseMessage(HttpStatusCode.Unauthorized);
+
+        var auth = fixture.Auth();
+
+        Assert.NotEqual(AuthenticationStatus.LoggedOut, await auth.CheckAuthStatus());
+        Assert.NotNull(fixture.Store.Session);
+        Assert.True(fixture.Credentials.Exists);
+    }
+
+    [Fact]
+    public async Task RenewingTheSameAccountRaisesNoStatusChange()
+    {
+        using var fixture = new Fixture();
+        fixture.Store.Session = LiveSession(TimeSpan.FromMinutes(10));
+        // Short-lived extensions keep the session inside the renewal window, so each call extends.
+        fixture.Respond = request => request.RequestUri!.AbsolutePath.Contains("sessions")
+            ? Ok(ExtendedPayload(TimeSpan.FromMinutes(20)))
+            : Ok(new { userId = "user" });
+        var auth = fixture.Auth();
+        Assert.Equal(AuthenticationStatus.LoggedIn, await auth.CheckAuthStatus());
+        var changes = new List<AuthenticationStatus>();
+        auth.StatusChanged += changes.Add;
+
+        await auth.LaunchExtension;
+        await auth.ExtendIfNeededAsync();
+        await auth.CheckAuthStatus();
+
+        Assert.Equal("extended-ticket", fixture.Store.Session!.Ticket);
+        Assert.Empty(changes);
+        Assert.Equal(AuthenticationStatus.LoggedIn, auth.AuthenticationStatus);
+    }
+
+    [Fact]
     public async Task RejectedRememberedSignInLeavesTheFilesForANewAttempt()
     {
         using var fixture = new Fixture();
@@ -124,7 +165,7 @@ public class UbisoftSavedSessionTests
 
         var auth = fixture.Auth();
 
-        Assert.Equal(AuthenticationStatus.LoginFailed, await auth.CheckAuthStatus());
+        Assert.Equal(AuthenticationStatus.LoggedOut, await auth.CheckAuthStatus());
         Assert.Null(auth.Session);
         // Neither the account nor the remembered sign-in is thrown away by a rejection.
         Assert.NotNull(fixture.Store.Session);

@@ -14,10 +14,12 @@ namespace Crimson.Providers.Ubisoft.Protocol;
 
 public enum UbisoftDemuxFailure { Expired, Banned, Rejected, Closed, Timeout }
 
-public sealed class UbisoftDemuxException(UbisoftDemuxFailure reason, string message, Exception? inner = null)
+public sealed class UbisoftDemuxException(UbisoftDemuxFailure reason, string message, Exception? inner = null,
+    bool authenticationFailed = false)
     : Exception(message, inner)
 {
     public UbisoftDemuxFailure Reason { get; } = reason;
+    public bool AuthenticationFailed { get; } = authenticationFailed || reason is UbisoftDemuxFailure.Expired or UbisoftDemuxFailure.Banned;
 }
 
 /// <summary>
@@ -94,7 +96,7 @@ internal sealed class UbisoftDemuxConnection : IAsyncDisposable
             {
                 var reason = auth.Number(3) == 1 ? UbisoftDemuxFailure.Banned
                     : auth.Number(2) == 1 ? UbisoftDemuxFailure.Expired : UbisoftDemuxFailure.Rejected;
-                throw new UbisoftDemuxException(reason, $"Ubisoft Demux authentication failed ({reason}).");
+                throw new UbisoftDemuxException(reason, $"Ubisoft Demux authentication failed ({reason}).", authenticationFailed: true);
             }
             return connection;
         }

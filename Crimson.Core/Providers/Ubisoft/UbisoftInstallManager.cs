@@ -36,24 +36,34 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
     private readonly string _providerRoot;
     private readonly string? _launcherRuntimeDirectory;
     private readonly ILogger _log;
+    private readonly IGameShortcutManager? _shortcuts;
+    private readonly Func<string, LauncherGame?>? _findGame;
+    private readonly IInstallPermissionChecker _permissions;
+    private readonly IFileSystemVolumeResolver _volumes;
     private readonly object _sync = new();
     private readonly List<InstallItem> _queue = [];
     private readonly List<InstallItem> _history = [];
+    // Products of each launch whose setup is running; queued jobs for them wait until it ends.
+    private readonly List<IReadOnlySet<uint>> _launching = [];
     private Job? _job;
     private bool _workerActive;
     private Task _worker = Task.CompletedTask;
     private int _pendingLoaded;
 
     public UbisoftInstallManager(UbisoftAuthentication auth, IUbisoftProductSource products, UbisoftInstalledStore store,
-        IUbisoftSystemSetup systemSetup, ILogger log)
+        IUbisoftSystemSetup systemSetup, IGameShortcutManager shortcuts, Func<string, LauncherGame?> findGame, ILogger log,
+        IInstallPermissionChecker? permissions = null, IFileSystemVolumeResolver? volumes = null)
         : this(products, store, systemSetup,
             (productId, ct) => UbisoftDemuxContentSource.OpenAsync(auth, productId, ct),
             new UbisoftCdnPool(), new UbisoftWindowsClientRegistry(), store.ProviderRoot,
-            Directory.Exists(UbisoftRuntimeFiles.BundledDirectory) ? UbisoftRuntimeFiles.BundledDirectory : null, log) { }
+            Directory.Exists(UbisoftRuntimeFiles.BundledDirectory) ? UbisoftRuntimeFiles.BundledDirectory : null, log,
+            shortcuts, findGame, permissions, volumes) { }
 
     internal UbisoftInstallManager(IUbisoftProductSource products, UbisoftInstalledStore store, IUbisoftSystemSetup systemSetup,
         UbisoftContentConnector connect, IUbisoftCdn cdn, IUbisoftClientRegistry registry, string providerRoot,
-        string? launcherRuntimeDirectory, ILogger log)
+        string? launcherRuntimeDirectory, ILogger log, IGameShortcutManager? shortcuts = null,
+        Func<string, LauncherGame?>? findGame = null, IInstallPermissionChecker? permissions = null,
+        IFileSystemVolumeResolver? volumes = null)
     {
         _products = products;
         _store = store;
@@ -64,6 +74,10 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
         _providerRoot = Path.GetFullPath(providerRoot);
         _launcherRuntimeDirectory = launcherRuntimeDirectory;
         _log = log.ForContext<UbisoftInstallManager>();
+        _shortcuts = shortcuts;
+        _findGame = findGame;
+        _permissions = permissions ?? new FileSystemInstallPermissionChecker();
+        _volumes = volumes ?? new FileSystemVolumeResolver();
     }
 
     internal TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(1);
@@ -75,7 +89,7 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
     public event Action<OperationSnapshot>? OperationError;
 
     public bool SupportsPause => true;
-    public bool SupportsShortcuts => false;
+    public bool SupportsShortcuts => _shortcuts is not null;
 
     public InstallItem? CurrentInstall
     {
@@ -94,7 +108,17 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
 
     public IReadOnlyList<OperationSnapshot> GetHistoryOperations()
     {
-        lock (_sync) return _history.Select(OperationSnapshot.From).ToList();
+        lock (_sync)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var result = new List<OperationSnapshot>();
+            foreach (var item in _history)
+            {
+                if (seen.Add(item.AppName))
+                    result.Add(OperationSnapshot.From(item));
+            }
+            return result;
+        }
     }
 
     public List<string> GetQueueItemNames()
@@ -111,7 +135,7 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
     {
         lock (_sync)
         {
-            var active = _job?.Item is { } current && Same(current.AppName, appName)
+            var active = _job?.Item is { } current && Same(current.AppName, appName) && !IsFinished(current.Status)
                 ? current : _queue.FirstOrDefault(item => Same(item.AppName, appName));
             return active is null ? null : OperationSnapshot.From(active);
         }
@@ -290,6 +314,8 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
         {
             MoveLocation = pending.MoveLocation!,
             Languages = pending.Languages,
+            CreateDesktopShortcut = pending.CreateDesktopShortcut,
+            CreateStartMenuShortcut = pending.CreateStartMenuShortcut,
             Status = ActionStatus.Paused,
             Phase = OperationPhase.Preparing,
             CreatedTime = DateTime.UtcNow
@@ -304,14 +330,21 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
 
     public bool RetryFailedOperation(string appName)
     {
+        if (string.IsNullOrWhiteSpace(appName)) return false;
         InstallItem? failed;
         lock (_sync)
-            failed = _history.FirstOrDefault(item => Same(item.AppName, appName) &&
-                item.Status is ActionStatus.Failed or ActionStatus.Cancelled);
-        return failed is not null && TryAddToQueue(new InstallItem(failed.AppName, failed.Action, failed.Location)
+        {
+            if ((_job?.Item is { } current && Same(current.AppName, appName) && !IsFinished(current.Status)) ||
+                _queue.Any(queued => Same(queued.AppName, appName))) return false;
+            failed = _history.FirstOrDefault(item => Same(item.AppName, appName));
+        }
+        if (failed?.Status != ActionStatus.Failed || failed.Failure?.CanRetry != true) return false;
+        return TryAddToQueue(new InstallItem(failed.AppName, failed.Action, failed.Location)
         {
             MoveLocation = failed.MoveLocation,
-            Languages = failed.Languages
+            Languages = failed.Languages,
+            CreateDesktopShortcut = failed.CreateDesktopShortcut,
+            CreateStartMenuShortcut = failed.CreateStartMenuShortcut
         });
     }
 
@@ -351,6 +384,33 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
             _log.Information("Ubisoft: sizes for {Game} are unavailable ({Error})", appName, error.GetType().Name);
             return (0, 0);
         }
+    }
+
+    public async Task<long?> GetInstalledSizeBytes(string appName, CancellationToken cancellationToken = default)
+    {
+        if (!TryProductId(appName, out var productId)) return null;
+        await _store.LoadAsync(cancellationToken);
+        return _store.Find(productId) is { InstallBytes: > 0 } installed
+            ? checked((long)installed.InstallBytes)
+            : null;
+    }
+
+    private void RequireWritePermission(string folder, bool removeEmptyIfFailed = false)
+    {
+        var permission = _permissions.Check(folder);
+        if (permission.CanWrite) return;
+        _log.Warning("Ubisoft: install location write check failed ({ErrorType}); cleanup result {CleanupErrorType}",
+            permission.ErrorType, permission.CleanupErrorType);
+        if (removeEmptyIfFailed)
+        {
+            try
+            {
+                if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any())
+                    Directory.Delete(folder);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+        throw new UnauthorizedAccessException("No write permissions to install location");
     }
 
     public async Task<InstallLanguageChoice?> GetInstallLanguages(string appName, CancellationToken cancellationToken = default)
@@ -433,33 +493,64 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
 
     /// <summary>
     /// The launcher InstallDir is set here rather than at install time because Ubisoft Connect rewrites it
-    /// whenever it runs.
+    /// whenever it runs. An active or queued job for the game or one of its add-ons blocks the launch, as on Epic.
+    /// Jobs queued while setup runs wait for it (<see cref="NextStartable"/>); once this returns the library starts
+    /// the game on its own, so a job queued after that point is not held back here.
     /// </summary>
     public async Task<bool> PrepareLaunchAsync(uint productId, CancellationToken ct)
     {
-        await _store.LoadAsync(ct);
-        if (_store.Find(productId) is not { } installed) return true;
-        if (IsRunning(productId)) return false;
+        var related = await RelatedProductsAsync(productId, ct);
+        lock (_sync)
+        {
+            if (HasOperationFor(related)) throw new UbisoftLaunchException(UiStrings.FinishOperationsBeforePlaying);
+            _launching.Add(related);
+        }
         try
         {
-            var manifest = await PendingSetupManifestAsync(installed, ct);
-            var updated = await ApplySetupAsync(null, installed, manifest, includeRuns: installed.SystemSetupPending, ct,
-                _launcherRuntimeDirectory);
-            if (updated != installed) await _store.SaveAsync(updated, ct);
-            return !updated.SystemSetupPending;
+            await _store.LoadAsync(ct);
+            if (_store.Find(productId) is not { } installed) return true;
+            try
+            {
+                var manifest = await PendingSetupManifestAsync(installed, ct);
+                var updated = await ApplySetupAsync(null, installed, manifest, includeRuns: installed.SystemSetupPending, ct,
+                    _launcherRuntimeDirectory);
+                if (updated != installed) await _store.SaveAsync(updated, ct);
+                return !updated.SystemSetupPending;
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                _log.Warning("Ubisoft: launch setup for {Product} failed ({Error})", productId, error.GetType().Name);
+                return false;
+            }
         }
-        catch (Exception error) when (error is not OperationCanceledException)
+        finally
         {
-            _log.Warning("Ubisoft: launch setup for {Product} failed ({Error})", productId, error.GetType().Name);
-            return false;
+            lock (_sync) _launching.Remove(related);
+            StartWorker();
         }
     }
 
-    private bool IsRunning(uint productId)
+    /// <summary>The game and the add-ons it claims, the same links <c>UbisoftOwnershipCache.ParentOf</c> follows.</summary>
+    private async Task<IReadOnlySet<uint>> RelatedProductsAsync(uint productId, CancellationToken ct)
     {
-        lock (_sync)
-            return _job?.Item is { } current && TryProductId(current.AppName, out var running) && running == productId;
+        var related = new HashSet<uint> { productId };
+        if (await TryGetProductAsync(productId, ct) is not { } product) return related;
+        related.UnionWith(product.Associations);
+        if (ParseConfig(product) is { } config) related.UnionWith(config.Addons.Select(addon => addon.Id));
+        return related;
     }
+
+    /// <summary>Caller holds <c>_sync</c>. A job that already reported its outcome is only winding down.</summary>
+    private bool HasOperationFor(IReadOnlySet<uint> products) =>
+        _job?.Item is { } current && !IsFinished(current.Status) && IsFor(current, products) ||
+        _queue.Any(item => IsFor(item, products));
+
+    /// <summary>Caller holds <c>_sync</c>. The first queued item no launch is preparing for.</summary>
+    private InstallItem? NextStartable() =>
+        _queue.FirstOrDefault(item => !_launching.Any(products => IsFor(item, products)));
+
+    private static bool IsFor(InstallItem item, IReadOnlySet<uint> products) =>
+        TryProductId(item.AppName, out var productId) && products.Contains(productId);
 
     private async Task<UbisoftManifest?> PendingSetupManifestAsync(UbisoftInstalledGame installed, CancellationToken ct)
     {
@@ -484,7 +575,7 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
     }
 
     internal sealed record PendingOperation(string AppName, ActionType Action, string Location, string? MoveLocation,
-        IReadOnlyList<string>? Languages);
+        IReadOnlyList<string>? Languages, bool CreateDesktopShortcut = false, bool CreateStartMenuShortcut = false);
 
     private void StartWorker(bool resume = false)
     {
@@ -506,10 +597,10 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
             lock (_sync)
             {
                 if (_job is { Started: false } restored) job = restored;
-                else if (_job is null && _queue.Count > 0)
+                else if (_job is null && NextStartable() is { } next)
                 {
-                    job = new Job(_queue[0]);
-                    _queue.RemoveAt(0);
+                    job = new Job(next);
+                    _queue.Remove(next);
                     _job = job;
                 }
                 else
@@ -552,6 +643,7 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
         {
             if (item.Action is ActionType.Install or ActionType.Update or ActionType.Repair) SavePending(item);
             await ExecuteAsync(job);
+            if (item.Action == ActionType.Install) await CreateRequestedShortcutsAsync(item);
             Complete(item, ActionStatus.Success, null);
         }
         catch (Exception) when (job.ShuttingDown)
@@ -612,7 +704,9 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
         var root = UbisoftInstalledStore.NormalizePath(item.Location);
         item.Location = root;
         EnsureInstallFolder(root, productId);
+        var existed = Directory.Exists(root);
         Directory.CreateDirectory(root);
+        RequireWritePermission(root, removeEmptyIfFailed: !existed);
 
         await using var source = new UbisoftReconnectingSource(_connect, productId);
         var manifestId = product.LatestManifest!;
@@ -652,6 +746,8 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
         var product = await RequireInstallableAsync(productId, ct);
         var root = installed.InstallPath;
         item.Location = root;
+        Directory.CreateDirectory(root);
+        RequireWritePermission(root);
 
         await using var source = new UbisoftReconnectingSource(_connect, productId);
         var manifestId = product.LatestManifest!;
@@ -718,6 +814,11 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
         var installed = await RequireInstalledAsync(productId, ct);
         var root = installed.InstallPath;
         item.Location = root;
+        if (!verifyOnly)
+        {
+            Directory.CreateDirectory(root);
+            RequireWritePermission(root);
+        }
         var product = await _products.GetProduct(productId, ct);
         var manifestId = RepairManifestId(installed, product);
 
@@ -804,22 +905,30 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
         var manifest = await ManifestForRemovalAsync(installed, ct);
         if (Directory.Exists(root))
         {
-            UbisoftRuntimeFiles.RemoveProvisioned(root);
-            if (manifest is not null)
+            // Without the file list game files cannot be told apart from saves and foreign content.
+            if (manifest is null) throw new UbisoftInstallUnavailableException("uninstall_manifest_unavailable");
+            var owned = await OwnedOrEmptyAsync(installed.ProductId, ct);
+            var (others, protectedFiles) = await OverlappingInstallsAsync(installed, ct);
+            var files = InstalledSelection(manifest, installed, owned)
+                .Where(file => !TryResolve(root, file, out var path) || !protectedFiles.Contains(path)).ToList();
+            var sharedRoot = others.Any(other => SamePath(other, root));
+            if (!sharedRoot) UbisoftRuntimeFiles.RemoveProvisioned(root);
+            var removed = UbisoftInstallFiles.Delete(root, files, _log, out var failed);
+            if (failed > 0)
             {
-                var owned = await OwnedOrEmptyAsync(installed.ProductId, ct);
-                var files = InstalledSelection(manifest, installed, owned);
-                UbisoftInstallFiles.Delete(root, files, _log);
+                // The record stays so uninstall can be retried; a partly removed game can only be repaired.
+                if (removed > 0 && !installed.NeedsRepair)
+                    await _store.SaveAsync(installed with { NeedsRepair = true }, CancellationToken.None);
+                throw new UbisoftInstallUnavailableException("uninstall_incomplete", OperationFailureKind.Storage);
             }
-            else
-                _log.Warning("Ubisoft: no manifest for {Game}; only Crimson's own files are removed", item.AppName);
             var crimson = Path.Combine(root, UbisoftInstallProgress.CrimsonFolder);
-            if (Directory.Exists(crimson) && (File.GetAttributes(crimson) & FileAttributes.ReparsePoint) == 0)
+            if (!sharedRoot && Directory.Exists(crimson) && (File.GetAttributes(crimson) & FileAttributes.ReparsePoint) == 0)
                 Directory.Delete(crimson, recursive: true);
-            InstallPathPolicy.RemoveEmptyDirectories(root, []);
+            InstallPathPolicy.RemoveEmptyDirectories(root, others);
         }
 
         await _store.RemoveAsync(productId, CancellationToken.None);
+        RemoveShortcuts(item);
         var lastGame = (await _store.LoadAsync(CancellationToken.None)).Count == 0;
         if (installed.ManifestId is { } manifestId && IsManifestId(manifestId)) await ForgetManifestAsync(manifestId);
 
@@ -909,17 +1018,16 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
         item.Location = source;
         if (SamePath(source, destination)) return;
         PrepareMoveDestination(source, destination);
+        RequireWritePermission(Path.GetDirectoryName(destination)!);
         item.Phase = OperationPhase.Moving;
         item.Status = ActionStatus.Processing;
         Publish(item);
         InstallPathPolicy.RequireSafeRoot(source);
         InstallPathPolicy.RequireSafeRoot(destination);
 
-        var sameVolume = string.Equals(Path.GetPathRoot(source), Path.GetPathRoot(destination),
-            StringComparison.OrdinalIgnoreCase);
+        var sameVolume = _volumes.AreOnSameVolume(source, destination);
         if (sameVolume) Directory.Move(source, destination);
         else await CopyAndVerifyAsync(job, installed, source, destination, ct);
-
         EnterFinalizing(job);
         var record = installed with { InstallPath = destination, SystemSetupPending = true };
         await CommitMoveAsync(record, source, destination, sameVolume);
@@ -1479,6 +1587,43 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
         }
     }
 
+    /// <summary>
+    /// Other installations whose folder is this one, lies inside it or contains it, and the paths of their files,
+    /// which removing <paramref name="removed"/> must leave. Fails closed when one of their file lists is unavailable.
+    /// </summary>
+    private async Task<(IReadOnlyList<string> Roots, HashSet<string> Files)> OverlappingInstallsAsync(
+        UbisoftInstalledGame removed, CancellationToken ct)
+    {
+        var roots = new List<string>();
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var other in await _store.LoadAsync(ct))
+        {
+            if (other.ProductId == removed.ProductId || !Overlaps(other.InstallPath, removed.InstallPath)) continue;
+            roots.Add(other.InstallPath);
+            if (!Directory.Exists(other.InstallPath)) continue;
+            var manifest = await ManifestForRemovalAsync(other, ct)
+                ?? throw new UbisoftInstallUnavailableException("uninstall_manifest_unavailable");
+            var owned = await OwnedOrEmptyAsync(other.ProductId, ct);
+            foreach (var file in InstalledSelection(manifest, other, owned))
+                if (TryResolve(other.InstallPath, file, out var path)) files.Add(path);
+        }
+        return (roots, files);
+    }
+
+    private static bool TryResolve(string root, UbisoftManifestFile file, out string path)
+    {
+        try
+        {
+            path = InstallPathPolicy.ResolveFile(root, file.Path);
+            return true;
+        }
+        catch (InvalidDataException)
+        {
+            path = "";
+            return false;
+        }
+    }
+
     private async Task<(UbisoftManifestMetadata Metadata, IReadOnlySet<uint> Owned, IReadOnlyList<string> Available,
         UbisoftInstalledGame? Installed, UbisoftProductConfig? Config)?> LanguageContextAsync(uint productId, CancellationToken ct)
     {
@@ -1635,6 +1780,9 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
         Path.GetFullPath(path).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar,
             StringComparison.OrdinalIgnoreCase);
 
+    private static bool Overlaps(string left, string right) =>
+        SamePath(left, right) || IsInside(left, right) || IsInside(right, left);
+
     private static string LanguageName(string code)
     {
         try
@@ -1689,13 +1837,65 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
             Directory.CreateDirectory(_providerRoot);
             var file = Path.Combine(_providerRoot, PendingFile);
             File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(
-                new PendingOperation(item.AppName, item.Action, item.Location, item.MoveLocation, item.Languages),
+                new PendingOperation(item.AppName, item.Action, item.Location, item.MoveLocation, item.Languages,
+                    item.CreateDesktopShortcut, item.CreateStartMenuShortcut),
                 CrimsonJsonContext.Default.PendingOperation));
             File.Move(file + ".tmp", file, overwrite: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             _log.Warning("Ubisoft: pending operation could not be saved ({Error})", error.GetType().Name);
+        }
+    }
+
+    // The library's entry carries the artwork the shortcut icon is made from; before the library has loaded, the
+    // ownership title still names the shortcut the same way.
+    private LauncherGame ShortcutGame(string appName) => _findGame?.Invoke(appName) ?? new LauncherGame
+    {
+        Id = GameId.Parse(appName),
+        AppTitle = _products.GetTitle(ProductId(appName)) ?? appName
+    };
+
+    /// <summary>The game is already installed here, so a shortcut failure is reported without failing the job.</summary>
+    private async Task CreateRequestedShortcutsAsync(InstallItem item)
+    {
+        if (_shortcuts is null) return;
+        foreach (var (requested, location) in new[]
+        {
+            (item.CreateStartMenuShortcut, GameShortcutLocation.StartMenu),
+            (item.CreateDesktopShortcut, GameShortcutLocation.Desktop)
+        })
+        {
+            if (!requested) continue;
+            try
+            {
+                await _shortcuts.CreateAsync(ShortcutGame(item.AppName), location, CancellationToken.None);
+            }
+            catch (Exception error)
+            {
+                _log.Warning("Ubisoft: {Location} shortcut for {Game} could not be created ({Error})", location,
+                    item.AppName, error.GetType().Name);
+                ReportSecondaryFailure(item, new OperationFailure(OperationFailureKind.Storage,
+                    location == GameShortcutLocation.Desktop ? "desktop_shortcut_failed" : "start_menu_shortcut_failed",
+                    UiStrings.TheGameWasInstalledButARequestedShortcutCouldNotBeCreated,
+                    UiStrings.CreateTheShortcutAgainFromGameProperties, false));
+            }
+        }
+    }
+
+    private void RemoveShortcuts(InstallItem item)
+    {
+        if (_shortcuts is null) return;
+        try
+        {
+            _shortcuts.Remove(ShortcutGame(item.AppName));
+        }
+        catch (Exception error)
+        {
+            _log.Warning("Ubisoft: shortcuts for {Game} could not be removed ({Error})", item.AppName, error.GetType().Name);
+            ReportSecondaryFailure(item, new OperationFailure(OperationFailureKind.Storage, "shortcut_cleanup_failed",
+                UiStrings.TheGameWasRemovedButItsShortcutsCouldNotBeRemoved,
+                UiStrings.RemoveTheRemainingCrimsonShortcutsManually, false));
         }
     }
 
@@ -1952,6 +2152,10 @@ public sealed class UbisoftInstallUnavailableException(string code, OperationFai
             UiStrings.ChooseTheFolderContainingTheGameFilesThenImportAgain, false),
         "missing_url" or "slice_hash_mismatch" =>
             Failure(UiStrings.CrimsonCouldNotDownloadTheRequiredData, UiStrings.CheckYourConnectionAndRetry, true),
+        "uninstall_manifest_unavailable" =>
+            Failure(UiStrings.UbisoftUninstallFileListUnavailable, UiStrings.CheckYourConnectionAndRetry, true),
+        "uninstall_incomplete" => Failure(UiStrings.UbisoftSomeGameFilesCouldNotBeRemoved,
+            UiStrings.UbisoftCloseTheGameAndUninstallAgain, true),
         _ => Failure(UiStrings.UbisoftDownloadListIsUnusable, UiStrings.PleaseTryAgain, false)
     };
 

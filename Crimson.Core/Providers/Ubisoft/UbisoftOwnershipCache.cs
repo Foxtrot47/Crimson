@@ -33,20 +33,23 @@ public sealed class UbisoftOwnershipCache : IUbisoftProductSource
     private readonly UbisoftAuthentication? _auth;
     private readonly Func<UbisoftSession, CancellationToken, Task<IReadOnlyList<UbisoftOwnedProduct>>> _fetch;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Func<DateTimeOffset> _clock;
     private State _state = State.Empty;
     private int _cleaned;
+    private bool _emptyReplyHeld;
 
     public UbisoftOwnershipCache(string providerRoot, UbisoftMetadata metadata, UbisoftAuthentication? auth = null)
         : this(providerRoot, metadata, auth, FetchAsync) { }
 
     internal UbisoftOwnershipCache(string providerRoot, UbisoftMetadata metadata, UbisoftAuthentication? auth,
-        Func<UbisoftSession, CancellationToken, Task<IReadOnlyList<UbisoftOwnedProduct>>> fetch)
+        Func<UbisoftSession, CancellationToken, Task<IReadOnlyList<UbisoftOwnedProduct>>> fetch, Func<DateTimeOffset>? clock = null)
     {
         ProviderRoot = Path.GetFullPath(providerRoot);
         _file = Path.Combine(ProviderRoot, "ownership.json");
         _metadata = metadata;
         _auth = auth;
         _fetch = fetch;
+        _clock = clock ?? (() => DateTimeOffset.UtcNow);
         if (auth is not null)
             auth.StatusChanged += status =>
             {
@@ -60,8 +63,11 @@ public sealed class UbisoftOwnershipCache : IUbisoftProductSource
 
     public IReadOnlyList<UbisoftOwnedProduct> Products => _state.Products;
 
-    /// <summary>The list came from the service during this session, not from the file.</summary>
-    public bool IsLive => _state.Live;
+    /// <summary>When the list last came from the service during this session; null while it comes from the file.</summary>
+    public DateTimeOffset? RefreshedAt => _state.RefreshedAt;
+
+    /// <summary>The last reply was empty and was ignored because the account owned products before.</summary>
+    public bool HoldsEmptyReply => _emptyReplyHeld;
 
     /// <summary>Never contacts Ubisoft.</summary>
     public async Task<IReadOnlyList<UbisoftOwnedProduct>> LoadAsync(string userId, CancellationToken ct = default)
@@ -72,7 +78,7 @@ public sealed class UbisoftOwnershipCache : IUbisoftProductSource
             if (_state.UserId == userId && _state.Products.Count > 0) return _state.Products;
             DeleteObsoleteFiles();
             var products = await ReadFileAsync(userId, ct);
-            _state = new State(userId, products, false);
+            _state = new State(userId, products, null);
             return products;
         }
         finally { _gate.Release(); }
@@ -85,7 +91,8 @@ public sealed class UbisoftOwnershipCache : IUbisoftProductSource
         try
         {
             DeleteObsoleteFiles();
-            _state = new State(session.UserId, products, true);
+            if (await HoldEmptyReplyAsync(session.UserId, products, ct)) return _state.Products;
+            _state = new State(session.UserId, products, _clock());
             await WriteFileAsync(session.UserId, products, ct);
         }
         finally { _gate.Release(); }
@@ -94,7 +101,26 @@ public sealed class UbisoftOwnershipCache : IUbisoftProductSource
     }
 
     /// <summary>The file stays: it is keyed by account and holds no secrets.</summary>
-    public void Clear() => _state = State.Empty;
+    public void Clear()
+    {
+        _state = State.Empty;
+        _emptyReplyHeld = false;
+    }
+
+    // An empty reply after a non-empty list may be a degraded service reply. Keep the list and the file
+    // until a second consecutive empty reply confirms it. Called under _gate.
+    private async Task<bool> HoldEmptyReplyAsync(string userId, List<UbisoftOwnedProduct> products, CancellationToken ct)
+    {
+        if (products.Count > 0) { _emptyReplyHeld = false; return false; }
+        if (_state.UserId != userId || _state.Products.Count == 0)
+        {
+            var cached = await ReadFileAsync(userId, ct);
+            if (cached.Count == 0) { _emptyReplyHeld = false; return false; }
+            _state = new State(userId, cached, null);
+        }
+        _emptyReplyHeld = !_emptyReplyHeld;
+        return _emptyReplyHeld;
+    }
 
     public async Task<UbisoftOwnedProduct?> GetProduct(uint productId, CancellationToken ct)
     {
@@ -201,9 +227,10 @@ public sealed class UbisoftOwnershipCache : IUbisoftProductSource
         }
     }
 
-    private sealed record State(string? UserId, IReadOnlyList<UbisoftOwnedProduct> Products, bool Live)
+    private sealed record State(string? UserId, IReadOnlyList<UbisoftOwnedProduct> Products, DateTimeOffset? RefreshedAt)
     {
-        public static State Empty { get; } = new(null, [], false);
+        public static State Empty { get; } = new(null, [], null);
+        public bool Live => RefreshedAt is not null;
         public IReadOnlyDictionary<uint, UbisoftOwnedProduct> ById { get; } =
             Products.GroupBy(product => product.ProductId).ToDictionary(group => group.Key, group => group.Last());
     }

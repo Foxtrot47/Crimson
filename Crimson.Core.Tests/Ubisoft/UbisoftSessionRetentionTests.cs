@@ -25,7 +25,7 @@ public class UbisoftSessionRetentionTests
 
         var status = await auth.CheckAuthStatus();
 
-        Assert.Equal(AuthenticationStatus.LoginFailed, status);
+        Assert.Equal(AuthenticationStatus.LoggedOut, status);
         Assert.Null(auth.Session);
         // The identity survives so the dialog can prefill it and only ask for the password.
         Assert.NotNull(store.Session);
@@ -44,7 +44,7 @@ public class UbisoftSessionRetentionTests
         Assert.Equal(AuthenticationStatus.LoggedIn, await auth.CheckAuthStatus());
         await auth.LaunchExtension;
 
-        Assert.Equal(AuthenticationStatus.LoginFailed, auth.AuthenticationStatus);
+        Assert.Equal(AuthenticationStatus.LoggedOut, auth.AuthenticationStatus);
         Assert.Null(auth.Session);
         Assert.NotNull(store.Session);
     }

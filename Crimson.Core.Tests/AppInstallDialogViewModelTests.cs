@@ -430,6 +430,19 @@ public sealed class AppInstallDialogViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task InitializingAGameTellsBindingsWhetherShortcutsAreOffered()
+    {
+        var (viewModel, storage, _, _) = await CreateLocationFixture();
+        var changed = new List<string?>();
+        viewModel.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        await viewModel.InitializeAsync(EpicLauncherProvider.ToLauncherGame(storage.GetGameMetaData("new")));
+
+        Assert.Contains(nameof(AppInstallDialogViewModel.SupportsShortcuts), changed);
+        Assert.True(viewModel.SupportsShortcuts);
+    }
+
+    [Fact]
     public async Task ConcurrentSettingsSavesPreserveLatestInMemoryFolder()
     {
         var storage = new Storage(_logger, _root, Path.Combine(_root, "games"));

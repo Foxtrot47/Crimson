@@ -1,7 +1,10 @@
-﻿using Crimson.Providers;
+﻿﻿using System.Net;
+using Crimson.Core;
+using Crimson.Providers;
 using Crimson.Models;
 using Crimson.Providers.Ubisoft;
 using Crimson.Providers.Ubisoft.Protocol;
+using Crimson.Resources;
 using Serilog;
 using static Crimson.Core.Tests.Ubisoft.UbisoftAuthenticationTests;
 using static Crimson.Providers.Ubisoft.Protocol.UbisoftWire;
@@ -62,31 +65,47 @@ public class UbisoftLibraryTests
         public readonly Runtime Runtime = new();
         public int Fetches;
         public Func<IReadOnlyList<UbisoftOwnedProduct>> Products = () => [];
+        public Func<UbisoftSession, Task<IReadOnlyList<UbisoftOwnedProduct>>>? FetchOverride;
+        public Func<DateTimeOffset> Clock = () => DateTimeOffset.UtcNow;
         public string Provider => Path.Combine(Root, "provider");
 
-        public static async Task<Fixture> Create(string locale = "en-US", Func<string, string?>? registry = null)
+        public static async Task<Fixture> Create(string locale = "en-US", Func<string, string?>? registry = null,
+            bool rememberCredentials = false)
         {
             var fixture = new Fixture();
             Directory.CreateDirectory(fixture.Root);
+            var credentials = rememberCredentials
+                ? new UbisoftSignInCredentialStore(fixture.Provider, new UserProtector())
+                : null;
+            var ticketNumber = 0;
             fixture.Auth = new UbisoftAuthentication(
-                new UbisoftApi(new HttpClient(new Handler(_ => Task.FromResult(Json(SessionPayload()))))), new MemoryStore());
-            await fixture.Auth.SignIn("email", "password", false);
+                new UbisoftApi(new HttpClient(new Handler(_ => Task.FromResult(Json(new
+                {
+                    ticket = $"ticket-{Interlocked.Increment(ref ticketNumber)}",
+                    sessionId = "sid",
+                    profileId = "pid",
+                    userId = "uid",
+                    nameOnPlatform = "Player",
+                    rememberMeTicket = "refresh",
+                    expiration = DateTimeOffset.UtcNow.AddHours(3).ToString("O")
+                }))))), new MemoryStore(), credentials);
+            await fixture.Auth.SignIn("email", "password", rememberCredentials);
             fixture.Reset(locale, registry);
             return fixture;
         }
 
         /// <summary>A fresh library over the same folders, as after an application restart.</summary>
-        public void Reset(string locale = "en-US", Func<string, string?>? registry = null)
+        public void Reset(string locale = "en-US", Func<string, string?>? registry = null, UbisoftCloudSaves? cloudSaves = null)
         {
             var metadata = new UbisoftMetadata(() => locale);
-            Ownership = new UbisoftOwnershipCache(Provider, metadata, Auth, (_, _) =>
+            Ownership = new UbisoftOwnershipCache(Provider, metadata, Auth, (session, _) =>
             {
                 Interlocked.Increment(ref Fetches);
-                return Task.FromResult(Products());
-            });
+                return FetchOverride is not null ? FetchOverride(session) : Task.FromResult(Products());
+            }, () => Clock());
             Installed = new UbisoftInstalledStore(Provider);
             Library = new UbisoftLibrary(Auth, Ownership, metadata, Installed, Runtime, new LoggerConfiguration().CreateLogger(),
-                readRegistry: registry ?? (_ => null));
+                cloudSaves, readRegistry: registry ?? (_ => null));
         }
 
         public async ValueTask DisposeAsync()
@@ -94,6 +113,18 @@ public class UbisoftLibraryTests
             await Auth.Logout();
             try { Directory.Delete(Root, true); } catch (IOException) { }
         }
+    }
+
+    /// <summary>An installed game the runtime can start.</summary>
+    private static async Task InstallLaunchable(Fixture fixture)
+    {
+        var install = Path.Combine(fixture.Root, "Game");
+        Directory.CreateDirectory(Path.Combine(install, "bin"));
+        await File.WriteAllTextAsync(Path.Combine(install, "bin", "Game.exe"), "fixture");
+        await File.WriteAllTextAsync(Path.Combine(install, "bin", "uplay_r1_loader64.dll"), "fixture");
+        fixture.Products = () => [Product(1, config: GameConfig)];
+        await fixture.Installed.SaveAsync(new UbisoftInstalledGame { ProductId = 1, InstallPath = install, ManifestId = Manifest });
+        await fixture.Library.GetLibraryData();
     }
 
     [Fact]
@@ -236,6 +267,42 @@ public class UbisoftLibraryTests
     }
 
     [Fact]
+    public async Task AStaleLibraryIsRefreshedInTheBackground()
+    {
+        await using var fixture = await Fixture.Create();
+        fixture.Products = () => [Product(1, config: GameConfig)];
+        await fixture.Library.GetLibraryData();
+        Assert.Single(await fixture.Library.GetLibraryData());
+        Assert.Equal(1, Volatile.Read(ref fixture.Fetches));
+
+        // The list fetched now is already older than the staleness window by the next read.
+        fixture.Clock = () => DateTimeOffset.UtcNow - TimeSpan.FromMinutes(21);
+        await fixture.Library.GetLibraryData(forceUpdate: true);
+        var refreshed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Library.LibraryUpdated += games => { if (games.Count() == 2) refreshed.TrySetResult(); };
+        fixture.Products = () => [Product(1, config: GameConfig), Product(2, config: GameConfig)];
+
+        Assert.Single(await fixture.Library.GetLibraryData());
+        await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(3, Volatile.Read(ref fixture.Fetches));
+    }
+
+    [Fact]
+    public async Task AnEmptyOwnershipReplyKeepsTheLibraryAndTheCachedFile()
+    {
+        await using var fixture = await Fixture.Create();
+        fixture.Products = () => [Product(1, config: GameConfig)];
+        await fixture.Library.GetLibraryData();
+
+        fixture.Products = () => [];
+        Assert.Equal("ubisoft:1", Assert.Single(await fixture.Library.GetLibraryData(forceUpdate: true)).AppName);
+
+        fixture.Reset();
+        var cached = await fixture.Ownership.LoadAsync(fixture.Auth.Session!.UserId);
+        Assert.Equal(1u, Assert.Single(cached).ProductId);
+    }
+
+    [Fact]
     public async Task LaunchStartsTheConfiguredExecutableWithOwnedAddons()
     {
         await using var fixture = await Fixture.Create();
@@ -299,20 +366,151 @@ public class UbisoftLibraryTests
         Assert.Null(fixture.Runtime.Plan);
     }
 
+    [Fact]
+    public async Task AThrowingObserverDoesNotBlockTheNextLaunch()
+    {
+        await using var fixture = await Fixture.Create();
+        await InstallLaunchable(fixture);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Library.RunningStateChanged += (_, running) => { if (!running) stopped.TrySetResult(); };
+        fixture.Library.RunningStateChanged += (_, _) => throw new InvalidOperationException("observer");
+        fixture.Library.GameStatusUpdated += _ => throw new InvalidOperationException("observer");
+
+        Assert.True(await fixture.Library.LaunchApp("ubisoft:1"), fixture.Library.LastLaunchError);
+        fixture.Runtime.Game!.End();
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.False(fixture.Library.IsRunning("ubisoft:1"));
+        Assert.True(await fixture.Library.LaunchApp("ubisoft:1"), fixture.Library.LastLaunchError);
+    }
+
+    [Fact]
+    public async Task TheGameStaysRunningUntilTheSaveUploadAfterExitFinishes()
+    {
+        await using var fixture = await Fixture.Create();
+        var requests = 0;
+        var uploading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var upload = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var api = new UbisoftApi(new HttpClient(new Handler(async _ =>
+        {
+            // The first entity read is the sync before launch; the second is the one after exit.
+            if (Interlocked.Increment(ref requests) > 1)
+            {
+                uploading.TrySetResult();
+                await upload.Task;
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        })));
+        fixture.Reset(cloudSaves: new UbisoftCloudSaves(fixture.Provider, api, new HttpClient(), new NoSigner(),
+            new LoggerConfiguration().CreateLogger()));
+        await InstallLaunchable(fixture);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Library.RunningStateChanged += (_, running) => { if (!running) stopped.TrySetResult(); };
+
+        Assert.True(await fixture.Library.LaunchApp("ubisoft:1"), fixture.Library.LastLaunchError);
+        fixture.Runtime.Game!.End();
+        await uploading.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(fixture.Library.IsRunning("ubisoft:1"));
+        Assert.False(await fixture.Library.LaunchApp("ubisoft:1"));
+        Assert.Equal(UiStrings.UbisoftGameAlreadyRunning, fixture.Library.LastLaunchError);
+
+        upload.SetResult();
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(fixture.Library.IsRunning("ubisoft:1"));
+    }
+
+    [Fact]
+    public async Task RefusedDemuxTicketDuringBackgroundRefreshSignsOutWhenReconnectIsUnavailable()
+    {
+        await using var fixture = await Fixture.Create();
+        fixture.Products = () => [Product(1, config: GameConfig)];
+        fixture.Clock = () => DateTimeOffset.UtcNow - TimeSpan.FromMinutes(21);
+        await fixture.Library.GetLibraryData();
+
+        var signedOut = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Auth.StatusChanged += status => { if (status == AuthenticationStatus.LoggedOut) signedOut.TrySetResult(); };
+        fixture.FetchOverride = _ => throw new UbisoftDemuxException(
+            UbisoftDemuxFailure.Expired, "Ubisoft Demux authentication failed (Expired).", authenticationFailed: true);
+
+        await fixture.Library.GetLibraryData();
+        await signedOut.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(AuthenticationStatus.LoggedOut, fixture.Auth.AuthenticationStatus);
+    }
+
+    [Fact]
+    public async Task RefusedDemuxTicketReplaysRememberedSignInAndRetriesOwnershipRefresh()
+    {
+        await using var fixture = await Fixture.Create(rememberCredentials: true);
+        var initialTicket = fixture.Auth.Session!.Ticket;
+        var attempts = 0;
+        fixture.FetchOverride = session =>
+        {
+            attempts++;
+            if (session.Ticket == initialTicket)
+                throw new UbisoftDemuxException(UbisoftDemuxFailure.Expired, "expired", authenticationFailed: true);
+            return Task.FromResult<IReadOnlyList<UbisoftOwnedProduct>>([Product(1, config: GameConfig)]);
+        };
+
+        var games = (await fixture.Library.GetLibraryData(forceUpdate: true)).ToList();
+
+        Assert.Equal(2, attempts);
+        Assert.Equal("ubisoft:1", Assert.Single(games).AppName);
+        Assert.Equal(AuthenticationStatus.LoggedIn, fixture.Auth.AuthenticationStatus);
+        Assert.NotEqual(initialTicket, fixture.Auth.Session!.Ticket);
+    }
+
+    [Fact]
+    public async Task ARuntimeFailureAfterLaunchIsPublishedWithoutTechnicalText()
+    {
+        await using var fixture = await Fixture.Create();
+        await InstallLaunchable(fixture);
+        var failed = new TaskCompletionSource<(string AppName, string Message)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Library.GameFailed += (appName, message) => failed.TrySetResult((appName, message));
+
+        Assert.True(await fixture.Library.LaunchApp("ubisoft:1"), fixture.Library.LastLaunchError);
+        fixture.Runtime.Game!.End(new InvalidOperationException("Operation is not valid due to the current state."));
+
+        Assert.Equal(("ubisoft:1", UiStrings.UbisoftLaunchFailed), await failed.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    private sealed class UserProtector : IUserCredentialProtector
+    {
+        public string Protect(string value) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(value));
+        public string Unprotect(string value) => System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(value));
+    }
+
     internal sealed class Runtime : IUbisoftRuntime
     {
         public UbisoftLaunchPlan? Plan;
+        public Running? Game;
         public Task<IUbisoftRunningGame> Start(UbisoftSession session, UbisoftLaunchPlan plan, CancellationToken token)
         {
             Plan = plan;
-            return Task.FromResult<IUbisoftRunningGame>(new Running());
+            Game = new Running();
+            return Task.FromResult<IUbisoftRunningGame>(Game);
         }
     }
 
-    private sealed class Running : IUbisoftRunningGame
+    internal sealed class Running : IUbisoftRunningGame
     {
         private readonly TaskCompletionSource _complete = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task Completion => _complete.Task;
+
+        /// <summary>The game exits, or the runtime fails with <paramref name="error"/>.</summary>
+        public void End(Exception? error = null)
+        {
+            if (error is null) _complete.TrySetResult();
+            else _complete.TrySetException(error);
+        }
+
         public ValueTask DisposeAsync() { _complete.TrySetResult(); return ValueTask.CompletedTask; }
+    }
+
+    private sealed class NoSigner : IUbisoftCloudSaveSigner
+    {
+        public Task<IReadOnlyList<UbisoftSignedRequest>> SignAsync(UbisoftSession session, uint productId,
+            UbisoftCloudSaveMethod method, IReadOnlyList<UbisoftCloudSaveItem> items, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<UbisoftSignedRequest>>([]);
     }
 }

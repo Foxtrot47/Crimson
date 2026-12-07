@@ -15,6 +15,9 @@ namespace Crimson.Providers.Ubisoft;
 
 public interface IUbisoftRunningGame : IAsyncDisposable { Task Completion { get; } }
 
+/// <summary>A launch or runtime failure whose message is localized and can be shown to the user as is.</summary>
+public sealed class UbisoftLaunchException(string message) : Exception(message);
+
 public interface IUbisoftRuntime
 {
     Task<IUbisoftRunningGame> Start(UbisoftSession session, UbisoftLaunchPlan plan, CancellationToken token);
@@ -22,6 +25,9 @@ public interface IUbisoftRuntime
 
 public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloudSaves
 {
+    // Matches Epic's library staleness window.
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(20);
+
     private readonly UbisoftAuthentication _auth;
     private readonly UbisoftOwnershipCache _ownership;
     private readonly UbisoftMetadata _metadata;
@@ -44,6 +50,7 @@ public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGame
     public event Action<LauncherGame>? GameStatusUpdated;
     public event Action<string, bool>? RunningStateChanged;
     public event Action<string, CloudSaveSyncStatus>? SyncStatusChanged;
+    public event Action<string, string>? GameFailed;
     public string? LastLaunchError { get; private set; }
 
     /// <param name="prepareLaunch">Applies pending system setup in at most one UAC prompt; true when nothing is left pending.</param>
@@ -94,7 +101,11 @@ public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGame
     public async Task<IEnumerable<LauncherGame>> GetLibraryData(bool forceUpdate = false)
     {
         await _installed.LoadAsync();
-        if (_products is not null && !forceUpdate) return Snapshot();
+        if (_products is not null && !forceUpdate)
+        {
+            if (IsStale() && _auth.Session is { } current) RefreshInBackground(current.UserId, Volatile.Read(ref _epoch));
+            return Snapshot();
+        }
         var session = await _auth.RequireSession();
         var epoch = Volatile.Read(ref _epoch);
         if (!forceUpdate)
@@ -104,33 +115,60 @@ public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGame
             if (cached.Count > 0 && IsCurrent(session, epoch))
             {
                 _products = cached;
-                RefreshInBackground(session, epoch);
+                if (IsStale()) RefreshInBackground(session.UserId, epoch);
                 return Publish();
             }
         }
-        var products = await _ownership.RefreshAsync(session);
+        var products = await RefreshOwnershipAsync(session);
         if (!IsCurrent(session, epoch)) return [];
         _products = products;
         return Publish();
     }
 
-    private void RefreshInBackground(UbisoftSession session, int epoch)
+    private bool IsStale() => _ownership.RefreshedAt is not { } refreshed || DateTimeOffset.UtcNow - refreshed > RefreshInterval;
+
+    private async Task<IReadOnlyList<UbisoftOwnedProduct>> RefreshOwnershipAsync(UbisoftSession session)
     {
-        if (_ownership.IsLive || Interlocked.Exchange(ref _backgroundRefresh, 1) != 0) return;
+        try
+        {
+            var products = await _ownership.RefreshAsync(session);
+            if (_ownership.HoldsEmptyReply)
+                _log.Warning("Ubisoft: ignoring an empty ownership reply until a second one confirms it");
+            return products;
+        }
+        catch (UbisoftDemuxException error) when (error.AuthenticationFailed)
+        {
+            var status = await _auth.HandleDemuxAuthFailureAsync(session, error.Reason == UbisoftDemuxFailure.Banned);
+            if (status == AuthenticationStatus.LoggedIn && _auth.Session is { } refreshed && refreshed.UserId == session.UserId)
+            {
+                var products = await _ownership.RefreshAsync(refreshed);
+                if (_ownership.HoldsEmptyReply)
+                    _log.Warning("Ubisoft: ignoring an empty ownership reply until a second one confirms it");
+                return products;
+            }
+            throw;
+        }
+    }
+
+    private void RefreshInBackground(string userId, int epoch)
+    {
+        if (Interlocked.Exchange(ref _backgroundRefresh, 1) != 0) return;
         _ = Task.Run(async () =>
         {
             try
             {
-                var products = await _ownership.RefreshAsync(session);
+                var session = await _auth.RequireSession();
+                if (session.UserId != userId || !IsCurrent(session, epoch)) return;
+                var products = await RefreshOwnershipAsync(session);
                 if (!IsCurrent(session, epoch)) return;
                 _products = products;
                 Publish();
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
-                Interlocked.Exchange(ref _backgroundRefresh, 0);
                 _log.Warning("Ubisoft: ownership refresh failed, showing the cached library ({ErrorType})", error.GetType().Name);
             }
+            finally { Interlocked.Exchange(ref _backgroundRefresh, 0); }
         });
     }
 
@@ -282,14 +320,13 @@ public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGame
         try
         {
             LastLaunchError = null;
-            if (_running is not null) throw new InvalidOperationException(UiStrings.UbisoftGameAlreadyRunning);
+            if (_running is not null) throw new UbisoftLaunchException(UiStrings.UbisoftGameAlreadyRunning);
             await LaunchAsync(NativeId(appName));
             return true;
         }
-        catch (Exception error)
+        catch (Exception error) when (error is not OutOfMemoryException)
         {
-            LastLaunchError = error is InvalidOperationException or FileNotFoundException
-                ? error.Message : $"Ubisoft launch failed ({error.GetType().Name}).";
+            LastLaunchError = Describe(error);
             _log.Warning("Ubisoft launch failed: {ErrorType}", error.GetType().Name);
             return false;
         }
@@ -314,22 +351,36 @@ public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGame
         var running = await StartRuntimeAsync(session, epoch, plan);
         _running = running;
         _playing = productId;
-        if (_products is { } current) GameStatusUpdated?.Invoke(ToGame(product, current));
-        RunningStateChanged?.Invoke(Id(productId).ToString(), true);
+        if (_products is { } current) Notify("game status", () => GameStatusUpdated?.Invoke(ToGame(product, current)));
+        Notify("running state", () => RunningStateChanged?.Invoke(Id(productId).ToString(), true));
         _ = ObserveGame(running, product, session, cloud);
     }
+
+    private void Notify(string observer, Action notify)
+    {
+        try { notify(); }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            // A throwing observer must not strand the launch path: an unobserved game, a held gate or a skipped upload.
+            _log.Warning("Ubisoft: a {Observer} observer failed ({ErrorType})", observer, error.GetType().Name);
+        }
+    }
+
+    /// <summary>Only messages Crimson wrote for the user are shown; anything else gets the generic one.</summary>
+    private static string Describe(Exception error) =>
+        error is UbisoftLaunchException ? error.Message : UiStrings.UbisoftLaunchFailed;
 
     private async Task<(UbisoftOwnedProduct Product, UbisoftProductConfig Config, UbisoftLaunchPlan Plan)>
         ResolveLaunchAsync(uint productId)
     {
         if (_products is null) await GetLibraryData();
-        var product = Find(productId) ?? throw new InvalidOperationException(UiStrings.UbisoftInstallIsNotRecorded);
-        var installed = _installed.Find(productId) ?? throw new InvalidOperationException(UiStrings.UbisoftInstallIsNotRecorded);
-        if (installed.NeedsRepair) throw new InvalidOperationException(UiStrings.RepairRequired);
+        var product = Find(productId) ?? throw new UbisoftLaunchException(UiStrings.UbisoftInstallIsNotRecorded);
+        var installed = _installed.Find(productId) ?? throw new UbisoftLaunchException(UiStrings.UbisoftInstallIsNotRecorded);
+        if (installed.NeedsRepair) throw new UbisoftLaunchException(UiStrings.RepairRequired);
         installed = await PrepareSystemAsync(productId, installed);
-        var config = _metadata.Config(product) ?? throw new InvalidOperationException(UiStrings.UbisoftLaunchExecutableMissing);
+        var config = _metadata.Config(product) ?? throw new UbisoftLaunchException(UiStrings.UbisoftLaunchExecutableMissing);
         var plan = UbisoftLaunchPlan.Resolve(installed, product, config, _readRegistry);
-        if (plan.ApplicationId is null) throw new InvalidOperationException(UiStrings.UbisoftApplicationIdMissing);
+        if (plan.ApplicationId is null) throw new UbisoftLaunchException(UiStrings.UbisoftApplicationIdMissing);
         PlaceRuntimeFiles(productId, plan);
         return (product, config, plan);
     }
@@ -342,7 +393,7 @@ public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGame
         if (!await _prepareLaunch(productId, CancellationToken.None))
         {
             _log.Warning("Ubisoft: system setup for {Product} is still pending; not launching", productId);
-            throw new InvalidOperationException(UiStrings.UbisoftLaunchNeedsAdministrator);
+            throw new UbisoftLaunchException(UiStrings.UbisoftLaunchNeedsAdministrator);
         }
         return _installed.Find(productId) ?? installed;
     }
@@ -351,7 +402,7 @@ public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGame
     {
         // Games built for the pre-2013 launcher never load this runtime; starting one only shows its own error box.
         var loaders = UbisoftRuntimeProbe.FindLoaders(plan.InstallPath);
-        if (loaders.Count == 0) throw new InvalidOperationException(UiStrings.UbisoftLegacyLauncherRequired);
+        if (loaders.Count == 0) throw new UbisoftLaunchException(UiStrings.UbisoftLegacyLauncherRequired);
         var copied = UbisoftRuntimeFiles.Provision(plan.InstallPath,
             loaders.Select(Path.GetDirectoryName).Append(Path.GetDirectoryName(plan.Executable)).OfType<string>());
         if (copied.Count > 0) _log.Information("Ubisoft: placed {Count} runtime files in {Product}", copied.Count, productId);
@@ -372,28 +423,48 @@ public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGame
         lock (_lifetimeSync)
         {
             if (_auth.AuthenticationStatus != AuthenticationStatus.LoggedIn || !IsCurrent(session, epoch))
-                throw new InvalidOperationException(UiStrings.UbisoftReconnectAccount);
+                throw new UbisoftLaunchException(UiStrings.UbisoftReconnectAccount);
             _runtimeLifetime.Dispose();
             _runtimeLifetime = new CancellationTokenSource();
             lifetime = _runtimeLifetime.Token;
         }
         var running = await _runtime.Start(session, plan, lifetime);
-        if (lifetime.IsCancellationRequested) { await running.DisposeAsync(); lifetime.ThrowIfCancellationRequested(); }
+        if (lifetime.IsCancellationRequested)
+        {
+            // The account signed out while the runtime was starting.
+            await running.DisposeAsync();
+            throw new UbisoftLaunchException(UiStrings.UbisoftReconnectAccount);
+        }
         return running;
     }
 
     private async Task ObserveGame(IUbisoftRunningGame running, UbisoftOwnedProduct product, UbisoftSession session,
         UbisoftCloudSaves? cloud)
     {
-        try { await running.Completion; }
-        catch (Exception error)
+        var appName = Id(product.ProductId).ToString();
+        try
         {
-            LastLaunchError = error is InvalidOperationException ? error.Message : $"Ubisoft runtime failed ({error.GetType().Name}).";
-            _log.Warning("Ubisoft runtime ended: {ErrorType}", error.GetType().Name);
+            try { await running.Completion; }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                // LaunchApp already returned true, so the failure is published rather than left in LastLaunchError.
+                _log.Warning("Ubisoft runtime ended: {ErrorType}", error.GetType().Name);
+                var message = Describe(error);
+                Notify("game failure", () => GameFailed?.Invoke(appName, message));
+            }
+            await running.DisposeAsync();
+            // Stay marked as running until the upload finishes: a tray or shortcut launch must not start a session
+            // mid-upload. The session may have been extended while playing; never upload under another account.
+            var current = _auth.Session;
+            if (cloud is not null && current is not null && current.UserId == session.UserId)
+                await cloud.SyncAfterExitAsync(current, product);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            _log.Warning("Ubisoft: cleanup after the game ended failed ({ErrorType})", error.GetType().Name);
         }
         finally
         {
-            await running.DisposeAsync();
             await _launchGate.WaitAsync();
             try
             {
@@ -401,16 +472,12 @@ public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGame
                 {
                     _running = null;
                     _playing = null;
-                    if (_products is { } products) GameStatusUpdated?.Invoke(ToGame(product, products));
-                    RunningStateChanged?.Invoke(Id(product.ProductId).ToString(), false);
+                    if (_products is { } products) Notify("game status", () => GameStatusUpdated?.Invoke(ToGame(product, products)));
+                    Notify("running state", () => RunningStateChanged?.Invoke(appName, false));
                 }
             }
             finally { _launchGate.Release(); }
         }
-        // The session may have been extended while playing; never upload under another account.
-        var current = _auth.Session;
-        if (cloud is not null && current is not null && current.UserId == session.UserId)
-            await cloud.SyncAfterExitAsync(current, product);
     }
 
     private async Task StopRuntime()

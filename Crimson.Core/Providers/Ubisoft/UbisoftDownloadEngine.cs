@@ -807,10 +807,15 @@ internal static class UbisoftInstallFiles
         return Delete(root, previous.Where(file => !keep.Contains(Key(file.Path))), log);
     }
 
-    internal static int Delete(string root, IEnumerable<UbisoftManifestFile> files, ILogger log)
+    internal static int Delete(string root, IEnumerable<UbisoftManifestFile> files, ILogger log) =>
+        Delete(root, files, log, out _);
+
+    /// <param name="failed">Files that exist but could not be deleted; whether that fails the caller is its decision.</param>
+    internal static int Delete(string root, IEnumerable<UbisoftManifestFile> files, ILogger log, out int failed)
     {
         InstallPathPolicy.RequireSafeRoot(root);
         var removed = 0;
+        failed = 0;
         var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in files.OrderByDescending(file => file.Path.Length))
         {
@@ -832,6 +837,7 @@ internal static class UbisoftInstallFiles
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
+                failed++;
                 log.Warning("Ubisoft: could not delete a game file ({Error})", error.GetType().Name);
             }
         }

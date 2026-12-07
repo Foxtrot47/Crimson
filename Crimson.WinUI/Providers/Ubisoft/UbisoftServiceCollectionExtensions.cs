@@ -13,7 +13,9 @@ public static class UbisoftServiceCollectionExtensions
     {
         var root = ProviderDataPaths.ForProvider(crimsonDataRoot, UbisoftLauncherProvider.ProviderId);
         // Authentication and activation requests are deliberately not wrapped in retry policies.
+        // Request paths contain profile IDs, so HTTP client logging is stripped.
         services.AddHttpClient("UbisoftApi", client => client.Timeout = TimeSpan.FromSeconds(60))
+            .RemoveAllLoggers()
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         services.AddSingleton(provider => new UbisoftApi(provider.GetRequiredService<IHttpClientFactory>().CreateClient("UbisoftApi")));
         services.AddSingleton<IUbisoftSessionStore>(provider => new UbisoftSessionStore(root, provider.GetRequiredService<ICredentialProtector>()));
@@ -27,8 +29,9 @@ public static class UbisoftServiceCollectionExtensions
         services.AddSingleton(new UbisoftInstalledStore(root));
         services.AddSingleton<IUbisoftTickets, UbisoftTickets>();
         services.AddSingleton<IUbisoftSystemSetup, UbisoftSystemSetup>();
-        // Cloud save objects live on presigned storage URLs; the client sends no cookies or credentials of its own.
+        // Cloud save objects live on presigned storage URLs carrying auth query tokens; strip HTTP logging.
         services.AddHttpClient("UbisoftCloudSaves", client => client.Timeout = TimeSpan.FromMinutes(5))
+            .RemoveAllLoggers()
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         services.AddSingleton(provider => new UbisoftCloudSaves(root, provider.GetRequiredService<UbisoftApi>(),
             provider.GetRequiredService<IHttpClientFactory>().CreateClient("UbisoftCloudSaves"),
@@ -38,7 +41,12 @@ public static class UbisoftServiceCollectionExtensions
             provider.GetRequiredService<IUbisoftTickets>(), provider.GetRequiredService<ILogger>(), root));
         services.AddSingleton(provider => new UbisoftInstallManager(provider.GetRequiredService<UbisoftAuthentication>(),
             provider.GetRequiredService<IUbisoftProductSource>(), provider.GetRequiredService<UbisoftInstalledStore>(),
-            provider.GetRequiredService<IUbisoftSystemSetup>(), provider.GetRequiredService<ILogger>()));
+            provider.GetRequiredService<IUbisoftSystemSetup>(), provider.GetRequiredService<IGameShortcutManager>(),
+            // Resolved per call, like prepareLaunch below: the library and the installer are independent singletons.
+            appName => provider.GetRequiredService<UbisoftLibrary>().GetGameInfo(appName),
+            provider.GetRequiredService<ILogger>(),
+            provider.GetRequiredService<IInstallPermissionChecker>()));
+
         services.AddSingleton(provider => new UbisoftLibrary(
             provider.GetRequiredService<UbisoftAuthentication>(), provider.GetRequiredService<UbisoftOwnershipCache>(),
             provider.GetRequiredService<UbisoftMetadata>(), provider.GetRequiredService<UbisoftInstalledStore>(),
