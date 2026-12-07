@@ -29,8 +29,10 @@ internal sealed class UbisoftCdnPool : IUbisoftCdn, IAsyncDisposable
     /// <summary>A stalled CDN socket must fail the request, not the whole install.</summary>
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(60);
 
-    private readonly ConcurrentBag<UbisoftCdnConnection> _idle = [];
+    private readonly ConcurrentDictionary<PoolKey, ConcurrentStack<UbisoftCdnConnection>> _idle = new();
     private bool _disposed;
+
+    private readonly record struct PoolKey(string Host, bool Secure);
 
     public async Task<byte[]> GetAsync(string url, long maximumBytes, Action<long>? onBytes,
         CancellationToken cancellationToken)
@@ -39,10 +41,13 @@ internal sealed class UbisoftCdnPool : IUbisoftCdn, IAsyncDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         for (var redirect = 0; redirect <= 3; redirect++)
         {
-            var (status, location, body) = await RequestAsync(url, maximumBytes, onBytes, cancellationToken);
+            var (secure, host, target) = SplitUrl(url);
+            var (status, location, body) = await RequestAsync(url, secure, host, target, maximumBytes, onBytes, cancellationToken);
             if (status is 301 or 302 or 303 or 307 or 308)
             {
-                url = location ?? throw new HttpRequestException("Ubisoft CDN redirected without a location.");
+                if (string.IsNullOrWhiteSpace(location))
+                    throw new HttpRequestException("Ubisoft CDN redirected without a location.");
+                url = ResolveRedirect(secure, host, location);
                 continue;
             }
             if (status != 200)
@@ -53,12 +58,34 @@ internal sealed class UbisoftCdnPool : IUbisoftCdn, IAsyncDisposable
         throw new HttpRequestException($"Ubisoft CDN redirected too often for {ObjectName(url)}.");
     }
 
-    private async Task<(int Status, string? Location, byte[] Body)> RequestAsync(string url, long maximumBytes,
-        Action<long>? onBytes, CancellationToken cancellationToken)
+    internal static string ResolveRedirect(bool currentSecure, string currentHost, string location)
+    {
+        var trimmed = location.Trim();
+        var resolved = trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                       trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            ? trimmed
+            : trimmed.StartsWith("//", StringComparison.Ordinal)
+                ? (currentSecure ? "https:" : "http:") + trimmed
+                : trimmed.StartsWith('/')
+                    ? (currentSecure ? "https://" : "http://") + currentHost + trimmed
+                    : throw new HttpRequestException("Ubisoft CDN returned an unsupported redirect location.");
+
+        bool nextSecure;
+        try { (nextSecure, _, _) = SplitUrl(resolved); }
+        catch (ArgumentException error)
+        {
+            throw new HttpRequestException("Ubisoft CDN returned a malformed redirect location.", error);
+        }
+        if (currentSecure && !nextSecure)
+            throw new HttpRequestException("Ubisoft CDN refused an insecure redirect downgrade.");
+        return resolved;
+    }
+
+    private async Task<(int Status, string? Location, byte[] Body)> RequestAsync(string url, bool secure, string host,
+        string target, long maximumBytes, Action<long>? onBytes, CancellationToken cancellationToken)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(RequestTimeout);
-        var (secure, host, target) = SplitUrl(url);
         var connection = await TakeIdleAsync(host, secure);
         try
         {
@@ -76,12 +103,13 @@ internal sealed class UbisoftCdnPool : IUbisoftCdn, IAsyncDisposable
         }
     }
 
-    /// <summary>A reusable idle connection to the host; idle connections to other hosts are closed.</summary>
+    /// <summary>A reusable idle connection for the target host without evicting other hosts.</summary>
     private async Task<UbisoftCdnConnection?> TakeIdleAsync(string host, bool secure)
     {
-        while (_idle.TryTake(out var idle))
+        if (!_idle.TryGetValue(new PoolKey(host.ToLowerInvariant(), secure), out var bucket)) return null;
+        while (bucket.TryPop(out var idle))
         {
-            if (!idle.Broken && idle.Matches(host, secure)) return idle;
+            if (!idle.Broken) return idle;
             await idle.DisposeAsync();
         }
         return null;
@@ -89,8 +117,16 @@ internal sealed class UbisoftCdnPool : IUbisoftCdn, IAsyncDisposable
 
     private async Task ReleaseAsync(UbisoftCdnConnection connection)
     {
-        if (connection.Broken || _disposed) await connection.DisposeAsync();
-        else _idle.Add(connection);
+        if (connection.Broken || _disposed)
+        {
+            await connection.DisposeAsync();
+            return;
+        }
+        var bucket = _idle.GetOrAdd(new PoolKey(connection.Host.ToLowerInvariant(), connection.Secure),
+            static _ => new ConcurrentStack<UbisoftCdnConnection>());
+        bucket.Push(connection);
+        if (_disposed)
+            while (bucket.TryPop(out var stale)) await stale.DisposeAsync();
     }
 
     private static bool IsTransportFailure(Exception error, CancellationToken cancellationToken) =>
@@ -100,7 +136,11 @@ internal sealed class UbisoftCdnPool : IUbisoftCdn, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
-        while (_idle.TryTake(out var connection)) await connection.DisposeAsync();
+        foreach (var bucket in _idle.Values)
+        {
+            while (bucket.TryPop(out var connection)) await connection.DisposeAsync();
+        }
+        _idle.Clear();
     }
 
     /// <summary>The object name only: the query string carries the signature and must never be logged.</summary>
@@ -121,9 +161,19 @@ internal sealed class UbisoftCdnPool : IUbisoftCdn, IAsyncDisposable
         var rest = url[offset..];
         var slash = rest.IndexOf('/');
         var host = slash < 0 ? rest : rest[..slash];
-        if (host.Length == 0 || host.IndexOfAny([' ', '\r', '\n', '@']) >= 0)
+        if (host.Length == 0 || HasForbiddenChars(host, '@'))
             throw new ArgumentException("The CDN URL has no usable host.", nameof(url));
-        return slash < 0 ? (secure, host, "/") : (secure, host, rest[slash..]);
+        var target = slash < 0 ? "/" : rest[slash..];
+        if (HasForbiddenChars(target, '#'))
+            throw new ArgumentException("The CDN URL has an invalid request target.", nameof(url));
+        return (secure, host, target);
+    }
+
+    private static bool HasForbiddenChars(string value, char disallowed)
+    {
+        foreach (var ch in value)
+            if (ch <= 0x20 || ch >= 0x7F || ch == disallowed) return true;
+        return false;
     }
 }
 
@@ -151,10 +201,9 @@ internal sealed class UbisoftCdnConnection : IAsyncDisposable
         _secure = secure;
     }
 
+    internal string Host => _host;
+    internal bool Secure => _secure;
     internal bool Broken { get; private set; }
-
-    internal bool Matches(string host, bool secure) =>
-        secure == _secure && string.Equals(host, _host, StringComparison.OrdinalIgnoreCase);
 
     internal static async Task<UbisoftCdnConnection> OpenAsync(string host, bool secure, CancellationToken token)
     {
@@ -163,7 +212,13 @@ internal sealed class UbisoftCdnConnection : IAsyncDisposable
         {
             var colon = host.LastIndexOf(':');
             var explicitPort = 0;
-            var hasPort = colon > 0 && int.TryParse(host[(colon + 1)..], CultureInfo.InvariantCulture, out explicitPort);
+            var hasPort = colon > 0 && !host.EndsWith(']');
+            if (hasPort)
+            {
+                if (!int.TryParse(host[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out explicitPort) ||
+                    explicitPort is < 1 or > 65535)
+                    throw new ArgumentException("The CDN URL has an invalid port.", nameof(host));
+            }
             var name = hasPort ? host[..colon] : host;
             var port = hasPort ? explicitPort : secure ? 443 : 80;
             await tcp.ConnectAsync(name, port, token);
@@ -198,9 +253,12 @@ internal sealed class UbisoftCdnConnection : IAsyncDisposable
         var headers = ParseHeaders(head);
         var close = headers.TryGetValue("Connection", out var connection) &&
             connection.Contains("close", StringComparison.OrdinalIgnoreCase);
-        var body = await ReadBodyAsync(headers, maximumBytes, onBytes, token);
-        // Without a declared length the body ended at end of stream, so the connection is done.
-        Broken = close || !headers.ContainsKey("Content-Length");
+        var isChunked = headers.TryGetValue("Transfer-Encoding", out var encoding) &&
+            encoding.Contains("chunked", StringComparison.OrdinalIgnoreCase);
+        var hasNoBody = status is (>= 100 and < 200) or 204 or 304;
+        var body = hasNoBody ? [] : await ReadBodyAsync(headers, isChunked, maximumBytes, onBytes, token);
+        // Without a declared length or chunked framing the body ended at end of stream, so the connection is done.
+        Broken = close || (!hasNoBody && !isChunked && !headers.ContainsKey("Content-Length"));
         return (status, headers.GetValueOrDefault("Location"), body);
     }
 
@@ -225,13 +283,64 @@ internal sealed class UbisoftCdnConnection : IAsyncDisposable
         throw new IOException("Ubisoft CDN response has no header block.");
     }
 
-    private async Task<byte[]> ReadBodyAsync(IReadOnlyDictionary<string, string> headers, long maximumBytes,
-        Action<long>? onBytes, CancellationToken token)
+    private async Task<byte[]> ReadBodyAsync(IReadOnlyDictionary<string, string> headers, bool isChunked,
+        long maximumBytes, Action<long>? onBytes, CancellationToken token)
     {
+        if (isChunked)
+            return await ReadChunkedBodyAsync(maximumBytes, onBytes, token);
         if (headers.TryGetValue("Content-Length", out var declared) &&
             long.TryParse(declared, NumberStyles.Integer, CultureInfo.InvariantCulture, out var length))
             return await ReadSizedBodyAsync(length, maximumBytes, onBytes, token);
         return await ReadToEndAsync(maximumBytes, onBytes, token);
+    }
+
+    private async Task<byte[]> ReadChunkedBodyAsync(long maximumBytes, Action<long>? onBytes, CancellationToken token)
+    {
+        var buffered = new MemoryStream();
+        var scratch = new byte[64 * 1024];
+        while (true)
+        {
+            var sizeLine = await ReadLineAsync(token);
+            var semi = sizeLine.IndexOf(';');
+            var hex = (semi < 0 ? sizeLine : sizeLine[..semi]).Trim();
+            if (!long.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var chunkSize) || chunkSize < 0)
+                throw new InvalidDataException("Ubisoft CDN returned a malformed chunk size.");
+            if (chunkSize == 0)
+            {
+                // Consume optional trailer headers up to the terminating empty line.
+                while ((await ReadLineAsync(token)).Length > 0) { }
+                return buffered.ToArray();
+            }
+            if (chunkSize > maximumBytes - buffered.Length)
+                throw new InvalidDataException("Ubisoft CDN body is too large.");
+            var remaining = chunkSize;
+            while (remaining > 0)
+            {
+                var toRead = (int)Math.Min(scratch.Length, remaining);
+                var read = await _stream.ReadAsync(scratch.AsMemory(0, toRead), token);
+                if (read == 0) throw new EndOfStreamException("Ubisoft CDN closed the chunked body early.");
+                buffered.Write(scratch, 0, read);
+                remaining -= read;
+                onBytes?.Invoke(read);
+            }
+            if ((await ReadLineAsync(token)).Length != 0)
+                throw new InvalidDataException("Ubisoft CDN returned a malformed chunk terminator.");
+        }
+    }
+
+    private async Task<string> ReadLineAsync(CancellationToken token)
+    {
+        var line = new List<byte>(64);
+        var single = new byte[1];
+        while (line.Count < 8 * 1024)
+        {
+            if (await _stream.ReadAsync(single, token) == 0)
+                throw new EndOfStreamException("Ubisoft CDN closed the stream mid-line.");
+            line.Add(single[0]);
+            if (line.Count >= 2 && line[^2] == 13 && line[^1] == 10)
+                return Encoding.Latin1.GetString(line.ToArray(), 0, line.Count - 2);
+        }
+        throw new InvalidDataException("Ubisoft CDN line exceeded maximum length.");
     }
 
     private async Task<byte[]> ReadSizedBodyAsync(long length, long maximumBytes, Action<long>? onBytes, CancellationToken token)

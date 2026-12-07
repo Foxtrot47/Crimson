@@ -340,7 +340,8 @@ internal sealed class UbisoftDownloadEngine(
     internal const int Concurrency = 16;
     internal const int SliceAttempts = 4;
     private const int SignedLookahead = SignBatch * 4;
-    private const long MaximumSliceBytes = 64L * 1024 * 1024;
+    private const int MaxOpenHandles = 64;
+    private const long MaximumSliceBytes = UbisoftManifest.MaximumSliceBytes;
     private static readonly TimeSpan SaveInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan ExpiryMargin = TimeSpan.FromMinutes(2);
 
@@ -351,21 +352,89 @@ internal sealed class UbisoftDownloadEngine(
     private sealed record SignedSlice(UbisoftManifestFile File, int Index, UbisoftSlice Slice,
         IReadOnlyList<string> Urls, DateTimeOffset SignedAt);
 
-    private sealed class OpenFile(SafeFileHandle handle, int remaining)
+    private sealed class PendingFile(string target, ulong size, int remaining)
     {
-        public SafeFileHandle Handle { get; } = handle;
+        public string Target { get; } = target;
+        public ulong Size { get; } = size;
         public int Remaining = remaining;
+        public SafeFileHandle? Handle;
+        public int ActiveWrites;
+        public bool Completed;
+        public long LastUsed;
     }
 
     private sealed class Transfer(string root, UbisoftInstallProgress progress, UbisoftTransferCallbacks callbacks)
     {
         private readonly object _saveLock = new();
+        private readonly object _handleLock = new();
+        private readonly HashSet<PendingFile> _openHandles = [];
+        private long _useClock;
         private DateTimeOffset _lastSave = DateTimeOffset.MinValue;
 
         public string Root { get; } = root;
         public UbisoftInstallProgress Progress { get; } = progress;
         public UbisoftTransferCallbacks Callbacks { get; } = callbacks;
-        public ConcurrentDictionary<string, OpenFile> Open { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public ConcurrentDictionary<string, PendingFile> Files { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public SafeFileHandle AcquireHandle(PendingFile file)
+        {
+            SafeFileHandle? evicted = null;
+            SafeFileHandle handle;
+            lock (_handleLock)
+            {
+                if (file.Handle is null)
+                {
+                    if (_openHandles.Count >= MaxOpenHandles &&
+                        _openHandles.Where(entry => entry.ActiveWrites == 0 && entry.Handle is not null)
+                            .OrderBy(entry => entry.LastUsed).FirstOrDefault() is { } candidate)
+                    {
+                        evicted = candidate.Handle;
+                        candidate.Handle = null;
+                        _openHandles.Remove(candidate);
+                    }
+                    file.Handle = OpenHandle(file.Target, file.Size);
+                    _openHandles.Add(file);
+                }
+                file.ActiveWrites++;
+                file.LastUsed = ++_useClock;
+                handle = file.Handle;
+            }
+            evicted?.Dispose();
+            return handle;
+        }
+
+        public void ReleaseHandle(PendingFile file, bool completed)
+        {
+            SafeFileHandle? toFlushAndClose = null;
+            lock (_handleLock)
+            {
+                file.ActiveWrites--;
+                if (completed) file.Completed = true;
+                if (file.Completed && file.ActiveWrites == 0 && file.Handle is not null)
+                {
+                    toFlushAndClose = file.Handle;
+                    file.Handle = null;
+                    _openHandles.Remove(file);
+                }
+            }
+            if (toFlushAndClose is not null)
+            {
+                try { RandomAccess.FlushToDisk(toFlushAndClose); }
+                finally { toFlushAndClose.Dispose(); }
+            }
+        }
+
+        public void DisposeHandles()
+        {
+            List<SafeFileHandle> handles;
+            lock (_handleLock)
+            {
+                handles = _openHandles.Select(entry => entry.Handle).OfType<SafeFileHandle>().ToList();
+                foreach (var entry in _openHandles) entry.Handle = null;
+                _openHandles.Clear();
+            }
+            foreach (var handle in handles) handle.Dispose();
+        }
 
         public void SaveProgress(bool force)
         {
@@ -392,7 +461,7 @@ internal sealed class UbisoftDownloadEngine(
         }
         finally
         {
-            foreach (var entry in transfer.Open.Values) entry.Handle.Dispose();
+            transfer.DisposeHandles();
             try { transfer.SaveProgress(force: true); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -427,13 +496,13 @@ internal sealed class UbisoftDownloadEngine(
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             await ValidatePartialAsync(target, file, progress, ct);
             var remaining = RemainingSlices(file, progress);
+            using (OpenHandle(target, file.Size)) { }
             if (remaining.Count == 0 || file.Size == 0)
             {
-                using var handle = OpenHandle(target, file.Size);
                 progress.MarkFile(file.Path);
                 continue;
             }
-            transfer.Open[file.Path] = new OpenFile(OpenHandle(target, file.Size), remaining.Count);
+            transfer.Files[file.Path] = new PendingFile(target, file.Size, remaining.Count);
             pending.AddRange(remaining);
         }
         return pending;
@@ -555,15 +624,23 @@ internal sealed class UbisoftDownloadEngine(
         {
             await pause.WaitAsync(token);
             var bytes = await FetchSliceAsync(work, transfer.Callbacks, token);
-            var entry = transfer.Open[work.File.Path];
-            await RandomAccess.WriteAsync(entry.Handle, bytes, (long)work.Slice.Offset, token);
-            transfer.Callbacks.Written(bytes.Length);
-            transfer.Progress.MarkSlice(work.File.Path, work.Index);
-            if (Interlocked.Decrement(ref entry.Remaining) == 0)
+            var entry = transfer.Files[work.File.Path];
+            var completed = false;
+            var handle = transfer.AcquireHandle(entry);
+            try
             {
-                RandomAccess.FlushToDisk(entry.Handle);
-                entry.Handle.Dispose();
-                transfer.Open.TryRemove(work.File.Path, out _);
+                await RandomAccess.WriteAsync(handle, bytes, (long)work.Slice.Offset, token);
+                transfer.Callbacks.Written(bytes.Length);
+                transfer.Progress.MarkSlice(work.File.Path, work.Index);
+                completed = Interlocked.Decrement(ref entry.Remaining) == 0;
+            }
+            finally
+            {
+                transfer.ReleaseHandle(entry, completed);
+            }
+            if (completed)
+            {
+                transfer.Files.TryRemove(work.File.Path, out _);
                 transfer.Progress.MarkFile(work.File.Path);
             }
             transfer.SaveProgress(force: false);
@@ -648,8 +725,9 @@ internal sealed class UbisoftDownloadEngine(
         {
             try
             {
-                var body = await cdn.GetAsync(url, Math.Max(work.Slice.DownloadSize, 1) + 1024L * 1024,
-                    callbacks.Downloaded, ct);
+                var maximumBytes = Math.Min((long)Math.Max(work.Slice.DownloadSize, 1u) + 1024L * 1024,
+                    MaximumSliceBytes + 1024L * 1024);
+                var body = await cdn.GetAsync(url, maximumBytes, callbacks.Downloaded, ct);
                 if (!string.Equals(Convert.ToHexString(SHA1.HashData(body)), work.Slice.DownloadSha1,
                         StringComparison.OrdinalIgnoreCase))
                 {
@@ -733,13 +811,14 @@ internal static class UbisoftFileVerifier
         }
     }
 
+    private const int HashBufferSize = 64 * 1024;
+
     private static async Task<bool> SlicesMatchAsync(SafeFileHandle handle, UbisoftManifestFile file, CancellationToken ct)
     {
-        byte[]? buffer = null;
+        var buffer = new byte[HashBufferSize];
         foreach (var slice in file.Slices)
         {
             if (slice.ContentSha1 is not { Length: 20 }) continue;
-            if (buffer is null || buffer.Length < slice.Size) buffer = new byte[slice.Size];
             if (!await SliceMatchesAsync(handle, slice, buffer, ct)) return false;
         }
         return true;
@@ -748,13 +827,13 @@ internal static class UbisoftFileVerifier
     /// <summary>Checks one recorded partial slice before resume skips it.</summary>
     internal static async Task<bool> IsSliceIntactAsync(string path, UbisoftSlice slice, CancellationToken ct)
     {
-        if (slice.ContentSha1 is not { Length: 20 }) return false;
+        if (slice.ContentSha1 is not { Length: 20 } || !HasValidRange(slice)) return false;
         try
         {
             using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
                 FileOptions.Asynchronous);
             if (RandomAccess.GetLength(handle) < (long)(slice.Offset + slice.Size)) return false;
-            return await SliceMatchesAsync(handle, slice, new byte[slice.Size], ct);
+            return await SliceMatchesAsync(handle, slice, new byte[HashBufferSize], ct);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -762,19 +841,27 @@ internal static class UbisoftFileVerifier
         }
     }
 
+    private static bool HasValidRange(UbisoftSlice slice) =>
+        slice.Offset <= (ulong)long.MaxValue && slice.Size <= (ulong)long.MaxValue - slice.Offset;
+
     private static async Task<bool> SliceMatchesAsync(SafeFileHandle handle, UbisoftSlice slice, byte[] buffer,
         CancellationToken ct)
     {
         if (slice.ContentSha1 is not { Length: 20 } expected || slice.Size == 0) return true;
-        var read = 0;
-        while (read < slice.Size)
+        if (!HasValidRange(slice)) return false;
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
+        long remaining = slice.Size;
+        var offset = (long)slice.Offset;
+        while (remaining > 0)
         {
-            var count = await RandomAccess.ReadAsync(handle, buffer.AsMemory(read, (int)slice.Size - read),
-                (long)slice.Offset + read, ct);
+            var toRead = (int)Math.Min(buffer.Length, remaining);
+            var count = await RandomAccess.ReadAsync(handle, buffer.AsMemory(0, toRead), offset, ct);
             if (count == 0) return false;
-            read += count;
+            hasher.AppendData(buffer, 0, count);
+            offset += count;
+            remaining -= count;
         }
-        return SHA1.HashData(buffer.AsSpan(0, (int)slice.Size)).SequenceEqual(expected);
+        return hasher.GetHashAndReset().AsSpan().SequenceEqual(expected);
     }
 }
 

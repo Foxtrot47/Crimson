@@ -118,6 +118,22 @@ public class UbisoftManifestTests
             Chunk(1, false, files: [FileEntry("a.bin", 100, [], Slice(64, 10, HashA, 50))])))));
 
     [Fact]
+    public void Parse_rejects_overlapping_gapped_oversized_slices_and_overflowing_varints()
+    {
+        Assert.Throws<InvalidDataException>(() => UbisoftManifest.Parse(Container(Message(
+            Chunk(1, false, files: [FileEntry("a.bin", 100, [],
+                Slice(60, 10, HashA, 0), Slice(60, 10, HashB, 40))])))));
+        Assert.Throws<InvalidDataException>(() => UbisoftManifest.Parse(Container(Message(
+            Chunk(1, false, files: [FileEntry("a.bin", 100, [],
+                Slice(40, 10, HashA, 0), Slice(40, 10, HashB, 60))])))));
+        Assert.Throws<InvalidDataException>(() => UbisoftManifest.Parse(Container(Message(
+            Chunk(1, false, files: [FileEntry("a.bin", UbisoftManifest.MaximumSliceBytes + 1, [],
+                Slice(UbisoftManifest.MaximumSliceBytes + 1, 10, HashA, 0))])))));
+        Assert.Throws<InvalidDataException>(() => UbisoftManifest.Parse(Container(Message(
+            Integer(22, (ulong)uint.MaxValue + 1)))));
+    }
+
+    [Fact]
     public void ComputeId_hashes_the_compressed_body_not_the_container()
     {
         var container = Container(Message(Integer(1, 1)));

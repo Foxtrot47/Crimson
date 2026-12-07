@@ -48,6 +48,7 @@ public sealed class UbisoftManifest
 {
     internal const int HeaderLength = 12;
     internal const int MaximumBodyLength = 256 * 1024 * 1024;
+    internal const uint MaximumSliceBytes = 64 * 1024 * 1024;
     private const int Sha1Length = 20;
 
     /// <summary>base32hex: the CDN bucket is the first hash byte folded to 32 buckets, not the first hex digit.</summary>
@@ -150,11 +151,11 @@ public sealed class UbisoftManifest
         foreach (var field in fields)
         {
             if (field.Number != number) continue;
-            if (field.WireType == 0) values.Add(checked((uint)field.Integer));
+            if (field.WireType == 0) values.Add(ToUInt32(field.Integer));
             else if (field.WireType == 2)
             {
                 var offset = 0;
-                while (offset < field.Data.Length) values.Add(checked((uint)Varint(field.Data, ref offset)));
+                while (offset < field.Data.Length) values.Add(ToUInt32(Varint(field.Data, ref offset)));
             }
         }
         return values;
@@ -177,13 +178,17 @@ public sealed class UbisoftManifest
         return value.Length == 0 ? null : value;
     }
 
-    internal static uint UInt32(IReadOnlyList<Field> fields, int number) => checked((uint)fields.Number(number));
+    internal static uint UInt32(IReadOnlyList<Field> fields, int number) => ToUInt32(fields.Number(number));
+
+    private static uint ToUInt32(ulong value) => value <= uint.MaxValue
+        ? (uint)value
+        : throw new InvalidDataException("Ubisoft manifest integer exceeds 32 bits.");
 
     private static UbisoftManifestChunk ParseChunk(IReadOnlyList<Field> chunk)
     {
         var uplayIds = UInt32s(chunk, 8);
         // Older manifests gate a chunk with the single uplayId field instead of the list.
-        if (uplayIds.Count == 0 && chunk.Number(4) is var single and > 0) uplayIds = [checked((uint)single)];
+        if (uplayIds.Count == 0 && chunk.Number(4) is var single and > 0) uplayIds = [ToUInt32(single)];
         return new UbisoftManifestChunk(
             UInt32(chunk, 1),
             chunk.Number(2) == 1,
@@ -197,6 +202,8 @@ public sealed class UbisoftManifest
     {
         var path = NormalizePath(Text(file, 1));
         var size = file.Number(2);
+        if (size > (ulong)long.MaxValue)
+            throw new InvalidDataException($"Ubisoft manifest file '{path}' exceeds maximum supported size.");
         var isDirectory = file.Number(3) != 0;
         var contentHashes = file.Where(field => field.Number == 4 && field.WireType == 2).Select(field => field.Data).ToArray();
         var sliceList = Repeated(file, 7).ToArray();
@@ -220,12 +227,28 @@ public sealed class UbisoftManifest
             if (downloadSha1.Length != Sha1Length)
                 throw new InvalidDataException($"Ubisoft manifest file '{path}' has a slice without a valid hash.");
             var sliceSize = UInt32(slice, 1);
+            var downloadSize = UInt32(slice, 2);
+            if (sliceSize is 0 or > MaximumSliceBytes || downloadSize > MaximumSliceBytes)
+                throw new InvalidDataException($"Ubisoft manifest file '{path}' has an out-of-range slice size.");
             var offset = slice.Has(4) ? slice.Number(4) : next;
             if (offset > size || sliceSize > size - offset)
                 throw new InvalidDataException($"Ubisoft manifest file '{path}' has a slice beyond its size.");
-            slices[index] = new UbisoftSlice(sliceSize, UInt32(slice, 2), Convert.ToHexString(downloadSha1), contentHashes?[index], offset);
+            slices[index] = new UbisoftSlice(sliceSize, downloadSize, Convert.ToHexString(downloadSha1), contentHashes?[index], offset);
             next = offset + sliceSize;
         }
+
+        // Verify slices do not overlap and cover the entire [0, size) range.
+        var ordered = slices.Length <= 1 ? slices : slices.OrderBy(s => s.Offset).ToArray();
+        ulong covered = 0;
+        foreach (var slice in ordered)
+        {
+            if (slice.Offset != covered)
+                throw new InvalidDataException($"Ubisoft manifest file '{path}' has overlapping or gapped slices.");
+            covered += slice.Size;
+        }
+        if (covered != size)
+            throw new InvalidDataException($"Ubisoft manifest file '{path}' slices do not cover its full size.");
+
         return slices;
     }
 
