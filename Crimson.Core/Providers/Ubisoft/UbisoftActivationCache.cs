@@ -35,11 +35,29 @@ public sealed class UbisoftActivationCache(string providerRoot, ICredentialProte
         var path = PathFor(userId, productId);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + ".tmp";
-        File.WriteAllText(temporary, protector.Protect(Convert.ToBase64String(token)));
-        File.Move(temporary, path, overwrite: true);
+        try
+        {
+            File.WriteAllText(temporary, protector.Protect(Convert.ToBase64String(token)));
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            try { if (File.Exists(temporary)) File.Delete(temporary); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
-    public void Remove(string userId, uint productId) => File.Delete(PathFor(userId, productId));
+    public void Remove(string userId, uint productId)
+    {
+        var path = PathFor(userId, productId);
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
 
     private string PathFor(string userId, uint productId) => Path.Combine(_root,
         // User IDs are opaque server values, never used unchecked as path components.

@@ -196,6 +196,19 @@ public sealed class UbisoftGameSessionTests : IDisposable
         Assert.Equal(new byte[] { 4, 5, 6 }, GameToken((await Create(tickets, pc: offline).AuxResponse(Challenge([2]), 1, default))!));
         Assert.Equal(0, tickets.Calls);
     }
+
+    [Fact]
+    public async Task InvalidateBeforeAnyCachedTokenDoesNotThrowDirectoryNotFound()
+    {
+        var tickets = new Tickets();
+        var session = Create(tickets);
+
+        // No activation directory exists yet for this user; invalidateCachedTokenReq must succeed cleanly.
+        var reply = await session.AuxResponse(Invalidate(alsoRequest: false), 1, default);
+
+        Assert.Null(reply);
+        Assert.Equal(0, tickets.Calls);
+    }
     private sealed class Tickets : IUbisoftTickets
     {
         public int Calls;

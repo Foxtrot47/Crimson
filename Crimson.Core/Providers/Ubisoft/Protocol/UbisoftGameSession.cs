@@ -192,7 +192,11 @@ internal sealed class UbisoftGameSession(UbisoftSession login, UbisoftLaunchPlan
     private async Task<byte[]> IssueAsync(byte[] challenge, CancellationToken token)
     {
         var answer = await tickets.Activate(login.Ticket, login.SessionId, plan.ProductId, challenge, token);
-        activations.Write(login.UserId, plan.ProductId, answer);
+        try { activations.Write(login.UserId, plan.ProductId, answer); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            // A cache write failure must not abort a launch after Ubisoft already issued a live token.
+        }
         return answer;
     }
     internal static byte[] ProcessResponse() => Bytes(13, Message(Integer(1, 1), Integer(3, 1), Integer(4, 3), Integer(6, 0)));
