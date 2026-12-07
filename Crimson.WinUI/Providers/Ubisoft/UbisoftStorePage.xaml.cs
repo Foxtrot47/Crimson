@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using Crimson.Core;
 using Crimson.Resources;
 using Crimson.Providers;
 using Crimson.Utils;
@@ -16,6 +17,7 @@ public sealed partial class UbisoftStorePage : Page, ILauncherStoreView
     private static readonly Uri StoreUri = new("https://store.ubisoft.com/");
 
     private readonly ILogger _log = App.GetService<ILogger>();
+    private readonly UbisoftAuthentication _auth = App.GetService<UbisoftAuthentication>();
     private readonly UbisoftLibrary _library = App.GetService<UbisoftLibrary>();
     private Uri _targetUri = StoreUri;
     private CoreWebView2Environment? _environment;
@@ -47,6 +49,7 @@ public sealed partial class UbisoftStorePage : Page, ILauncherStoreView
 
     protected override async void OnNavigatedTo(NavigationEventArgs e)
     {
+        _auth.StatusChanged += OnAuthStatusChanged;
         _targetUri = e.Parameter is Uri uri && UbisoftStorePolicy.IsAllowedStoreUri(uri)
             ? uri
             : StoreUri;
@@ -55,12 +58,31 @@ public sealed partial class UbisoftStorePage : Page, ILauncherStoreView
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
+        _auth.StatusChanged -= OnAuthStatusChanged;
         // No confirmed way to tell a purchase apart from any other navigation on this storefront;
         // invalidating on the way out costs one extra ownership check instead of a stale library.
         _library.InvalidateCache();
         UbisoftStorePopupWindow.CloseAll();
         CloseWebView();
         base.OnNavigatedFrom(e);
+    }
+
+    private void OnAuthStatusChanged(AuthenticationStatus status)
+    {
+        if (status != AuthenticationStatus.LoggedOut)
+            return;
+
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            var webView = _storeWebView;
+            if (webView?.CoreWebView2 is null)
+                return;
+
+            UbisoftStorePopupWindow.CloseAll();
+            await UbisoftLoginPage.ClearProfileSessionDataAsync(webView.CoreWebView2, _log);
+            if (ReferenceEquals(_storeWebView, webView) && webView.CoreWebView2 is not null)
+                webView.Source = _targetUri;
+        });
     }
 
     private async Task InitializeWebViewAsync()
@@ -93,6 +115,13 @@ public sealed partial class UbisoftStorePage : Page, ILauncherStoreView
             if (webView.CoreWebView2 is null)
                 throw new InvalidOperationException("CoreWebView2 was null after initialization");
 
+            if (_auth.AuthenticationStatus != AuthenticationStatus.LoggedIn)
+            {
+                await UbisoftLoginPage.ClearProfileSessionDataAsync(webView.CoreWebView2, _log);
+                if (!ReferenceEquals(_storeWebView, webView))
+                    return;
+            }
+
             await UbisoftStoreWebIntegration.ApplyAsync(webView.CoreWebView2);
             webView.NavigationStarting += StoreNavigationStarting;
             webView.NavigationCompleted += StoreNavigationCompleted;
@@ -111,9 +140,9 @@ public sealed partial class UbisoftStorePage : Page, ILauncherStoreView
 
     private void StoreNavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs e)
     {
-        _log.Information(
+        _log.Debug(
             "UbisoftStorePage: navigating to {Uri} (redirected={IsRedirected}, userInitiated={IsUserInitiated}, id={NavigationId})",
-            e.Uri, e.IsRedirected, e.IsUserInitiated, e.NavigationId);
+            SensitiveDataRedactor.UriWithoutQuery(e.Uri), e.IsRedirected, e.IsUserInitiated, e.NavigationId);
         LoadingRing.IsActive = true;
     }
 

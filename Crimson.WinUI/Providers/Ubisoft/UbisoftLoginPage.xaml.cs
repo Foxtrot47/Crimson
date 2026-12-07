@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json;
+using System.Threading.Tasks;
 using Crimson.Providers;
 using Crimson.Utils;
 using Microsoft.UI.Xaml;
@@ -25,14 +26,46 @@ public sealed partial class UbisoftLoginPage : Page, ILauncherSignInView
     public void InitializeSignIn() => InitWebView();
     public void CloseSignIn() => CloseWebView();
 
+    private const string SessionsHost = "public-ubiservices.ubi.com";
+    private const string SessionsPath = "/v3/profiles/sessions";
+
     private readonly UbisoftAuthentication _auth = App.GetService<UbisoftAuthentication>();
     private readonly ILogger _log = App.GetService<ILogger>();
+    private CoreWebView2Environment? _environment;
     private WebView2? _loginWebView;
     private bool _sessionCaptured;
 
     public UbisoftLoginPage()
     {
         InitializeComponent();
+    }
+
+    internal static bool IsTrustedSessionResponse(string? uriText, string? method, int statusCode)
+    {
+        if (statusCode is < 200 or >= 300 ||
+            !string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase) ||
+            !Uri.TryCreate(uriText, UriKind.Absolute, out var uri))
+            return false;
+
+        return string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
+               uri.IsDefaultPort &&
+               string.IsNullOrEmpty(uri.UserInfo) &&
+               string.Equals(uri.Host, SessionsHost, StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(uri.AbsolutePath, SessionsPath, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static async Task ClearProfileSessionDataAsync(CoreWebView2 coreWebView, ILogger log)
+    {
+        try
+        {
+            coreWebView.CookieManager.DeleteAllCookies();
+            await coreWebView.Profile.ClearBrowsingDataAsync(
+                CoreWebView2BrowsingDataKinds.Cookies | CoreWebView2BrowsingDataKinds.AllDomStorage);
+        }
+        catch (Exception ex)
+        {
+            log.Warning(ex, "Ubisoft: failed to clear WebView2 browsing data");
+        }
     }
 
     public async void InitWebView()
@@ -54,6 +87,7 @@ public sealed partial class UbisoftLoginPage : Page, ILauncherSignInView
             if (!ReferenceEquals(_loginWebView, webView))
                 return;
 
+            _environment = environment;
             await webView.EnsureCoreWebView2Async(environment);
             if (!ReferenceEquals(_loginWebView, webView))
                 return;
@@ -64,12 +98,41 @@ public sealed partial class UbisoftLoginPage : Page, ILauncherSignInView
                 return;
             }
 
+            // Always start a fresh sign-in with an empty Ubisoft web profile so stale cookies from a
+            // previous account cannot auto-redirect past POST /v3/profiles/sessions.
+            await ClearProfileSessionDataAsync(webView.CoreWebView2, _log);
+            if (!ReferenceEquals(_loginWebView, webView))
+                return;
+
             webView.CoreWebView2.WebResourceResponseReceived += WebResourceResponseReceived;
+            webView.CoreWebView2.NewWindowRequested += LoginNewWindowRequested;
             webView.Source = new Uri("https://connect.ubisoft.com/login?appId=" + UbisoftApi.AppId);
         }
         catch (Exception ex)
         {
             _log.Error(ex, "UbisoftLoginPage: failed to initialize the login WebView");
+        }
+    }
+
+    private async void LoginNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        if (_environment is null)
+            return;
+
+        var deferral = e.GetDeferral();
+        e.Handled = true;
+        try
+        {
+            var popup = await UbisoftStorePopupWindow.CreateAsync(_environment, _log, e.WindowFeatures);
+            e.NewWindow = popup.CoreWebView2;
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(ex, "UbisoftLoginPage: failed to open login popup");
+        }
+        finally
+        {
+            deferral.Complete();
         }
     }
 
@@ -79,8 +142,7 @@ public sealed partial class UbisoftLoginPage : Page, ILauncherSignInView
         if (_sessionCaptured)
             return;
 
-        if (!e.Request.Uri.Contains("/v3/profiles/sessions", StringComparison.OrdinalIgnoreCase) ||
-            !e.Request.Method.Equals("POST", StringComparison.OrdinalIgnoreCase))
+        if (!IsTrustedSessionResponse(e.Request.Uri, e.Request.Method, e.Response.StatusCode))
             return;
 
         try
@@ -94,8 +156,19 @@ public sealed partial class UbisoftLoginPage : Page, ILauncherSignInView
             if (!json.RootElement.TryGetProperty("ticket", out _))
                 return;
 
+            if (_sessionCaptured)
+                return;
+
             _sessionCaptured = true;
-            await _auth.SignInWithBrowserSession(json.RootElement.Clone());
+            try
+            {
+                await _auth.SignInWithBrowserSession(json.RootElement.Clone());
+            }
+            catch
+            {
+                _sessionCaptured = false;
+                throw;
+            }
         }
         catch (Exception ex)
         {
@@ -105,14 +178,19 @@ public sealed partial class UbisoftLoginPage : Page, ILauncherSignInView
 
     public void CloseWebView()
     {
+        UbisoftStorePopupWindow.CloseAll();
         if (_loginWebView is null)
             return;
 
         if (_loginWebView.CoreWebView2 is not null)
+        {
             _loginWebView.CoreWebView2.WebResourceResponseReceived -= WebResourceResponseReceived;
+            _loginWebView.CoreWebView2.NewWindowRequested -= LoginNewWindowRequested;
+        }
 
         _loginWebView.Close();
         WebViewHost.Children.Remove(_loginWebView);
         _loginWebView = null;
+        _environment = null;
     }
 }
