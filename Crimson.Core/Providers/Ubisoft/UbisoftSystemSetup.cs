@@ -74,7 +74,7 @@ public static class UbisoftSystemSetupPolicy
     private static readonly string[] Roots = [@"SOFTWARE\Ubisoft\", @"SOFTWARE\WOW6432Node\Ubisoft\"];
     private static readonly string[] RunnableExtensions = [".exe"];
 
-    public static IReadOnlyList<string> Validate(UbisoftSystemSetupRequest? request)
+    public static IReadOnlyList<string> Validate(UbisoftSystemSetupRequest? request, string? expectedLauncherDirectory = null)
     {
         var errors = new List<string>();
         if (request is not { Writes: not null, DeleteKeys: not null, Runs: not null })
@@ -89,9 +89,20 @@ public static class UbisoftSystemSetupPolicy
             if (DeleteError(key) is { } error) errors.Add(error);
         var installRoots = InstallRoots(request.Writes);
         foreach (var run in request.Runs) AddRunErrors(errors, run, installRoots);
-        if (request.LauncherInstallDir is { } launcher && !IsAcceptedLauncherDirectory(launcher))
+        if (request.LauncherInstallDir is { } launcher && !IsAcceptedLauncherDirectory(launcher, expectedLauncherDirectory))
             errors.Add("The launcher folder is not a Crimson runtime folder.");
         return errors;
+    }
+
+    internal static bool IsValidWrite(UbisoftRegistryWrite? write) => WriteError(write) is null;
+
+    internal static bool IsValidDelete(string? key) => DeleteError(key) is null;
+
+    internal static bool IsValidRun(UbisoftSystemRun? run, List<string> installRoots)
+    {
+        var errors = new List<string>();
+        AddRunErrors(errors, run, installRoots);
+        return errors.Count == 0;
     }
 
     private static string? WriteError(UbisoftRegistryWrite? write)
@@ -126,14 +137,40 @@ public static class UbisoftSystemSetupPolicy
         if ((run.Arguments ?? "").IndexOf('\0') >= 0) errors.Add($"Program '{run.Description}' has invalid arguments.");
     }
 
-    private static bool IsAbsolutePath(string? path) => !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path);
+    private static bool IsAbsolutePath(string? path) =>
+        !string.IsNullOrWhiteSpace(path) && !HasUnsafePathPrefixOrControl(path) && Path.IsPathFullyQualified(path);
 
     private static bool IsInsideInstallation(UbisoftSystemRun run, List<string> installRoots) =>
         installRoots.Any(root => Contains(root, run.Executable)) &&
         installRoots.Any(root => Contains(root, run.WorkingDirectory, allowRoot: true));
 
-    private static bool IsAcceptedLauncherDirectory(string launcher) =>
-        Path.IsPathFullyQualified(launcher) && IsCrimsonRuntimeDirectory(launcher);
+    private static bool IsAcceptedLauncherDirectory(string launcher, string? expectedLauncherDirectory = null)
+    {
+        if (!TryCanonicalPath(launcher.Replace('/', '\\'), out var canonical) ||
+            IsDriveRoot(canonical) || !IsCrimsonRuntimeDirectory(canonical) || IsReparsePoint(canonical))
+            return false;
+        if (expectedLauncherDirectory is null) return true;
+        return TryCanonicalPath(expectedLauncherDirectory.Replace('/', '\\'), out var expected) &&
+               string.Equals(canonical, expected, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool TryCanonicalPath(string path, out string full)
+    {
+        full = "";
+        if (!IsAbsolutePath(path)) return false;
+        try
+        {
+            full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            return true;
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    private static bool HasUnsafePathPrefixOrControl(string path) =>
+        path.Any(ch => ch < ' ') || path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal);
 
     /// <summary>
     /// Splits <c>HKEY_LOCAL_MACHINE\SOFTWARE\Ubisoft\A\B</c> into the sub key (<c>SOFTWARE\Ubisoft\A</c>) and value
@@ -144,12 +181,12 @@ public static class UbisoftSystemSetupPolicy
 
     public static bool IsCrimsonRuntimeDirectory(string? path)
     {
-        if (string.IsNullOrWhiteSpace(path)) return false;
+        if (string.IsNullOrWhiteSpace(path) || HasUnsafePathPrefixOrControl(path)) return false;
         var trimmed = Path.TrimEndingDirectorySeparator(path.Replace('/', '\\'));
         return trimmed.EndsWith("\\" + CrimsonRuntimeFolder, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static List<string> InstallRoots(IEnumerable<UbisoftRegistryWrite> writes) =>
+    internal static List<string> InstallRoots(IEnumerable<UbisoftRegistryWrite> writes) =>
         writes.Select(InstallRoot).OfType<string>().ToList();
 
     /// <summary>
@@ -162,11 +199,9 @@ public static class UbisoftSystemSetupPolicy
             !string.Equals(name, "InstallDir", StringComparison.OrdinalIgnoreCase)) return null;
         var segments = relative.Split('\\');
         if (segments.Length != 3 || !IsInstallsRecord(segments)) return null;
-        var path = value.Replace('/', '\\');
-        if (!Path.IsPathFullyQualified(path)) return null;
-        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-        // A drive root cannot be an installation: everything on the drive would become runnable.
-        return IsDriveRoot(full) ? null : full;
+        if (!TryCanonicalPath(value.Replace('/', '\\'), out var full)) return null;
+        // A drive root or reparse point cannot be an installation root.
+        return IsDriveRoot(full) || IsReparsePoint(full) ? null : full;
     }
 
     private static bool IsDriveRoot(string full) =>
@@ -174,9 +209,22 @@ public static class UbisoftSystemSetupPolicy
 
     private static bool Contains(string root, string path, bool allowRoot = false)
     {
-        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-        if (allowRoot && string.Equals(full, root, StringComparison.OrdinalIgnoreCase)) return true;
-        return full.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase);
+        if (IsReparsePoint(root) || !TryCanonicalPath(path, out var full)) return false;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (allowRoot && string.Equals(full, root, comparison)) return true;
+        if (!full.StartsWith(root + Path.DirectorySeparatorChar, comparison)) return false;
+        for (var current = full;
+             current is not null && !string.Equals(current, root, comparison) && current.Length >= root.Length;
+             current = Path.GetDirectoryName(current))
+            if (IsReparsePoint(current)) return false;
+        return true;
+    }
+
+    private static bool IsReparsePoint(string path)
+    {
+        try { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return false; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return true; }
     }
 
     private static bool TrySplit(string path, out string subKey, out string? valueName, out string relative)
@@ -258,9 +306,18 @@ internal static class UbisoftSystemSetupRequests
         writes.Add(new UbisoftRegistryWrite(launcher + "InstallDir", ForwardSlashes(installPath), null, BothViews: false));
         if (language is not null) writes.Add(new UbisoftRegistryWrite(launcher + "Language", language, null, BothViews: false));
 
+        var installRoots = UbisoftSystemSetupPolicy.InstallRoots(writes);
         List<UbisoftInstallRun> pending = includeRuns && manifest is not null ? PendingRuns(manifest, completedRuns) : [];
-        var runs = pending.Select(run => SystemRun(run, installPath)).ToList();
-        return (new UbisoftSystemSetupRequest(writes, [], runs, null), pending.Select(RunKey).ToList());
+        var runs = new List<UbisoftSystemRun>();
+        var runKeys = new List<string>();
+        foreach (var run in pending)
+        {
+            if (TrySystemRun(run, installPath) is not { } systemRun) continue;
+            if (!UbisoftSystemSetupPolicy.IsValidRun(systemRun, installRoots)) continue;
+            runs.Add(systemRun);
+            runKeys.Add(RunKey(run));
+        }
+        return (new UbisoftSystemSetupRequest(writes, [], runs, null), runKeys);
     }
 
     private static List<UbisoftRegistryWrite> ManifestWrites(UbisoftManifest? manifest, string installPath, string? language)
@@ -269,7 +326,9 @@ internal static class UbisoftSystemSetupRequests
         foreach (var entry in manifest?.InstallRegistry ?? [])
         {
             if (ValueKey(entry.Key) is not { } key || PickValue(entry.Values, language) is not { } value) continue;
-            if (RegistryWrite(key, entry.IsNumber, Substitute(value.Value, installPath)) is { } write) writes.Add(write);
+            if (RegistryWrite(key, entry.IsNumber, Substitute(value.Value, installPath)) is { } write &&
+                UbisoftSystemSetupPolicy.IsValidWrite(write))
+                writes.Add(write);
         }
         return writes;
     }
@@ -291,15 +350,23 @@ internal static class UbisoftSystemSetupRequests
         return pending;
     }
 
-    private static UbisoftSystemRun SystemRun(UbisoftInstallRun run, string installPath)
+    private static UbisoftSystemRun? TrySystemRun(UbisoftInstallRun run, string installPath)
     {
-        var executable = Resolve(Substitute(run.Exe, installPath), installPath);
-        var workingDirectory = string.IsNullOrWhiteSpace(run.WorkingDirectory)
-            ? Path.GetDirectoryName(executable) ?? installPath
-            : Resolve(Substitute(run.WorkingDirectory, installPath), installPath);
-        return new UbisoftSystemRun(executable, workingDirectory, Substitute(run.Arguments ?? "", installPath),
-            string.IsNullOrWhiteSpace(run.Description) ? Path.GetFileName(executable) : run.Description,
-            run.IgnoreAllExitCodes);
+        if (string.IsNullOrWhiteSpace(run.Exe)) return null;
+        try
+        {
+            var executable = Resolve(Substitute(run.Exe, installPath), installPath);
+            var workingDirectory = string.IsNullOrWhiteSpace(run.WorkingDirectory)
+                ? Path.GetDirectoryName(executable) ?? installPath
+                : Resolve(Substitute(run.WorkingDirectory, installPath), installPath);
+            return new UbisoftSystemRun(executable, workingDirectory, Substitute(run.Arguments ?? "", installPath),
+                string.IsNullOrWhiteSpace(run.Description) ? Path.GetFileName(executable) : run.Description,
+                run.IgnoreAllExitCodes);
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -326,12 +393,13 @@ internal static class UbisoftSystemSetupRequests
             if (NormalizeHive(raw) is not { } key) continue;
             // Uninstall entries name keys: remove the tree.
             var tree = key.EndsWith('\\') ? key : key + "\\";
-            if (UbisoftSystemSetupPolicy.TrySplit(tree, out _, out _)) yield return tree;
+            if (UbisoftSystemSetupPolicy.IsValidDelete(tree)) yield return tree;
         }
     }
 
     private static string? ValueKey(string? raw) =>
-        NormalizeHive(raw) is { } key && UbisoftSystemSetupPolicy.TrySplit(key, out _, out var name) && name is not null
+        NormalizeHive(raw) is { } key && UbisoftSystemSetupPolicy.TrySplit(key, out _, out var name) && name is not null &&
+        UbisoftSystemSetupPolicy.IsValidDelete(key)
             ? key
             : null;
 

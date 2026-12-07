@@ -19,7 +19,7 @@ using Serilog;
 namespace Crimson.Providers.Ubisoft;
 
 /// <summary>Registry values and prerequisites are applied behind one elevation prompt per operation.</summary>
-public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguageSource, IInstallImportSource
+public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguageSource, IInstallImportSource, IAsyncDisposable
 {
     private const int HistoryLimit = 50;
     private const long MaximumManifestBytes = 512L * 1024 * 1024;
@@ -50,6 +50,8 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
     private Task _worker = Task.CompletedTask;
     private int _pendingLoaded;
 
+    private readonly bool _ownsCdn;
+
     public UbisoftInstallManager(UbisoftAuthentication auth, IUbisoftProductSource products, UbisoftInstalledStore store,
         IUbisoftSystemSetup systemSetup, IGameShortcutManager shortcuts, Func<string, LauncherGame?> findGame, ILogger log,
         IInstallPermissionChecker? permissions = null, IFileSystemVolumeResolver? volumes = null)
@@ -57,7 +59,10 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
             (productId, ct) => UbisoftDemuxContentSource.OpenAsync(auth, productId, ct),
             new UbisoftCdnPool(), new UbisoftWindowsClientRegistry(), store.ProviderRoot,
             Directory.Exists(UbisoftRuntimeFiles.BundledDirectory) ? UbisoftRuntimeFiles.BundledDirectory : null, log,
-            shortcuts, findGame, permissions, volumes) { }
+            shortcuts, findGame, permissions, volumes)
+    {
+        _ownsCdn = true;
+    }
 
     internal UbisoftInstallManager(IUbisoftProductSource products, UbisoftInstalledStore store, IUbisoftSystemSetup systemSetup,
         UbisoftContentConnector connect, IUbisoftCdn cdn, IUbisoftClientRegistry registry, string providerRoot,
@@ -168,17 +173,28 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
     public void CancelInstall(string appName)
     {
         InstallItem? queued;
-        Job? job = null;
-        var started = false;
+        Job? runningToPublish = null;
         lock (_sync)
         {
             queued = _queue.FirstOrDefault(item => Same(item.AppName, appName));
             if (queued is not null) _queue.Remove(queued);
             else if (_job is { } current && Same(current.Item.AppName, appName))
             {
-                job = current;
-                started = current.Started;
-                if (!started) _job = null;
+                if (current.Disposed || current.Cancelled || IsFinished(current.Item.Status)) return;
+                current.Cancelled = true;
+                current.Item.Status = ActionStatus.Cancelling;
+                if (current.Started)
+                {
+                    current.Cancellation.Cancel();
+                    runningToPublish = current;
+                }
+                else
+                {
+                    // Keep _job and _workerActive occupied until restored-job cleanup finishes so new jobs cannot race pending.json.
+                    current.Started = true;
+                    _workerActive = true;
+                    _worker = Task.Run(() => CancelRestoredAsync(current));
+                }
             }
         }
         if (queued is not null)
@@ -186,27 +202,29 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
             Complete(queued, ActionStatus.Cancelled, null);
             return;
         }
-        if (job is not { } cancelled) return;
-        if (started) CancelRunning(cancelled);
-        else _ = Task.Run(() => CancelRestoredAsync(cancelled));
+        if (runningToPublish is not null) Publish(runningToPublish.Item);
     }
 
-    private void CancelRunning(Job job)
-    {
-        job.Item.Status = ActionStatus.Cancelling;
-        Publish(job.Item);
-        job.Cancellation.Cancel();
-    }
-
-    /// <summary>A job restored paused that never started: no worker owns it, so its cleanup runs here.</summary>
+    /// <summary>A job restored paused that never started: no worker owns it, so its cleanup runs under the worker slot.</summary>
     private async Task CancelRestoredAsync(Job restored)
     {
-        restored.Item.Status = ActionStatus.Cancelling;
         Publish(restored.Item);
-        await CleanupCancelledAsync(restored.Item);
-        DeletePending();
-        Complete(restored.Item, ActionStatus.Cancelled, null);
-        StartWorker();
+        try
+        {
+            await CleanupCancelledAsync(restored.Item);
+            DeletePending();
+            Complete(restored.Item, ActionStatus.Cancelled, null);
+        }
+        finally
+        {
+            lock (_sync)
+            {
+                if (ReferenceEquals(_job, restored)) _job = null;
+                restored.DisposeCancellation();
+                _workerActive = false;
+            }
+            StartWorker();
+        }
     }
 
     /// <summary>
@@ -260,36 +278,51 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
     public void ResumeInstall()
     {
         Job? job;
-        lock (_sync) job = _job;
-        if (job?.Item.Status != ActionStatus.Paused) return;
-        if (!job.Started)
+        var startRestored = false;
+        var phase = OperationPhase.Queued;
+        lock (_sync)
+        {
+            job = _job;
+            if (job is null || job.Cancelled || job.ShuttingDown || job.Item.Status != ActionStatus.Paused) return;
+            if (!job.Started) startRestored = true;
+            else
+            {
+                job.Item.Status = ActionStatus.Processing;
+                phase = job.Item.Phase;
+                job.Pause.Resume();
+            }
+        }
+        if (startRestored)
         {
             StartWorker(resume: true);
             return;
         }
-        job.Item.Status = ActionStatus.Processing;
-        job.Item.TransferRates.SetTransferring(job.Item.Phase == OperationPhase.Transferring);
-        job.Pause.Resume();
+        job.Item.TransferRates.SetTransferring(phase == OperationPhase.Transferring);
         Publish(job.Item);
     }
 
     /// <summary>Stops the running job for shutdown. Its files and resume state stay; it comes back paused next start.</summary>
     public async Task StopProcessing()
     {
-        Job? job;
         Task worker;
         lock (_sync)
         {
-            job = _job;
             worker = _worker;
-        }
-        if (job is { Started: true })
-        {
-            job.ShuttingDown = true;
-            job.Cancellation.Cancel();
+            if (_job is { Started: true, Disposed: false } current)
+            {
+                current.ShuttingDown = true;
+                current.Cancellation.Cancel();
+            }
         }
         try { await worker; }
         catch (OperationCanceledException) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopProcessing();
+        if (_ownsCdn && _cdn is IAsyncDisposable disposableCdn)
+            await disposableCdn.DisposeAsync();
     }
 
     public async Task LoadPendingInstalls()
@@ -566,12 +599,21 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
         public CancellationTokenSource Cancellation { get; } = new();
         public UbisoftPauseGate Pause { get; } = new();
         public bool Started { get; set; }
-        public bool ShuttingDown { get; set; }
+        public volatile bool ShuttingDown;
+        public bool Cancelled;
+        public bool Disposed;
         public InstallItem? FollowUp { get; set; }
         public long Downloaded;
         public long Written;
         public long LastReport;
         public Timer? Sampler;
+
+        public void DisposeCancellation()
+        {
+            if (Disposed) return;
+            Disposed = true;
+            Cancellation.Dispose();
+        }
     }
 
     internal sealed record PendingOperation(string AppName, ActionType Action, string Location, string? MoveLocation,
@@ -614,16 +656,16 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
             try
             {
                 await RunJobAsync(job);
-                shuttingDown = job.ShuttingDown;
             }
             finally
             {
                 lock (_sync)
                 {
+                    shuttingDown = job.ShuttingDown;
                     if (ReferenceEquals(_job, job)) _job = null;
+                    job.DisposeCancellation();
                     if (shuttingDown) _workerActive = false;
                 }
-                job.Cancellation.Dispose();
             }
             if (shuttingDown) return;
             if (job.FollowUp is { } followUp) TryAddToQueue(followUp);
@@ -1017,13 +1059,19 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
         var destination = UbisoftInstalledStore.NormalizePath(item.MoveLocation);
         item.Location = source;
         if (SamePath(source, destination)) return;
+        if (Path.GetDirectoryName(source) is null || Path.GetDirectoryName(destination) is null)
+            throw new UbisoftInstallUnavailableException("move_destination_not_empty");
+        InstallPathPolicy.RequireSafeRoot(source);
+        InstallPathPolicy.RequireSafeRoot(destination);
+        var existing = await _store.LoadAsync(ct);
+        if (existing.Any(other => other.ProductId != installed.ProductId &&
+            (Overlaps(other.InstallPath, source) || Overlaps(other.InstallPath, destination))))
+            throw new UbisoftInstallUnavailableException("move_destination_not_empty");
         PrepareMoveDestination(source, destination);
         RequireWritePermission(Path.GetDirectoryName(destination)!);
         item.Phase = OperationPhase.Moving;
         item.Status = ActionStatus.Processing;
         Publish(item);
-        InstallPathPolicy.RequireSafeRoot(source);
-        InstallPathPolicy.RequireSafeRoot(destination);
 
         var sameVolume = _volumes.AreOnSameVolume(source, destination);
         if (sameVolume) Directory.Move(source, destination);
@@ -1101,6 +1149,7 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
             AttributesToSkip = FileAttributes.ReparsePoint,
             IgnoreInaccessible = false
         };
+        var directories = Directory.EnumerateDirectories(source, "*", options).ToList();
         var files = Directory.EnumerateFiles(source, "*", options).ToList();
         var total = files.Sum(file => new FileInfo(file).Length);
         job.Item.TotalWriteSizeBytes = total;
@@ -1109,6 +1158,13 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
         try
         {
             Directory.CreateDirectory(destination);
+            foreach (var directory in directories)
+            {
+                ct.ThrowIfCancellationRequested();
+                var relative = Path.GetRelativePath(source, directory);
+                var targetDir = InstallPathPolicy.ResolveFile(destination, relative);
+                Directory.CreateDirectory(targetDir);
+            }
             var buffer = new byte[1024 * 1024];
             foreach (var file in files)
             {
@@ -1153,7 +1209,6 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { }
             throw;
         }
-        InstallPathPolicy.RemoveEmptyDirectories(destination, []);
     }
 
     /// <summary>Only called after the new location is durably recorded.</summary>

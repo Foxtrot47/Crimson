@@ -690,27 +690,9 @@ public sealed class UbisoftInstallerTests : IDisposable
             (_, _) => Task.FromResult<IUbisoftContentSource>(_source), _cdn, _registry, ProviderRoot, Runtime,
             Serilog.Core.Logger.None, volumes: volumes) { RetryDelay = TimeSpan.Zero };
 
-        async Task<OperationSnapshot> RunOn(InstallItem item)
-        {
-            var done = new TaskCompletionSource<OperationSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
-            void OnUpdated(OperationSnapshot snapshot)
-            {
-                if (snapshot.Action == item.Action &&
-                    snapshot.Status is ActionStatus.Success or ActionStatus.Failed or ActionStatus.Cancelled)
-                    done.TrySetResult(snapshot);
-            }
-            manager.OperationUpdated += OnUpdated;
-            try
-            {
-                Assert.True(manager.TryAddToQueue(item));
-                return await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            }
-            finally { manager.OperationUpdated -= OnUpdated; }
-        }
-
-        Assert.Equal(ActionStatus.Success, (await RunOn(new InstallItem(App, ActionType.Install, GameRoot))).Status);
+        Assert.Equal(ActionStatus.Success, (await RunOnAsync(manager, new InstallItem(App, ActionType.Install, GameRoot))).Status);
         var destination = Path.Combine(_folder, "games", "Moved Game");
-        var moved = await RunOn(new InstallItem(App, ActionType.Move, GameRoot) { MoveLocation = destination });
+        var moved = await RunOnAsync(manager, new InstallItem(App, ActionType.Move, GameRoot) { MoveLocation = destination });
 
         Assert.Equal(ActionStatus.Success, moved.Status);
         Assert.True(volumes.Checked);
@@ -809,7 +791,87 @@ public sealed class UbisoftInstallerTests : IDisposable
 
         Assert.Empty(UbisoftSystemSetupPolicy.Validate(
             new UbisoftSystemSetupRequest([], [], [], @"C:\Apps\Crimson\Assets\UbisoftRuntime")));
+        Assert.Empty(UbisoftSystemSetupPolicy.Validate(
+            new UbisoftSystemSetupRequest([], [], [], @"C:\Apps\Crimson\Assets\UbisoftRuntime"),
+            expectedLauncherDirectory: @"C:\Apps\Crimson\Assets\UbisoftRuntime"));
+        Assert.NotEmpty(UbisoftSystemSetupPolicy.Validate(
+            new UbisoftSystemSetupRequest([], [], [], @"C:\Evil\Assets\UbisoftRuntime"),
+            expectedLauncherDirectory: @"C:\Apps\Crimson\Assets\UbisoftRuntime"));
+        Assert.NotEmpty(UbisoftSystemSetupPolicy.Validate(
+            new UbisoftSystemSetupRequest([], [], [], @"\\attacker\share\Assets\UbisoftRuntime")));
         Assert.NotEmpty(UbisoftSystemSetupPolicy.Validate(new UbisoftSystemSetupRequest([], [], [], @"C:\Games\Elsewhere")));
+    }
+
+    [Fact]
+    public void ForInstall_skips_disallowed_manifest_entries_instead_of_poisoning_the_request()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        const string root = @"C:\Games\Test Game";
+        var manifest = UbisoftManifest.Parse(UbisoftManifestTests.Container(Message(
+            Bytes(2, Message(Text(1, @"$INSTALL_DIR\Support\setup.exe"), Text(2, @"$INSTALL_DIR\Support"),
+                Text(3, "/quiet"), Text(4, "Valid"), Text(5, "OK"), Integer(6, 1))),
+            Bytes(2, Message(Text(1, @"$INSTALL_DIR\Support\bad.bat"), Text(2, @"$INSTALL_DIR\Support"),
+                Text(3, ""), Text(4, "BadScript"), Text(5, "BAD"), Integer(6, 1))),
+            Bytes(5, Message(Text(1, @"HKEY_LOCAL_MACHINE\SOFTWARE\Ubisoft\Launcher\InstallDir"), Integer(2, 0),
+                Bytes(3, Message(Text(1, @"C:\Hijack"))))),
+            Bytes(5, Message(Text(1, @"HKEY_LOCAL_MACHINE\SOFTWARE\Ubisoft\TestGame\InstallDir"), Integer(2, 0),
+                Bytes(3, Message(Text(1, "$INSTALL_DIR"))))))));
+
+        var (request, runKeys) = UbisoftSystemSetupRequests.ForInstall(Product, root, manifest, ["en-US"], [], includeRuns: true);
+
+        Assert.Empty(UbisoftSystemSetupPolicy.Validate(request));
+        Assert.Equal(["OK:1"], runKeys);
+        Assert.DoesNotContain(request.Writes, w => w.Key.EndsWith(@"Launcher\InstallDir", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Cross_volume_move_preserves_empty_manifest_directories()
+    {
+        var payload = Content("move-empty-dir", 500);
+        Publish(new ManifestBuild().Chunk(1).Directory("empty_sub").File("game.exe", payload));
+        var volumes = new FakeVolumeResolver(sameVolume: false);
+        var manager = new UbisoftInstallManager(_products, _store, _setup,
+            (_, _) => Task.FromResult<IUbisoftContentSource>(_source), _cdn, _registry, ProviderRoot, Runtime,
+            Serilog.Core.Logger.None, volumes: volumes) { RetryDelay = TimeSpan.Zero };
+
+        Assert.Equal(ActionStatus.Success, (await RunOnAsync(manager, new InstallItem(App, ActionType.Install, GameRoot))).Status);
+        var destination = Path.Combine(_folder, "games", "Moved Empty Dir Game");
+        var moved = await RunOnAsync(manager, new InstallItem(App, ActionType.Move, GameRoot) { MoveLocation = destination });
+
+        Assert.Equal(ActionStatus.Success, moved.Status);
+        Assert.True(Directory.Exists(Path.Combine(destination, "empty_sub")));
+    }
+
+    private static async Task<OperationSnapshot> RunOnAsync(UbisoftInstallManager manager, InstallItem item)
+    {
+        var done = new TaskCompletionSource<OperationSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnUpdated(OperationSnapshot snapshot)
+        {
+            if (snapshot.Action == item.Action &&
+                snapshot.Status is ActionStatus.Success or ActionStatus.Failed or ActionStatus.Cancelled)
+                done.TrySetResult(snapshot);
+        }
+        manager.OperationUpdated += OnUpdated;
+        try
+        {
+            Assert.True(manager.TryAddToQueue(item));
+            return await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally { manager.OperationUpdated -= OnUpdated; }
+    }
+
+    [Fact]
+    public void CdnUrlValidation_RejectsCrlfTargetsAndInsecureDowngradesAndResolvesRelativeRedirects()
+    {
+        Assert.Throws<ArgumentException>(() => UbisoftCdnPool.SplitUrl("https://cdn.example.test/ok\r\nX-Injected: 1"));
+        Assert.Throws<ArgumentException>(() => UbisoftCdnPool.SplitUrl("https://cdn.example.test/with space"));
+        Assert.Throws<ArgumentException>(() => UbisoftCdnPool.SplitUrl("https://cdn.example.test/path#frag"));
+        Assert.Equal("https://cdn.example.test/next/obj?sig=1",
+            UbisoftCdnPool.ResolveRedirect(true, "cdn.example.test", "/next/obj?sig=1"));
+        Assert.Throws<HttpRequestException>(() =>
+            UbisoftCdnPool.ResolveRedirect(true, "cdn.example.test", "http://cdn.example.test/downgrade"));
     }
 
     [Fact]

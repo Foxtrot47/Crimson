@@ -44,7 +44,7 @@ public sealed class UbisoftSystemSetup(ElevationNotice notice, ILogger log) : IU
         if (Environment.ProcessPath is not { Length: > 0 } executable)
             return new UbisoftSystemSetupResult(false, [], "Crimson's executable path is unknown.");
 
-        var pipeName = "Crimson.UbisoftSetup." + Guid.NewGuid().ToString("N");
+        var pipeName = UbisoftElevatedSystemSetup.PipePrefix + Guid.NewGuid().ToString("N");
         using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         var start = new ProcessStartInfo(executable)
         {
@@ -66,7 +66,23 @@ public sealed class UbisoftSystemSetup(ElevationNotice notice, ILogger log) : IU
             {
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 deadline.CancelAfter(TimeSpan.FromMinutes(5));
-                await client.ConnectAsync(deadline.Token);
+                using var connectDeadline = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+                var connect = client.ConnectAsync(connectDeadline.Token);
+                var exited = process.WaitForExitAsync(connectDeadline.Token);
+                if (await Task.WhenAny(connect, exited) == exited && !connect.IsCompletedSuccessfully)
+                {
+                    connectDeadline.Cancel();
+                    try { await connect; } catch (Exception) { }
+                    return new UbisoftSystemSetupResult(false, [], "The setup helper exited before answering.");
+                }
+                connectDeadline.Cancel();
+                try { await exited; } catch (OperationCanceledException) { }
+                await connect;
+                if (!UbisoftElevatedSystemSetup.IsExpectedServer(client.SafePipeHandle, process.Id))
+                {
+                    _log.Warning("Ubisoft: setup pipe was answered by an unexpected process");
+                    return new UbisoftSystemSetupResult(false, [], "The setup pipe server did not match the elevated helper.");
+                }
                 await SetupPipe.WriteAsync(client,
                     JsonSerializer.Serialize(elevated, UbisoftSetupJsonContext.Default.UbisoftSystemSetupRequest),
                     deadline.Token);
@@ -172,10 +188,12 @@ public sealed class UbisoftSystemSetup(ElevationNotice notice, ILogger log) : IU
 internal static class UbisoftElevatedSystemSetup
 {
     private const string LauncherKey = @"SOFTWARE\Ubisoft\Launcher";
+    internal const string PipePrefix = "Crimson.UbisoftSetup.";
+    private const uint ProcessQueryLimitedInformation = 0x1000;
 
     internal static int Run(string pipeName, string parentPidText, string expectedPath)
     {
-        if (!int.TryParse(parentPidText, out var parentPid) || parentPid <= 0) return 2;
+        if (!IsValidPipeName(pipeName) || !int.TryParse(parentPidText, out var parentPid) || parentPid <= 0) return 2;
         try
         {
             using var server = CreateSetupPipe(pipeName);
@@ -197,6 +215,15 @@ internal static class UbisoftElevatedSystemSetup
         }
     }
 
+    private static bool IsValidPipeName(string pipeName) =>
+        !string.IsNullOrWhiteSpace(pipeName) &&
+        pipeName.Length <= 128 &&
+        pipeName.StartsWith(PipePrefix, StringComparison.Ordinal) &&
+        pipeName.IndexOfAny(['\\', '/', '\0']) < 0;
+
+    internal static bool IsExpectedServer(SafePipeHandle pipe, int helperPid) =>
+        GetNamedPipeServerProcessId(pipe, out var serverPid) && serverPid == (uint)helperPid;
+
     /// <summary>
     /// UAC may elevate with a different administrator account, so the pipe cannot be CurrentUserOnly. The
     /// authenticated-user ACL lets the unelevated parent connect; PID and image checks decide whether to serve it.
@@ -208,7 +235,7 @@ internal static class UbisoftElevatedSystemSetup
             new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
             PipeAccessRights.ReadWrite, AccessControlType.Allow));
         return NamedPipeServerStreamAcl.Create(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous, 64 * 1024, 64 * 1024, security);
+            PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance, 64 * 1024, 64 * 1024, security);
     }
 
     /// <summary>
@@ -221,29 +248,34 @@ internal static class UbisoftElevatedSystemSetup
         if (Environment.ProcessPath is not { Length: > 0 } helperPath ||
             !string.Equals(Path.GetFullPath(expectedPath), Path.GetFullPath(helperPath), StringComparison.OrdinalIgnoreCase))
             return false;
+        var image = QueryProcessImagePath(clientPid);
+        return image is { Length: > 0 } &&
+            string.Equals(Path.GetFullPath(image), Path.GetFullPath(helperPath), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? QueryProcessImagePath(uint pid)
+    {
+        var handle = OpenProcess(ProcessQueryLimitedInformation, false, pid);
+        if (handle == IntPtr.Zero) return null;
         try
         {
-            using var process = Process.GetProcessById(parentPid);
-            var image = process.MainModule?.FileName;
-            return image is { Length: > 0 } &&
-                string.Equals(Path.GetFullPath(image), Path.GetFullPath(helperPath), StringComparison.OrdinalIgnoreCase);
+            var buffer = new char[1024];
+            var length = (uint)buffer.Length;
+            return QueryFullProcessImageNameW(handle, 0, buffer, ref length) ? new string(buffer, 0, (int)length) : null;
         }
-        catch (Exception error) when (error is ArgumentException or InvalidOperationException or
-            System.ComponentModel.Win32Exception or NotSupportedException)
-        {
-            return false;
-        }
+        finally { CloseHandle(handle); }
     }
 
     internal static UbisoftSystemSetupResult Apply(UbisoftSystemSetupRequest? request)
     {
-        if (UbisoftSystemSetupPolicy.Validate(request) is { Count: > 0 } errors)
+        var trustedLauncherDirectory = UbisoftRuntimeFiles.BundledDirectory;
+        if (UbisoftSystemSetupPolicy.Validate(request, trustedLauncherDirectory) is { Count: > 0 } errors)
             return new UbisoftSystemSetupResult(false, [], string.Join(" ", errors));
         try
         {
             foreach (var path in request!.DeleteKeys) Delete(path);
             foreach (var write in request.Writes) Write(write);
-            if (request.LauncherInstallDir is { } launcher) WriteLauncherDirectory(launcher);
+            if (request.LauncherInstallDir is not null) WriteLauncherDirectory(trustedLauncherDirectory);
             if (request.RemoveLauncherInstallDir) RemoveLauncherDirectory();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or
@@ -313,6 +345,18 @@ internal static class UbisoftElevatedSystemSetup
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint desiredAccess, bool inheritHandle, uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool QueryFullProcessImageNameW(IntPtr process, uint flags, char[] buffer, ref uint size);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
 }
 
 /// <summary>Length-prefixed JSON over the private setup pipe.</summary>
