@@ -477,6 +477,30 @@ public sealed class LauncherProviderTests
         Assert.Equal((ActionType.Import, "D:\\Elsewhere"), (queued.Action, queued.Location));
         vm.OnNavigatedFrom();
     }
+
+    [Fact]
+    public void CrossProviderPendingJobsAreVisibleAndRetryRespectsSerialization()
+    {
+        var epic = new TestLauncherProvider("epic");
+        var ubisoft = new TestLauncherProvider("ubisoft");
+        epic.Games.Add("alpha");
+        ubisoft.Games.Add("2688");
+        epic.Jobs.Actions.Add(ActionType.Install);
+        ubisoft.Jobs.Actions.Add(ActionType.Install);
+        var installer = new LauncherInstaller(new LauncherRegistry([epic, ubisoft]));
+        var updates = new List<OperationSnapshot>();
+        installer.OperationUpdated += updates.Add;
+
+        Assert.True(installer.TryAddToQueue(new InstallItem("epic:alpha", ActionType.Install, @"C:\Games\Alpha")));
+        epic.Jobs.Start();
+        // Ubisoft job is held in _pending while Epic is active.
+        Assert.True(installer.TryAddToQueue(new InstallItem("ubisoft:2688", ActionType.Install, @"C:\Games\WD2")));
+
+        Assert.NotNull(installer.GetActiveOperationForGame("ubisoft:2688"));
+        Assert.Contains(updates, u => u.AppName == "ubisoft:2688");
+        Assert.False(installer.RetryFailedOperation("ubisoft:2688"));
+    }
+
     private sealed class ImmediateUiDispatcher : IUiDispatcher
     {
         public bool TryEnqueue(Action callback) { callback(); return true; }

@@ -177,9 +177,9 @@ public sealed class LauncherLibrary : ILauncherLibrary
                 {
                     _accountGeneration++;
                     _knownGames.Remove(provider.Id);
+                    _libraries.Remove(provider.Id);
                     if (status is AuthenticationStatus.LoggedIn) return;
                     _sessions[provider.Id]++;
-                    _libraries.Remove(provider.Id);
                 }
                 NotifyLibraryUpdated();
             };
@@ -209,8 +209,7 @@ public sealed class LauncherLibrary : ILauncherLibrary
         {
             if (provider.Authentication.AuthenticationStatus != AuthenticationStatus.LoggedIn) return;
             var games = ValidateGames(provider, await provider.Library.GetLibraryData(forceUpdate));
-            if (IsSuperseded(provider, session)) return;
-            PublishGames(provider, games);
+            PublishGames(provider, games, expectedSession: session);
         }
         catch (Exception ex)
         {
@@ -218,14 +217,6 @@ public sealed class LauncherLibrary : ILauncherLibrary
             if (SettleFailedLoad(provider, session)) NotifyLibraryUpdated();
         }
         finally { _refreshGates[provider.Id].Release(); }
-    }
-
-    /// <summary>The load was overtaken by a newer session or a disconnect, so its games are stale.</summary>
-    private bool IsSuperseded(ILauncherProvider provider, int session)
-    {
-        lock (_gate)
-            return session != _sessions[provider.Id] ||
-                provider.Authentication.AuthenticationStatus != AuthenticationStatus.LoggedIn;
     }
 
     /// <summary>A failed first load still settles, so the page stops waiting for this store.</summary>
@@ -240,15 +231,16 @@ public sealed class LauncherLibrary : ILauncherLibrary
     private void PublishProvider(ILauncherProvider provider, IEnumerable<LauncherGame> games)
     {
         var valid = ValidateGames(provider, games);
-        if (provider.Authentication.AuthenticationStatus != AuthenticationStatus.LoggedIn) return;
-        PublishGames(provider, valid);
+        PublishGames(provider, valid, expectedSession: null);
     }
 
-    private void PublishGames(ILauncherProvider provider, List<LauncherGame> games)
+    private void PublishGames(ILauncherProvider provider, List<LauncherGame> games, int? expectedSession)
     {
         List<LauncherGame> added;
         lock (_gate)
         {
+            if (provider.Authentication.AuthenticationStatus != AuthenticationStatus.LoggedIn) return;
+            if (expectedSession is { } session && session != _sessions[provider.Id]) return;
             added = _knownGames.TryGetValue(provider.Id, out var previous)
                 ? games.Where(game => !previous.Contains(game.AppName)).ToList()
                 : [];
@@ -261,7 +253,9 @@ public sealed class LauncherLibrary : ILauncherLibrary
 
     private void NotifyLibraryUpdated()
     {
-        lock (_gate) LibraryUpdated?.Invoke(Snapshot());
+        List<LauncherGame> snapshot;
+        lock (_gate) snapshot = Snapshot();
+        LibraryUpdated?.Invoke(snapshot);
     }
 
     // Called under _gate; sort/filter belongs to presentation, never to a selected store.
@@ -387,10 +381,38 @@ public sealed class LauncherInstaller : ILauncherInstaller
     }
     public IReadOnlyList<OperationSnapshot> GetHistoryOperations() => _registry.Providers
         .SelectMany(provider => provider.Installer?.GetHistoryOperations() ?? []).ToList();
-    public bool RetryFailedOperation(string appName) =>
-        _registry.Get(GameId.Parse(appName).ProviderId).Installer?.RetryFailedOperation(appName) == true;
-    public OperationSnapshot? GetActiveOperationForGame(string appName) =>
-        OptionalInstaller(appName)?.GetActiveOperationForGame(GameId.Parse(appName).ToString());
+    public bool RetryFailedOperation(string appName)
+    {
+        var id = GameId.Parse(appName);
+        var installer = _registry.Get(id.ProviderId).Installer;
+        if (installer is null) return false;
+        lock (_pendingGate)
+        {
+            if (_pending.Count > 0 || HasOtherActiveProvider(id.ProviderId)) return false;
+        }
+        return installer.RetryFailedOperation(id.ToString());
+    }
+
+    public OperationSnapshot? GetActiveOperationForGame(string appName)
+    {
+        var id = GameId.Parse(appName);
+        var normalized = id.ToString();
+        if (OptionalInstaller(normalized)?.GetActiveOperationForGame(normalized) is { } active)
+            return active;
+
+        List<InstallItem> candidates;
+        lock (_pendingGate)
+            candidates = _pending.Where(item => GameId.Parse(item.AppName).ProviderId == id.ProviderId).ToList();
+        if (candidates.Count == 0) return null;
+
+        var library = _registry.Get(id.ProviderId).Library;
+        var baseGame = library.GetBaseGameAppName(normalized);
+        var match = candidates.FirstOrDefault(item =>
+            string.Equals(item.AppName, normalized, StringComparison.Ordinal) ||
+            string.Equals(library.GetBaseGameAppName(item.AppName), baseGame, StringComparison.Ordinal));
+        return match is null ? null : OperationSnapshot.From(match);
+    }
+
     public bool TryAddToQueue(InstallItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -400,7 +422,8 @@ public sealed class LauncherInstaller : ILauncherInstaller
         // Keep the exact shell object when it is already qualified: providers map later notices by reference.
         var normalized = string.Equals(item.AppName, id.ToString(), StringComparison.Ordinal)
             ? item : item.ForGame(id.ToString());
-        if (IsRunning(installer, normalized)) return false;
+        if (IsRunningOrQueued(installer, normalized)) return false;
+        var held = false;
         lock (_pendingGate)
         {
             // One provider job at a time: the shared downloads UI can display only one active operation.
@@ -408,16 +431,26 @@ public sealed class LauncherInstaller : ILauncherInstaller
             {
                 if (ContainsPending(normalized.AppName)) return false;
                 _pending.Add(normalized);
-                return true;
+                held = true;
             }
+        }
+        if (held)
+        {
+            OperationUpdated?.Invoke(OperationSnapshot.From(normalized));
+            return true;
         }
         return installer.TryAddToQueue(normalized);
     }
 
-    private static bool IsRunning(ILauncherInstaller installer, InstallItem item) =>
-        installer.CurrentInstall is { } running &&
-        string.Equals(running.AppName, item.AppName, StringComparison.Ordinal) &&
-        running.Status is not (ActionStatus.Success or ActionStatus.Failed or ActionStatus.Cancelled);
+    private static bool IsRunningOrQueued(ILauncherInstaller installer, InstallItem item)
+    {
+        if (installer.CurrentInstall is { } running &&
+            string.Equals(running.AppName, item.AppName, StringComparison.Ordinal) &&
+            running.Status is not (ActionStatus.Success or ActionStatus.Failed or ActionStatus.Cancelled))
+            return true;
+        return installer.GetQueueOperations().Any(queued =>
+            string.Equals(queued.AppName, item.AppName, StringComparison.Ordinal) && queued.IsActive);
+    }
 
     private bool ContainsPending(string appName) =>
         _pending.Any(item => string.Equals(item.AppName, appName, StringComparison.Ordinal));
@@ -491,8 +524,17 @@ public sealed class LauncherInstaller : ILauncherInstaller
                     await Task.Delay(250);
                 }
             }
-            finally { Interlocked.Exchange(ref _dispatchScheduled, 0); }
+            finally
+            {
+                Interlocked.Exchange(ref _dispatchScheduled, 0);
+                if (HasPendingReadyToDispatch()) ScheduleDispatch();
+            }
         });
+    }
+
+    private bool HasPendingReadyToDispatch()
+    {
+        lock (_pendingGate) return _pending.Count > 0 && !HasAnyActiveProvider();
     }
 
     private bool DispatchPending()
