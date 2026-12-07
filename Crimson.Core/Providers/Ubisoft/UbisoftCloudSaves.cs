@@ -168,7 +168,7 @@ public sealed class UbisoftCloudSaves : ICloudSaveConflictSource
                 state.Slots[slot.Filename] = SlotState.Synced(slot, local.Md5);
                 continue;
             }
-            if (local.Exists && local.IsDirty(known)) conflicts.Add((slot, local));
+            if (local.Exists && (known is null || local.IsDirty(known))) conflicts.Add((slot, local));
             else download.Add(slot);
         }
         return (download, conflicts);

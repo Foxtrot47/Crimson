@@ -112,18 +112,39 @@ public sealed class UbisoftCloudSavesTests : IDisposable
     [Fact]
     public async Task ANewerCloudSlotReplacesTheLocalOneAfterABackup()
     {
-        Directory.CreateDirectory(Saves);
-        await File.WriteAllTextAsync(SlotFile, "older local save");
-        var saves = Create();
+        var saves = await InSync();
+        var cloudV2 = Encoding.UTF8.GetBytes("cloud save, second revision");
+        _cloudBytes = cloudV2;
+        _entity = Entity(5, Slot(Md5Hex(cloudV2), "2026-11-02T10:00:00Z", cloudV2.Length));
 
         await saves.SyncBeforeLaunchAsync(_session, _product);
 
-        Assert.Equal(CloudV1, await File.ReadAllBytesAsync(SlotFile));
+        Assert.Equal(cloudV2, await File.ReadAllBytesAsync(SlotFile));
         var backup = Assert.Single(Directory.GetFiles(saves.BackupProductDirectory(_session.UserId, ProductId), "1.save", SearchOption.AllDirectories));
-        Assert.Equal("older local save", await File.ReadAllTextAsync(backup));
+        Assert.Equal(CloudV1, await File.ReadAllBytesAsync(backup));
         Assert.Equal(UbisoftCloudSaveMethod.Get, _signer.Methods.Single());
         Assert.True(File.Exists(Path.Combine(Provider, "cloudsaves", "2688.json")));
         Assert.DoesNotContain(_api, call => call.Method != "GET");
+    }
+
+    [Fact]
+    public async Task AnUnbaselinedLocalSavePromptsConflictInsteadOfOverwritingSilently()
+    {
+        Directory.CreateDirectory(Saves);
+        await File.WriteAllTextAsync(SlotFile, "local progress without sync state");
+        var saves = Create();
+        var conflicts = new List<CloudSaveConflict>();
+        saves.ConflictResolver = conflict =>
+        {
+            conflicts.Add(conflict);
+            return Task.FromResult(CloudSaveResolution.Skip);
+        };
+
+        await saves.SyncBeforeLaunchAsync(_session, _product);
+
+        Assert.Equal("ubisoft:2688", Assert.Single(conflicts).AppName);
+        Assert.Equal("local progress without sync state", await File.ReadAllTextAsync(SlotFile));
+        Assert.Empty(_storage);
     }
 
     [Fact]
@@ -209,6 +230,7 @@ public sealed class UbisoftCloudSavesTests : IDisposable
     {
         var now = new DateTimeOffset(2026, 11, 17, 12, 0, 0, TimeSpan.Zero);
         var saves = Create(() => now);
+        saves.ConflictResolver = _ => Task.FromResult(CloudSaveResolution.KeepCloud);
         var other = _session with { UserId = "other-user", ProfileId = "other-profile" };
         var otherSaves = UbisoftCloudSaves.SaveDirectory(Provider, other.UserId, ProductId);
         Directory.CreateDirectory(Saves);
