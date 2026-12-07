@@ -46,6 +46,7 @@ public static class UbisoftServiceCollectionExtensions
             appName => provider.GetRequiredService<UbisoftLibrary>().GetGameInfo(appName),
             provider.GetRequiredService<ILogger>(),
             provider.GetRequiredService<IInstallPermissionChecker>()));
+        services.AddSingleton(provider => new UbisoftGameCatalog(provider.GetRequiredService<UbisoftApi>()));
 
         services.AddSingleton(provider => new UbisoftLibrary(
             provider.GetRequiredService<UbisoftAuthentication>(), provider.GetRequiredService<UbisoftOwnershipCache>(),
@@ -54,7 +55,8 @@ public static class UbisoftServiceCollectionExtensions
             provider.GetRequiredService<UbisoftCloudSaves>(),
             // Resolved per call: the installer and the library are independent singletons.
             prepareLaunch: (productId, ct) =>
-                provider.GetRequiredService<UbisoftInstallManager>().PrepareLaunchAsync(productId, ct)));
+                provider.GetRequiredService<UbisoftInstallManager>().PrepareLaunchAsync(productId, ct),
+            catalog: provider.GetRequiredService<UbisoftGameCatalog>()));
         services.AddSingleton<ILauncherProvider>(provider => new UbisoftLauncherProvider(
             provider.GetRequiredService<UbisoftAuthentication>(), provider.GetRequiredService<UbisoftLibrary>(),
             provider.GetRequiredService<UbisoftInstallManager>()));

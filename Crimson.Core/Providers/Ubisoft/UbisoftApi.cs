@@ -48,8 +48,15 @@ public sealed class UbisoftApi(HttpClient http)
         await Send(end ? HttpMethod.Delete : HttpMethod.Put, end ? path + "?productId=" + productId : path,
             "Ubi_v1 t=" + session.Ticket, end ? null : new JsonObject { ["productId"] = productId }, session.SessionId, null, token);
     }
+    /// <summary>
+    /// The Ubisoft Connect GraphQL gateway (Apollo; introspection disabled). It answers HTTP 200 with
+    /// <c>data: null</c> and an <c>errors</c> array for unknown space IDs. <paramref name="locale"/> localizes text fields.
+    /// </summary>
+    internal Task<JsonElement> Graph(UbisoftSession session, string query, JsonObject variables, string? locale,
+        CancellationToken token) => Send(HttpMethod.Post, "/v1/profiles/me/uplay/graphql", "Ubi_v1 t=" + session.Ticket,
+        new JsonObject { ["query"] = query, ["variables"] = variables }, session.SessionId, null, token, locale);
     private async Task<JsonElement> Send(HttpMethod method, string path, string authorization, JsonObject? body,
-        string? session, string? code, CancellationToken token)
+        string? session, string? code, CancellationToken token, string? locale = null)
     {
         if (!path.StartsWith('/') || path.StartsWith("//", StringComparison.Ordinal)) throw new ArgumentException("Expected Ubisoft API path.");
         using var request = new HttpRequestMessage(method, BaseUri + path);
@@ -59,6 +66,7 @@ public sealed class UbisoftApi(HttpClient http)
         request.Headers.UserAgent.ParseAdd("Massgate_174.2.0.13389");
         if (!string.IsNullOrEmpty(session)) request.Headers.Add("Ubi-SessionId", session);
         if (code is not null) request.Headers.Add("Ubi-2FA-Code", code);
+        if (!string.IsNullOrEmpty(locale)) request.Headers.TryAddWithoutValidation("Ubi-LocaleCode", locale);
         if (body is not null) request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
         using var response = await http.SendAsync(request, token);
         if (!response.IsSuccessStatusCode) throw new UbisoftApiException(response.StatusCode);

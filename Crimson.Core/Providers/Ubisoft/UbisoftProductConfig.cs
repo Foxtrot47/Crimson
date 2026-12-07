@@ -42,6 +42,8 @@ public sealed class UbisoftProductConfig
     public bool CloudSaves { get; private init; }
     public bool ChangeLanguageEnabled { get; private init; }
     public string? GameIdentifier { get; private init; }
+    /// <summary><c>installer.publisher</c>: present on most installable products.</summary>
+    public string? Publisher { get; private init; }
     public string? SpaceId { get; private init; }
     public string? AppId { get; private init; }
     public string? ThirdPartyPlatform { get; private init; }
@@ -56,6 +58,7 @@ public sealed class UbisoftProductConfig
         var root = document?.Get("root") as YamlMap ?? new YamlMap();
         var localization = new Localization(document?.Get("localizations") as YamlMap, locale);
         var startGame = root.Get("start_game") as YamlMap;
+        var installer = root.Get("installer") as YamlMap;
         return new UbisoftProductConfig
         {
             Name = localization.Text(root, "name"),
@@ -69,7 +72,8 @@ public sealed class UbisoftProductConfig
             OfflineExecutables = Executables(startGame?.Get("offline") as YamlMap, localization),
             CloudSaves = Flag(root.Get("cloud_saves")),
             ChangeLanguageEnabled = Flag(root.Get("change_language_enabled")),
-            GameIdentifier = Scalar((root.Get("installer") as YamlMap)?.Get("game_identifier")),
+            GameIdentifier = Scalar(installer?.Get("game_identifier")),
+            Publisher = installer is null ? null : localization.Text(installer, "publisher"),
             SpaceId = CrashReportingFallback(root, "space_id"),
             AppId = CrashReportingFallback(root, "app_id"),
             ThirdPartyPlatform = PlatformName(root.Get("third_party_platform")),

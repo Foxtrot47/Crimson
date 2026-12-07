@@ -562,7 +562,8 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
     private void ApplyStoreDetails(StoreProductDetails? details)
     {
         IsStoreDetailsUnavailable = details is null;
-        DeveloperName = GetDetailText(details?.DeveloperName);
+        // Providers without developer data (Ubisoft) still name the publisher under the title.
+        DeveloperName = GetDetailText(FirstNonEmpty(details?.DeveloperName, details?.PublisherName));
         PublisherName = GetDetailText(details?.PublisherName);
         ReleaseDateText = details?.ReleaseDate?.ToString(UiStrings.ReleaseDateFormat) ?? UiStrings.Unavailable;
         if (details is null) return;

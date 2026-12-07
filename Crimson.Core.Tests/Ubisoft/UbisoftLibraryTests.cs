@@ -95,7 +95,8 @@ public class UbisoftLibraryTests
         }
 
         /// <summary>A fresh library over the same folders, as after an application restart.</summary>
-        public void Reset(string locale = "en-US", Func<string, string?>? registry = null, UbisoftCloudSaves? cloudSaves = null)
+        public void Reset(string locale = "en-US", Func<string, string?>? registry = null, UbisoftCloudSaves? cloudSaves = null,
+            UbisoftGameCatalog? catalog = null)
         {
             var metadata = new UbisoftMetadata(() => locale);
             Ownership = new UbisoftOwnershipCache(Provider, metadata, Auth, (session, _) =>
@@ -105,7 +106,7 @@ public class UbisoftLibraryTests
             }, () => Clock());
             Installed = new UbisoftInstalledStore(Provider);
             Library = new UbisoftLibrary(Auth, Ownership, metadata, Installed, Runtime, new LoggerConfiguration().CreateLogger(),
-                cloudSaves, readRegistry: registry ?? (_ => null));
+                cloudSaves, readRegistry: registry ?? (_ => null), catalog: catalog);
         }
 
         public async ValueTask DisposeAsync()
@@ -472,6 +473,101 @@ public class UbisoftLibraryTests
         fixture.Runtime.Game!.End(new InvalidOperationException("Operation is not valid due to the current state."));
 
         Assert.Equal(("ubisoft:1", UiStrings.UbisoftLaunchFailed), await failed.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    private const string PublishedConfig = """
+        version: 2.0
+        root:
+          name: l1
+          description: Local text
+          installer:
+            publisher: Ubisoft Montreal
+          space_id: 11111111-1111-1111-1111-111111111111
+        localizations:
+          default:
+            l1: Game
+        """;
+
+    /// <summary>A library whose catalog answers GraphQL through <paramref name="answer"/>.</summary>
+    private static async Task<Fixture> CatalogFixture(Func<string, HttpRequestMessage, HttpResponseMessage> answer)
+    {
+        var fixture = await Fixture.Create();
+        var catalog = new UbisoftGameCatalog(new UbisoftApi(new HttpClient(new Handler(async request =>
+            answer(await request.Content!.ReadAsStringAsync(), request)))), () => "fr-FR");
+        fixture.Reset(catalog: catalog);
+        fixture.Products = () => [Product(1, config: PublishedConfig)];
+        await fixture.Library.GetLibraryData();
+        return fixture;
+    }
+
+    [Fact]
+    public async Task GameDetailsCombineUbisoftConnectFactsWithTheConfiguredPublisher()
+    {
+        var gameRequests = 0;
+        string? locale = null;
+        await using var fixture = await CatalogFixture((body, request) =>
+        {
+            Assert.Equal("/v1/profiles/me/uplay/graphql", request.RequestUri!.AbsolutePath);
+            Assert.Contains("11111111-1111-1111-1111-111111111111", body);
+            if (body.Contains("playTime", StringComparison.Ordinal))
+                return Json(new { data = new { game = new { viewer = new { meta = new { playTime = 7200 } } } } });
+            Interlocked.Increment(ref gameRequests);
+            locale = request.Headers.GetValues("Ubi-LocaleCode").Single();
+            return Json(new { data = new { game = new
+            {
+                name = "Game", description = "Gateway text", releaseDate = "2020-10-08T07:54:43Z",
+                websiteUrl = "https://game.ubisoft.com",
+            } } });
+        });
+        await fixture.Installed.SaveAsync(new UbisoftInstalledGame { ProductId = 1, InstallPath = fixture.Root, ManifestId = Manifest });
+
+        var details = await fixture.Library.GetStoreProductDetails("ubisoft:1");
+        await fixture.Library.GetStoreProductDetails("ubisoft:1");
+
+        Assert.NotNull(details);
+        Assert.Equal("Ubisoft Montreal", details.PublisherName);
+        Assert.Equal("Gateway text", details.LongDescription);
+        Assert.Equal(new DateTimeOffset(2020, 10, 8, 7, 54, 43, TimeSpan.Zero), details.ReleaseDate);
+        Assert.Equal("https://game.ubisoft.com/", details.WebsiteUrl);
+        Assert.Equal(1, gameRequests);
+        Assert.Equal("fr-FR", locale);
+        Assert.Equal(7200L, await fixture.Library.GetGamePlaytimeSeconds("ubisoft:1"));
+        Assert.Equal("42616e0b6c54", fixture.Library.GetGameDetails("ubisoft:1")!.InstalledVersion);
+    }
+
+    [Fact]
+    public async Task AGatewayFailureKeepsConfigurationFactsAndIsRetried()
+    {
+        var attempts = 0;
+        await using var fixture = await CatalogFixture((_, _) => Interlocked.Increment(ref attempts) == 1
+            ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
+            : Json(new { data = new { game = new { description = "Game", releaseDate = "2020-10-08T07:54:43Z" } } }));
+
+        var failed = await fixture.Library.GetStoreProductDetails("ubisoft:1");
+        var retried = await fixture.Library.GetStoreProductDetails("ubisoft:1");
+
+        Assert.Equal("Ubisoft Montreal", failed!.PublisherName);
+        Assert.Equal("Local text", failed.LongDescription);
+        Assert.Null(failed.ReleaseDate);
+        Assert.NotNull(retried!.ReleaseDate);
+        // A description that only repeats the title falls back to the configuration's text.
+        Assert.Equal("Local text", retried.LongDescription);
+    }
+
+    [Fact]
+    public async Task AnUnknownSpaceHasNoGatewayFacts()
+    {
+        await using var fixture = await CatalogFixture((_, _) => Json(new
+        {
+            errors = new[] { new { message = "Could not find games", extensions = new { code = "NOT_FOUND" } } },
+            data = (object?)null,
+        }));
+
+        var details = await fixture.Library.GetStoreProductDetails("ubisoft:1");
+
+        Assert.Null(details!.ReleaseDate);
+        Assert.Equal("Ubisoft Montreal", details.PublisherName);
+        Assert.Null(await fixture.Library.GetGamePlaytimeSeconds("ubisoft:1"));
     }
 
     private sealed class UserProtector : IUserCredentialProtector

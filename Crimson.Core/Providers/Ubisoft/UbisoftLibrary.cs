@@ -34,6 +34,7 @@ public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGame
     private readonly UbisoftInstalledStore _installed;
     private readonly IUbisoftRuntime _runtime;
     private readonly UbisoftCloudSaves? _cloudSaves;
+    private readonly UbisoftGameCatalog? _catalog;
     private readonly Func<uint, CancellationToken, Task<bool>>? _prepareLaunch;
     private readonly Func<string, string?>? _readRegistry;
     private readonly ILogger _log;
@@ -56,7 +57,8 @@ public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGame
     /// <param name="prepareLaunch">Applies pending system setup in at most one UAC prompt; true when nothing is left pending.</param>
     public UbisoftLibrary(UbisoftAuthentication auth, UbisoftOwnershipCache ownership, UbisoftMetadata metadata,
         UbisoftInstalledStore installed, IUbisoftRuntime runtime, ILogger log, UbisoftCloudSaves? cloudSaves = null,
-        Func<uint, CancellationToken, Task<bool>>? prepareLaunch = null, Func<string, string?>? readRegistry = null)
+        Func<uint, CancellationToken, Task<bool>>? prepareLaunch = null, Func<string, string?>? readRegistry = null,
+        UbisoftGameCatalog? catalog = null)
     {
         _auth = auth;
         _ownership = ownership;
@@ -67,6 +69,7 @@ public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGame
         _cloudSaves = cloudSaves;
         _prepareLaunch = prepareLaunch;
         _readRegistry = readRegistry;
+        _catalog = catalog;
         if (cloudSaves is not null) cloudSaves.SyncStatusChanged += (app, status) => SyncStatusChanged?.Invoke(app, status);
         installed.Changed += OnInstalledChanged;
         // The installer can refresh ownership too (a product bought since the last refresh).
@@ -289,20 +292,58 @@ public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGame
         var display = _metadata.Describe(product, _ownership.ParentOf(product, products));
         var installed = _installed.Find(product.ProductId);
         return new LauncherGameDetails(display.CoverImageUrl, display.LandscapeImageUrl, Description: display.Description,
-            InstalledVersion: installed?.GameVersion, LastUpdatedAt: installed is null ? null : installed.UpdatedAt ?? installed.InstalledAt);
+            InstalledVersion: installed?.GameVersion ?? BuildLabel(installed?.ManifestId),
+            LastUpdatedAt: installed is null ? null : installed.UpdatedAt ?? installed.InstalledAt);
     }
 
-    public Task<long?> GetGamePlaytimeSeconds(string appName, CancellationToken token = default)
+    /// <summary>Most manifests carry no version string; the manifest ID still names the installed build.</summary>
+    private static string? BuildLabel(string? manifestId) =>
+        string.IsNullOrEmpty(manifestId) ? null : manifestId[..Math.Min(12, manifestId.Length)].ToLowerInvariant();
+
+    public async Task<long?> GetGamePlaytimeSeconds(string appName, CancellationToken token = default)
     {
-        NativeId(appName);
-        return Task.FromResult<long?>(null); // The ownership data does not carry playtime.
+        var productId = NativeId(appName);
+        if (_catalog is null || _auth.Session is not { } session || Find(productId) is not { } product ||
+            SpaceId(product) is not { } spaceId) return null;
+        return await _catalog.GetPlaytimeSecondsAsync(session, spaceId, token);
     }
 
-    public Task<StoreProductDetails?> GetStoreProductDetails(string appName, CancellationToken token = default)
+    /// <summary>
+    /// Ubisoft Connect's public game data plus the configuration's publisher. Without a session or when the gateway
+    /// fails, the configuration's facts are still returned.
+    /// </summary>
+    public async Task<StoreProductDetails?> GetStoreProductDetails(string appName, CancellationToken token = default)
     {
-        NativeId(appName);
-        return Task.FromResult<StoreProductDetails?>(null);
+        var productId = NativeId(appName);
+        var products = _products;
+        if (products is null || Find(productId) is not { } product) return null;
+        var parent = _ownership.ParentOf(product, products);
+        var display = _metadata.Describe(product, parent);
+        UbisoftCatalogGame? game = null;
+        if (_catalog is not null && _auth.Session is { } session && SpaceId(product) is { } spaceId)
+        {
+            try { game = await _catalog.GetGameAsync(session, spaceId, token); }
+            catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested)
+            {
+                _log.Warning("Ubisoft game details are unavailable: {ErrorType}", error.GetType().Name);
+            }
+        }
+        // Some spaces carry the title as their description; the configuration's text is the better fallback.
+        var description = game?.Description is { } text && !string.Equals(text, display.Title, StringComparison.OrdinalIgnoreCase)
+            ? text
+            : display.Description;
+        return new StoreProductDetails
+        {
+            ProductName = display.Title,
+            PublisherName = _metadata.Config(product)?.Publisher ?? (parent is null ? null : _metadata.Config(parent)?.Publisher),
+            LongDescription = description,
+            ReleaseDate = game?.ReleaseDate,
+            WebsiteUrl = game?.WebsiteUrl,
+        };
     }
+
+    private string? SpaceId(UbisoftOwnedProduct product) =>
+        !string.IsNullOrWhiteSpace(product.SpaceId) ? product.SpaceId : _metadata.Config(product)?.SpaceId;
 
     public Uri? GetStorePageUri(string appName) { NativeId(appName); return null; }
 
