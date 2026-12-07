@@ -664,6 +664,7 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
         InstallState.Installed => UiStrings.ReadyToPlay,
         InstallState.NeedUpdate => UiStrings.UpdateAvailable,
         InstallState.Broken => UiStrings.RepairRequired,
+        InstallState.Playing => UiStrings.Playing,
         InstallState.Installing or InstallState.Updating or InstallState.Repairing => UiStrings.OperationInProgress,
         InstallState.InstallationPaused or InstallState.UpdatingPaused => UiStrings.OperationPaused,
         _ => UiStrings.NotInstalled

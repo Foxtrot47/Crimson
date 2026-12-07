@@ -263,20 +263,25 @@ namespace Crimson
             catch (ArgumentException) { ShowMainWindow(); return; }
             catch (KeyNotFoundException) { ShowMainWindow(); return; }
             var authenticationStatus = await GetService<LauncherAuthentication>().CheckAuthStatus(id.ProviderId);
+            string? failure = null;
             if (authenticationStatus == AuthenticationStatus.LoggedIn)
             {
                 var libraryManager = GetService<LauncherLibrary>();
                 var installer = GetService<LauncherInstaller>();
                 var library = await libraryManager.GetLibraryDataFor(id.ProviderId);
                 if (library.Any(game => game.Id == id) &&
-                    installer.GetActiveOperationForGame(id.ToString()) is null &&
-                    await libraryManager.LaunchApp(id.ToString()))
-                    return;
+                    installer.GetActiveOperationForGame(id.ToString()) is null)
+                {
+                    if (await libraryManager.LaunchApp(id.ToString())) return;
+                    failure = libraryManager.LastLaunchError;
+                }
             }
 
             ShowMainWindow();
             if (authenticationStatus != AuthenticationStatus.LoggedIn)
                 GetService<LauncherAuthentication>().RequestSignIn(id.ProviderId);
+            else if (!string.IsNullOrWhiteSpace(failure))
+                (m_window as MainWindow)?.ShowLaunchFailure(id.ToString(), failure);
         }
 
         private async Task EnsureAuthenticationAsync()

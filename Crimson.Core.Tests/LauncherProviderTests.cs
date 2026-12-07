@@ -1,6 +1,7 @@
 ﻿using Crimson.Core;
 using Crimson.Models;
 using Crimson.Providers;
+using Crimson.Resources;
 using Crimson.ViewModels;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -269,6 +270,26 @@ public sealed class LauncherProviderTests
             await Task.Delay(50);
 
         Assert.Single(ubisoft.Jobs.Queued);
+    }
+
+    [Fact]
+    public async Task AJobHeldBehindAnotherStoresJobBlocksItsGamesLaunch()
+    {
+        var ea = new TestLauncherProvider("ea");
+        var ubisoft = new TestLauncherProvider("ubisoft");
+        var game = ubisoft.Games.Add("456");
+        var other = ubisoft.Games.Add("789");
+        var registry = new LauncherRegistry([ea, ubisoft]);
+        var installer = new LauncherInstaller(registry);
+        var library = new LauncherLibrary(registry, installer: installer);
+        installer.AddToQueue(new InstallItem("ea:123", ActionType.Install, "ea-install"));
+        ea.Jobs.Start();
+        Assert.True(installer.TryAddToQueue(new InstallItem(game.AppName, ActionType.Install, "ubisoft-install")));
+
+        Assert.False(await library.LaunchApp(game.AppName));
+        Assert.Equal(UiStrings.FinishOperationsBeforePlaying, library.LastLaunchError);
+        Assert.True(await library.LaunchApp(other.AppName));
+        Assert.Equal([other.AppName], ubisoft.Games.Launched);
     }
 
     [Fact]

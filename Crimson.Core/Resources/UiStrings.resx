@@ -991,10 +991,6 @@
     <value>Settings</value>
     <comment>Used by: Crimson.WinUI/Views/SettingsPage.xaml @Text</comment>
   </data>
-  <data name="ShortcutDescriptionFormat" xml:space="preserve">
-    <value>Launch {0} with Crimson</value>
-    <comment>Used by: Crimson.WinUI/Core/GameShortcutManager.cs; Composite format: preserve numbered placeholders and format specifiers.</comment>
-  </data>
   <data name="Shortcuts" xml:space="preserve">
     <value>Shortcuts</value>
     <comment>Used by: Crimson.WinUI/Controls/AppInstallDialog.xaml @Text</comment>
@@ -1526,5 +1522,45 @@
   <data name="UbisoftLaunchNeedsAdministrator" xml:space="preserve">
     <value>This game needs admin permission to start. Press Play again and choose Yes.</value>
     <comment>Launch error: the user did not approve the administrator prompt that sets up the game before launch</comment>
+  </data>
+  <data name="FinishOperationsBeforePlaying" xml:space="preserve">
+    <value>Finish or cancel this game's active and queued operations before playing.</value>
+    <comment>Launch error: an install, update, repair or other operation for the game or one of its add-ons is running or queued</comment>
+  </data>
+  <data name="UbisoftUninstallFileListUnavailable" xml:space="preserve">
+    <value>Crimson could not load the file list needed to remove this game safely. Nothing was removed.</value>
+    <comment>Uninstall failure: the game's (or an overlapping installation's) manifest is unavailable, so no files were deleted</comment>
+  </data>
+  <data name="UbisoftSomeGameFilesCouldNotBeRemoved" xml:space="preserve">
+    <value>Some game files could not be removed.</value>
+    <comment>Uninstall failure: deleting one or more game files failed; the game stays in the library</comment>
+  </data>
+  <data name="UbisoftCloseTheGameAndUninstallAgain" xml:space="preserve">
+    <value>Close the game and any program using its files, then uninstall again.</value>
+    <comment>Suggested action after some game files could not be removed during uninstall</comment>
+  </data>
+  <data name="UbisoftLaunchFailed" xml:space="preserve">
+    <value>Crimson could not start this game. Try again; if it keeps failing, restart Crimson.</value>
+    <comment>Launch error: an unexpected failure while starting a Ubisoft game, shown instead of technical details.</comment>
+  </data>
+  <data name="UbisoftGameConnectionFailed" xml:space="preserve">
+    <value>The game lost its connection to Crimson and was closed. Start it again.</value>
+    <comment>Launch error: the Ubisoft runtime bridge failed while the game was running and ended the game.</comment>
+  </data>
+  <data name="UbisoftGameRegistrationTimedOut" xml:space="preserve">
+    <value>The game did not finish starting and was closed. Start it again.</value>
+    <comment>Launch error: the Ubisoft game never registered with Crimson's runtime within the startup window.</comment>
+  </data>
+  <data name="UbisoftActivationLimitReached" xml:space="preserve">
+    <value>Ubisoft has reached the activation limit for this game. Try again later.</value>
+    <comment>Launch error: Ubisoft refused the game's copy-protection activation because too many activations were used.</comment>
+  </data>
+  <data name="UbisoftActivationFailed" xml:space="preserve">
+    <value>Ubisoft could not activate this game. Try again later.</value>
+    <comment>Launch error: Ubisoft's copy-protection activation for the game failed.</comment>
+  </data>
+  <data name="UbisoftOfflineActivationRequired" xml:space="preserve">
+    <value>This game needs an internet connection to activate. Go online and start it again.</value>
+    <comment>Launch error: a Denuvo-protected Ubisoft game was started offline with no activation saved from an earlier online launch.</comment>
   </data>
 </root>

@@ -27,6 +27,7 @@ public sealed class PortablePresentationTests
     [InlineData(InstallState.Installed, "Ready to play")]
     [InlineData(InstallState.NeedUpdate, "Update available")]
     [InlineData(InstallState.Broken, "Repair required")]
+    [InlineData(InstallState.Playing, "Playing")]
     [InlineData(InstallState.Installing, "Operation in progress")]
     [InlineData(InstallState.UpdatingPaused, "Operation paused")]
     public void MapsInstallStateToGameStatus(InstallState? installState, string expected)

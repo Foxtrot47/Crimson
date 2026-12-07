@@ -267,7 +267,6 @@ public static class UiStrings
     public static string SearchYourLibrary => Get(nameof(SearchYourLibrary));
     public static string SelectAtLeastOneLanguage => Get(nameof(SelectAtLeastOneLanguage));
     public static string Settings => Get(nameof(Settings));
-    public static string ShortcutDescriptionFormat => Get(nameof(ShortcutDescriptionFormat));
     public static string Shortcuts => Get(nameof(Shortcuts));
     public static string ShowAdavancedSettings => Get(nameof(ShowAdavancedSettings));
     public static string ShowGamesInstalledOrBeingManagedByCrimson => Get(nameof(ShowGamesInstalledOrBeingManagedByCrimson));
@@ -317,9 +316,12 @@ public static class UiStrings
     public static string TryAgain => Get(nameof(TryAgain));
     public static string TryAgainOrRestartCrimson => Get(nameof(TryAgainOrRestartCrimson));
     public static string TryCreatingItAgainFromGameProperties => Get(nameof(TryCreatingItAgainFromGameProperties));
+    public static string UbisoftActivationFailed => Get(nameof(UbisoftActivationFailed));
+    public static string UbisoftActivationLimitReached => Get(nameof(UbisoftActivationLimitReached));
     public static string UbisoftApplicationIdMissing => Get(nameof(UbisoftApplicationIdMissing));
     public static string UbisoftApproveTheAdministratorPrompt => Get(nameof(UbisoftApproveTheAdministratorPrompt));
     public static string UbisoftChooseAnEmptyFolder => Get(nameof(UbisoftChooseAnEmptyFolder));
+    public static string UbisoftCloseTheGameAndUninstallAgain => Get(nameof(UbisoftCloseTheGameAndUninstallAgain));
     public static string UbisoftCodeLabel => Get(nameof(UbisoftCodeLabel));
     public static string UbisoftCodeRequired => Get(nameof(UbisoftCodeRequired));
     public static string UbisoftDownloadListIsUnusable => Get(nameof(UbisoftDownloadListIsUnusable));
@@ -329,8 +331,11 @@ public static class UiStrings
     public static string UbisoftElevationRemoveLauncherFolder => Get(nameof(UbisoftElevationRemoveLauncherFolder));
     public static string UbisoftElevationRemoveRegistry => Get(nameof(UbisoftElevationRemoveRegistry));
     public static string UbisoftEmailPasswordRequired => Get(nameof(UbisoftEmailPasswordRequired));
+    public static string FinishOperationsBeforePlaying => Get(nameof(FinishOperationsBeforePlaying));
     public static string UbisoftGameAlreadyRunning => Get(nameof(UbisoftGameAlreadyRunning));
+    public static string UbisoftGameConnectionFailed => Get(nameof(UbisoftGameConnectionFailed));
     public static string UbisoftGameIsSoldThroughAnotherStore => Get(nameof(UbisoftGameIsSoldThroughAnotherStore));
+    public static string UbisoftGameRegistrationTimedOut => Get(nameof(UbisoftGameRegistrationTimedOut));
     public static string UbisoftInstallFolderNotEmpty => Get(nameof(UbisoftInstallFolderNotEmpty));
     public static string UbisoftInstallHasNoExecutable => Get(nameof(UbisoftInstallHasNoExecutable));
     public static string UbisoftInstallIsNotRecorded => Get(nameof(UbisoftInstallIsNotRecorded));
@@ -338,11 +343,13 @@ public static class UiStrings
     public static string UbisoftInvalidCode => Get(nameof(UbisoftInvalidCode));
     public static string UbisoftInvalidCredentials => Get(nameof(UbisoftInvalidCredentials));
     public static string UbisoftLaunchExecutableMissing => Get(nameof(UbisoftLaunchExecutableMissing));
+    public static string UbisoftLaunchFailed => Get(nameof(UbisoftLaunchFailed));
     public static string UbisoftLaunchNeedsAdministrator => Get(nameof(UbisoftLaunchNeedsAdministrator));
     public static string UbisoftLegacyLauncherRequired => Get(nameof(UbisoftLegacyLauncherRequired));
     public static string UbisoftManageAccount => Get(nameof(UbisoftManageAccount));
     public static string UbisoftNoDownloadableBuild => Get(nameof(UbisoftNoDownloadableBuild));
     public static string UbisoftNoLongerOffersThisGameForDownload => Get(nameof(UbisoftNoLongerOffersThisGameForDownload));
+    public static string UbisoftOfflineActivationRequired => Get(nameof(UbisoftOfflineActivationRequired));
     public static string UbisoftPasswordNotice => Get(nameof(UbisoftPasswordNotice));
     public static string UbisoftPrerequisiteFailed => Get(nameof(UbisoftPrerequisiteFailed));
     public static string UbisoftReconnectAccount => Get(nameof(UbisoftReconnectAccount));
@@ -352,8 +359,10 @@ public static class UiStrings
     public static string UbisoftSignInBlocked => Get(nameof(UbisoftSignInBlocked));
     public static string UbisoftSigningIn => Get(nameof(UbisoftSigningIn));
     public static string UbisoftSignInUnavailable => Get(nameof(UbisoftSignInUnavailable));
+    public static string UbisoftSomeGameFilesCouldNotBeRemoved => Get(nameof(UbisoftSomeGameFilesCouldNotBeRemoved));
     public static string UbisoftSystemSetupNotApplied => Get(nameof(UbisoftSystemSetupNotApplied));
     public static string UbisoftTwoFactorPrompt => Get(nameof(UbisoftTwoFactorPrompt));
+    public static string UbisoftUninstallFileListUnavailable => Get(nameof(UbisoftUninstallFileListUnavailable));
     public static string UbisoftUseAnotherAccount => Get(nameof(UbisoftUseAnotherAccount));
     public static string UbisoftVerifying => Get(nameof(UbisoftVerifying));
     public static string Unavailable => Get(nameof(Unavailable));

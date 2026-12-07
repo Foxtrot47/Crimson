@@ -221,6 +221,8 @@ public sealed class EpicLauncherProvider : ILauncherProvider
             var sizes = await _installer.GetGameDownloadInstallSizes(NativeId(appName), cancellationToken);
             return (sizes.totalDownloadSizeMb, sizes.totalWriteSizeMb);
         }
+        public Task<long?> GetInstalledSizeBytes(string appName, CancellationToken cancellationToken = default) =>
+            _installer.GetCachedInstallSizeBytes(NativeId(appName), cancellationToken);
     }
 
     private sealed class StoreAdapter(IEpicGamesRepository repository, EpicLibraryManager library) : ILauncherStore

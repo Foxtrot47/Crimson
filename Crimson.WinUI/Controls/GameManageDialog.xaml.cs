@@ -59,7 +59,7 @@ public sealed partial class GameManageDialog : UserControl
         using var cancellation = new CancellationTokenSource();
         _dialogCancellation = cancellation;
         var appName = viewModel.Game.AppName;
-        // DLC management and the cached install size are Epic services; other stores show neither.
+        // Separate DLC install jobs are Epic-only; other stores bundle add-ons into the main manifest.
         var isEpic = GameId.Parse(appName).ProviderId == EpicLauncherProvider.ProviderId;
         ResetDialog();
         ConfigureActions(appName, isEpic);
@@ -67,7 +67,7 @@ public sealed partial class GameManageDialog : UserControl
         var installedGame = isEpic ? App.GetService<EpicLibraryManager>().GetGameInfo(GameId.Parse(appName).LocalId) : null;
         var loading = Task.WhenAll(
             installedGame is null ? Task.CompletedTask : Dlcs.LoadAsync(installedGame, cancellation.Token),
-            isEpic ? LoadInstalledSizeAsync(appName, cancellation.Token) : Task.CompletedTask,
+            LoadInstalledSizeAsync(appName, cancellation.Token),
             LoadLanguagesAsync(appName, cancellation));
         Uri? storeUri = null;
         _isOpen = true;
@@ -99,7 +99,7 @@ public sealed partial class GameManageDialog : UserControl
     {
         try
         {
-            var size = await App.GetService<EpicInstallManager>().GetCachedInstallSizeBytes(GameId.Parse(appName).LocalId, cancellationToken);
+            var size = await App.GetService<LauncherInstaller>().GetInstalledSizeBytes(appName, cancellationToken);
             if (cancellationToken.IsCancellationRequested) return;
             InstalledSizeText.Text = size.HasValue
                 ? StorageSizeFormatter.FormatMebibytes(size.Value / 1048576d)
@@ -118,8 +118,8 @@ public sealed partial class GameManageDialog : UserControl
         MoveButton.Visibility = Show(installer.Supports(appName, ActionType.Move));
         UninstallSection.Visibility = Show(installer.Supports(appName, ActionType.Uninstall));
         DlcSectionItem.Visibility = Show(isEpic);
-        InstalledSizeLabel.Visibility = Show(isEpic);
-        InstalledSizeText.Visibility = Show(isEpic);
+        InstalledSizeLabel.Visibility = Visibility.Visible;
+        InstalledSizeText.Visibility = Visibility.Visible;
         LanguagesSectionItem.Visibility = Visibility.Collapsed;
     }
 

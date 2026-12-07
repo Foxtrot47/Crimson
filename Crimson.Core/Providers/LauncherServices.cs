@@ -5,6 +5,7 @@ using System.Threading;
 using System;
 using Crimson.Core;
 using Crimson.Models;
+using Crimson.Resources;
 using Serilog;
 
 namespace Crimson.Providers;
@@ -106,6 +107,7 @@ public sealed class LauncherLibrary : ILauncherLibrary
 {
     private readonly LauncherRegistry _registry;
     private readonly ILogger? _log;
+    private readonly LauncherInstaller? _installer;
     private readonly object _gate = new();
     private readonly Dictionary<string, List<LauncherGame>> _libraries = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _sessions = new(StringComparer.Ordinal);
@@ -114,6 +116,7 @@ public sealed class LauncherLibrary : ILauncherLibrary
     private int _accountGeneration;
     public event Action<IEnumerable<LauncherGame>>? LibraryUpdated;
     public event Action<LauncherGame>? GameStatusUpdated;
+    public event Action<string, string>? GameFailed;
 
     /// <summary>Games a store added since its previous published snapshot; a first load is not news.</summary>
     public event Action<IReadOnlyList<LauncherGame>>? GamesAdded;
@@ -137,10 +140,11 @@ public sealed class LauncherLibrary : ILauncherLibrary
         }
     }
 
-    public LauncherLibrary(LauncherRegistry registry, ILogger? log = null)
+    public LauncherLibrary(LauncherRegistry registry, ILogger? log = null, LauncherInstaller? installer = null)
     {
         _registry = registry;
         _log = log;
+        _installer = installer;
         foreach (var provider in registry.Providers)
         {
             _sessions[provider.Id] = 0;
@@ -159,6 +163,11 @@ public sealed class LauncherLibrary : ILauncherLibrary
                     }
                 }
                 GameStatusUpdated?.Invoke(valid);
+            };
+            provider.Library.GameFailed += (appName, message) =>
+            {
+                var id = GameId.Parse(appName);
+                if (id.ProviderId == provider.Id) GameFailed?.Invoke(id.ToString(), message);
             };
             provider.Authentication.StatusChanged += status =>
             {
@@ -289,6 +298,11 @@ public sealed class LauncherLibrary : ILauncherLibrary
         var provider = _registry.Get(id.ProviderId);
         if (provider.Authentication.AuthenticationStatus != AuthenticationStatus.LoggedIn ||
             provider.Library.GetGameInfo(id.ToString()) is not { CanLaunch: true }) return false;
+        if (_installer?.HoldsOperationFor(id.ToString()) == true)
+        {
+            LastLaunchError = UiStrings.FinishOperationsBeforePlaying;
+            return false;
+        }
         // Licenses, IPC, helper processes and their lifetimes remain provider-owned.
         var launched = await provider.Library.LaunchApp(id.ToString());
         LastLaunchError = launched ? null : provider.Library.LastLaunchError;
@@ -407,6 +421,23 @@ public sealed class LauncherInstaller : ILauncherInstaller
 
     private bool ContainsPending(string appName) =>
         _pending.Any(item => string.Equals(item.AppName, appName, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Jobs held here behind another store's job have not reached their provider, so the provider's own launch guard
+    /// cannot see them.
+    /// </summary>
+    public bool HoldsOperationFor(string appName)
+    {
+        var id = GameId.Parse(appName);
+        List<string> held;
+        lock (_pendingGate)
+            held = _pending.Select(item => item.AppName)
+                .Where(name => GameId.Parse(name).ProviderId == id.ProviderId).ToList();
+        if (held.Count == 0) return false;
+        var library = _registry.Get(id.ProviderId).Library;
+        var baseGame = library.GetBaseGameAppName(id.ToString());
+        return held.Any(name => string.Equals(library.GetBaseGameAppName(name), baseGame, StringComparison.Ordinal));
+    }
     public void ReportPreparationFailure(string appName, ActionType action, OperationFailure failure)
     {
         if (string.IsNullOrWhiteSpace(appName)) return;
@@ -529,6 +560,9 @@ public sealed class LauncherInstaller : ILauncherInstaller
     public Task<(double DownloadBytes, double InstallBytes)> GetGameDownloadInstallSizes(
         string appName, CancellationToken cancellationToken = default) =>
         Resolve(appName).GetGameDownloadInstallSizes(appName, cancellationToken);
+    public Task<long?> GetInstalledSizeBytes(string appName, CancellationToken cancellationToken = default) =>
+        OptionalInstaller(appName)?.GetInstalledSizeBytes(GameId.Parse(appName).ToString(), cancellationToken)
+        ?? Task.FromResult<long?>(null);
     public Task<InstallLanguageChoice?> GetInstallLanguages(string appName, CancellationToken cancellationToken = default) =>
         OptionalInstaller(appName) is IInstallLanguageSource source
             ? source.GetInstallLanguages(GameId.Parse(appName).ToString(), cancellationToken)

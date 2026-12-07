@@ -134,6 +134,7 @@ public sealed partial class MainWindow : Window
         _libraryManager.LibraryUpdated += LibraryUpdatedHandler;
         _libraryManager.GamesAdded += GamesAddedHandler;
         _libraryManager.GameStatusUpdated += GameStatusUpdatedHandler;
+        _libraryManager.GameFailed += ShowLaunchFailure;
         CurrentDownload.SummaryChanged += OnDownloadSummaryChanged;
         _installManager.OperationUpdated += OperationUpdatedHandler;
         _authManager.StatusChanged += AccountStatusChanged;
@@ -642,9 +643,11 @@ public sealed partial class MainWindow : Window
         ApplyInstallVisual(_activeInstall);
     }
 
+    // Mirrors EpicLibraryManager.IsSidebarListed: a running or broken game stays installed.
     private static bool IsPaneListed(LauncherGame game, string? activeAppName) =>
         string.Equals(game.AppName, activeAppName, StringComparison.Ordinal) ||
         game.LocalAppState?.InstallStatus is InstallState.Installed or InstallState.NeedUpdate
+            or InstallState.Broken or InstallState.Playing
             or InstallState.Installing or InstallState.InstallationPaused
             or InstallState.Updating or InstallState.UpdatingPaused
             or InstallState.Repairing;
@@ -889,7 +892,60 @@ public sealed partial class MainWindow : Window
         }
 
         _log.Information("MainWindow: Launching {Title} ({AppName}) from the navigation pane", title, appName);
-        _ = Task.Run(() => _libraryManager.LaunchApp(appName));
+        _ = LaunchAndReportAsync(appName);
+    }
+
+    private async Task LaunchAndReportAsync(string appName)
+    {
+        try
+        {
+            if (await Task.Run(() => _libraryManager.LaunchApp(appName))) return;
+            if (_libraryManager.LastLaunchError is { Length: > 0 } reason) ShowLaunchFailure(appName, reason);
+        }
+        catch (Exception error)
+        {
+            _log.Warning("MainWindow: launching {AppName} failed ({ErrorType})", appName, error.GetType().Name);
+        }
+    }
+
+    /// <summary>Shows a launch or later runtime failure the same way the game page does, from any page or the tray.</summary>
+    internal void ShowLaunchFailure(string appName, string reason) => DispatcherQueue.TryEnqueue(() =>
+    {
+        EnsureVisible();
+        if (Content is FrameworkElement { XamlRoot: null } root)
+        {
+            // A shortcut launch can fail before the window content has loaded.
+            void OnContentLoaded(object sender, RoutedEventArgs e)
+            {
+                root.Loaded -= OnContentLoaded;
+                _ = ShowLaunchFailureDialogAsync(appName, reason);
+            }
+            root.Loaded += OnContentLoaded;
+            return;
+        }
+        _ = ShowLaunchFailureDialogAsync(appName, reason);
+    });
+
+    private async Task ShowLaunchFailureDialogAsync(string appName, string reason)
+    {
+        try
+        {
+            var title = _libraryManager.CachedGames.FirstOrDefault(game =>
+                string.Equals(game.AppName, appName, StringComparison.Ordinal))?.AppTitle;
+            var dialog = new ContentDialog
+            {
+                Title = string.IsNullOrWhiteSpace(title) ? appName : title,
+                Content = reason,
+                CloseButtonText = UiStrings.Close,
+                XamlRoot = Content.XamlRoot,
+                Style = (Style)Application.Current.Resources["DefaultContentDialogStyle"]
+            };
+            await App.GetService<DialogCoordinator>().ShowAsync(async () => await dialog.ShowAsync());
+        }
+        catch (Exception error)
+        {
+            _log.Warning(error, "Could not show the launch failure dialog");
+        }
     }
 
     private void OnDownloadSummaryChanged(DownloadSummary summary)
@@ -1063,6 +1119,7 @@ public sealed partial class MainWindow : Window
         _libraryManager.GamesAdded -= GamesAddedHandler;
         _notifications.Dismiss();
         _libraryManager.GameStatusUpdated -= GameStatusUpdatedHandler;
+        _libraryManager.GameFailed -= ShowLaunchFailure;
         CancelStoreSearch();
         CurrentDownload.SummaryChanged -= OnDownloadSummaryChanged;
         CurrentDownload.Dispose();

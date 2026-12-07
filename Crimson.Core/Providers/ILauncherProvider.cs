@@ -51,6 +51,12 @@ public interface ILauncherLibrary
     string GetBaseGameAppName(string appName);
 
     string? LastLaunchError => null;
+
+    /// <summary>
+    /// A game <see cref="LaunchApp"/> started later failed. Carries the qualified id and a localized message;
+    /// providers that cannot fail after a successful launch never raise it.
+    /// </summary>
+    event Action<string, string>? GameFailed { add { } remove { } }
 }
 
 /// <summary>Provider-owned installer; does not prescribe manifests, slices or download protocols.</summary>
@@ -86,6 +92,8 @@ public interface ILauncherInstaller
     Task LoadPendingInstalls();
     Task<(double DownloadBytes, double InstallBytes)> GetGameDownloadInstallSizes(
         string appName, CancellationToken cancellationToken = default);
+    Task<long?> GetInstalledSizeBytes(string appName, CancellationToken cancellationToken = default) =>
+        Task.FromResult<long?>(null);
 }
 
 public sealed record StoreProduct(string ProviderId, string Title, string ProductId, string? ImageUrl);
