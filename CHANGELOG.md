@@ -4,6 +4,14 @@ Release notes are taken from the matching entry here, so every release needs one
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-08
+
+Crimson is now a multi-store launcher. Ubisoft Connect joins Epic in one library, search, Downloads queue and Store view, and each store connects independently in **Settings → Accounts**.
+
+- Settings has a Storage page showing cache usage.
+- Crimson notifies you when new games are added to your library.
+- Library ownership, artwork and public Store details are cached across restarts, so the library appears faster at launch.
+- Release builds are trimmed.
 - Library cards show the cover, title and primary action on hover, so a game can be installed, updated, repaired or started without opening its page.
 - With no store connected, the library shows a Sign in card per store. Settings shows each store's logo and signed-in account.
 - A saved Ubisoft sign-in shows the cached library at launch, and the library waits for every store before offering to connect one.
