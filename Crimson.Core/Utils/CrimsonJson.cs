@@ -4,6 +4,7 @@ using Crimson.Core;
 using Crimson.Models;
 using Crimson.Providers.Epic;
 using Crimson.Providers.Ubisoft;
+using Crimson.Updates;
 
 namespace Crimson.Utils;
 
@@ -28,6 +29,7 @@ namespace Crimson.Utils;
 [JsonSerializable(typeof(UbisoftInstallProgress))]
 [JsonSerializable(typeof(UbisoftInstallManager.PendingOperation))]
 [JsonSerializable(typeof(List<string>))]
+[JsonSerializable(typeof(GitHubRelease))]
 internal sealed partial class CrimsonJsonContext : JsonSerializerContext
 {
 }

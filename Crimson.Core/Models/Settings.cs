@@ -1,4 +1,6 @@
-﻿namespace Crimson.Models;
+﻿using System;
+
+namespace Crimson.Models;
 
 class Settings
 {
@@ -9,4 +11,8 @@ class Settings
     public string? Language { get; set; }
 
     public string DefaultInstallLocation { get; set; }
+
+    public bool? AutoCheckForUpdates { get; set; }
+
+    public DateTimeOffset? LastUpdateCheck { get; set; }
 }

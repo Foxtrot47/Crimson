@@ -1250,4 +1250,88 @@
   <data name="UbisoftStore" xml:space="preserve">
     <value>Ubisoft Store</value>
   </data>
+  <data name="UpdatesSection" xml:space="preserve">
+    <value>Version und Updates</value>
+  </data>
+  <data name="UpdateVersionFormat" xml:space="preserve">
+    <value>Crimson {0}</value>
+  </data>
+  <data name="UpdateCheckAutomatically" xml:space="preserve">
+    <value>Automatisch nach Updates suchen</value>
+  </data>
+  <data name="UpdateCheckAutomaticallyDescription" xml:space="preserve">
+    <value>Sucht beim Start von Crimson höchstens einmal täglich nach einer neuen Version und lädt sie im Hintergrund herunter.</value>
+  </data>
+  <data name="UpdateCheckNow" xml:space="preserve">
+    <value>Nach Updates suchen</value>
+  </data>
+  <data name="UpdateChecking" xml:space="preserve">
+    <value>Suche nach Updates …</value>
+  </data>
+  <data name="UpdateUpToDate" xml:space="preserve">
+    <value>Crimson ist auf dem neuesten Stand.</value>
+  </data>
+  <data name="UpdateAvailableFormat" xml:space="preserve">
+    <value>Crimson {0} ist verfügbar.</value>
+  </data>
+  <data name="UpdateDownload" xml:space="preserve">
+    <value>Update herunterladen</value>
+  </data>
+  <data name="UpdateDownloadingFormat" xml:space="preserve">
+    <value>Crimson {0} wird heruntergeladen … {1} %</value>
+  </data>
+  <data name="UpdateReadyFormat" xml:space="preserve">
+    <value>Crimson {0} wurde heruntergeladen. Es wird installiert, wenn du Crimson neu startest.</value>
+  </data>
+  <data name="UpdateRestart" xml:space="preserve">
+    <value>Neustart zum Aktualisieren</value>
+  </data>
+  <data name="UpdateInstalling" xml:space="preserve">
+    <value>Das Update wird installiert. Crimson wird neu gestartet.</value>
+  </data>
+  <data name="UpdateViewRelease" xml:space="preserve">
+    <value>Release ansehen</value>
+  </data>
+  <data name="UpdateReleaseNotes" xml:space="preserve">
+    <value>Versionshinweise</value>
+  </data>
+  <data name="UpdateCheckFailed" xml:space="preserve">
+    <value>Die Suche nach Updates ist fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.</value>
+  </data>
+  <data name="UpdateDownloadFailed" xml:space="preserve">
+    <value>Das Update konnte nicht heruntergeladen werden. Versuche es erneut.</value>
+  </data>
+  <data name="UpdateVerificationFailed" xml:space="preserve">
+    <value>Das heruntergeladene Update hat die Überprüfung nicht bestanden und wurde verworfen. Versuche es später erneut.</value>
+  </data>
+  <data name="UpdateInstallFailed" xml:space="preserve">
+    <value>Das Update konnte nicht gestartet werden. Versuche es erneut.</value>
+  </data>
+  <data name="UpdateFolderNotWritable" xml:space="preserve">
+    <value>Crimson kann seine Dateien in diesem Ordner nicht ersetzen. Lade stattdessen die neue Version von GitHub herunter.</value>
+  </data>
+  <data name="UpdateBusyOperations" xml:space="preserve">
+    <value>Schließe deine Downloads und Installationen ab oder brich sie ab, bevor du aktualisierst.</value>
+  </data>
+  <data name="UpdateBusyGameRunning" xml:space="preserve">
+    <value>Beende laufende Spiele vor dem Update, damit ihre Spielstände synchronisiert werden können.</value>
+  </data>
+  <data name="UpdateAvailableNotificationFormat" xml:space="preserve">
+    <value>Crimson {0} kann in den Einstellungen heruntergeladen werden.</value>
+  </data>
+  <data name="UpdateFailedTitle" xml:space="preserve">
+    <value>Update fehlgeschlagen</value>
+  </data>
+  <data name="UpdateRolledBack" xml:space="preserve">
+    <value>Das Update konnte nicht installiert werden. Deine vorherige Version wurde wiederhergestellt.</value>
+  </data>
+  <data name="UpdateNotificationTitle" xml:space="preserve">
+    <value>Crimson-Update</value>
+  </data>
+  <data name="UpdateDownloadStartedFormat" xml:space="preserve">
+    <value>Crimson {0} wird im Hintergrund heruntergeladen …</value>
+  </data>
+  <data name="UpdateDownloadedFormat" xml:space="preserve">
+    <value>Crimson {0} wurde heruntergeladen. Es wird beim nächsten Neustart von Crimson installiert.</value>
+  </data>
 </root>

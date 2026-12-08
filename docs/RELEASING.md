@@ -33,6 +33,37 @@ Get-FileHash .\Crimson-X.Y.Z-win-x64.zip -Algorithm SHA256
 Get-FileHash .\Crimson-X.Y.Z-win-x64.msix -Algorithm SHA256
 ```
 
+## In-app updates
+
+Portable builds update themselves from **Settings → Updates**; Store and MSIX builds hide the section and update through Windows.
+
+Crimson queries the latest GitHub release for `Foxtrot47/Crimson` and only offers it when:
+
+- it is not a draft or pre-release, with a plain `X.Y.Z` tag
+- it includes `Crimson-X.Y.Z-win-x64.zip` and `SHA256SUMS.txt` under those exact names
+- both assets are served over HTTPS from GitHub
+
+Do not rename these assets—releases without them are ignored.
+
+### How it works
+
+- **Download & verify:** Automatic checks download the ZIP in the background to `%LOCALAPPDATA%\Crimson\updates`, verify its SHA-256 against `SHA256SUMS.txt`, and unpack it with path-traversal and size checks.
+- **Install & rollback:** Staged updates apply on exit, immediately via **Restart to update** (once no game or download is active), or before the window opens on the next plain launch if Crimson was killed or restarted by Windows. The staged `Crimson.exe --apply-update` backs up replaced files first so failures restore the previous build, and tracks installed files in `.crimson-files` to prune stale ones without touching user files.
+- **Permissions & trust:** The install folder must be writable by the current user; otherwise Settings links to the release page. Updates are verified by `SHA256SUMS.txt` rather than a code signature, so security depends on protecting the repository and `release` environment.
+
+### Test locally without publishing
+
+`scripts/fake-update-server.py` serves a local fake release API (Debug builds only):
+
+```powershell
+python scripts/fake-update-server.py
+$env:CRIMSON_UPDATE_API = "http://127.0.0.1:8099"
+```
+
+- Installs go to `%TEMP%\crimson-update-sandbox` (or `CRIMSON_UPDATE_INSTALL_DIR`), never the running build folder.
+- Pass `--bad-checksum` to test verification failure or `--speed` to throttle downloads.
+- The served build still reports its own version, so the restarted app keeps seeing the fake update until you stop the server.
+
 ## License and corresponding source
 
 Binary distributions include the repository's `LICENSE.txt`. Release validation checks that the portable output and both MSIX variants contain an identical copy.

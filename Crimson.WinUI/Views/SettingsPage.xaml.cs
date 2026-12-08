@@ -104,6 +104,8 @@ namespace Crimson.Views
             InitializeComponent();
             DataContext = App.GetService<SettingsViewModel>();
             StoreAccounts = StoreAccountItem.Create(ViewModel.Accounts, App.GetService<LauncherFrontendRegistry>());
+            UpdatesSection.Visibility = ViewModel.Updates?.IsAvailable == true ? Visibility.Visible : Visibility.Collapsed;
+            Loaded += (_, _) => ViewModel.Updates?.RefreshBlock();
         }
     }
 }

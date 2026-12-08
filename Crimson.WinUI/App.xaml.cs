@@ -10,6 +10,7 @@ using Crimson.Providers.Epic;
 using Crimson.Providers.Ubisoft;
 using Crimson.Providers;
 using Crimson.Repository;
+using Crimson.Updates;
 using Crimson.Utils;
 using Crimson.ViewModels;
 using Crimson.Views;
@@ -131,6 +132,34 @@ namespace Crimson
                     provider.GetRequiredService<IHttpClientFactory>().CreateClient("Artwork"),
                     provider.GetRequiredService<ILogger>(), provider.GetServices<IProviderContentPolicy>()));
                 services.AddSingleton<IGameShortcutManager>(provider => provider.GetRequiredService<GameShortcutManager>());
+                // Redirects are followed by the updater itself so every hop can be checked against GitHub's hosts.
+                services.AddHttpClient("Updates").ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+                {
+                    AllowAutoRedirect = false, UseCookies = false
+                });
+                services.AddSingleton<IUpdateSource>(provider => new GitHubReleaseSource(
+                    provider.GetRequiredService<IHttpClientFactory>().CreateClient("Updates"), "Foxtrot47/Crimson",
+                    DebugUpdateOverride.ApiBase));
+                services.AddSingleton(provider => new UpdateDownloader(
+                    provider.GetRequiredService<IHttpClientFactory>().CreateClient("Updates"),
+                    provider.GetRequiredService<ILogger>()));
+                services.AddSingleton<IUpdateInstaller>(provider => new WindowsPortableUpdateInstaller(
+                    provider.GetRequiredService<IInstallPermissionChecker>()));
+                services.AddSingleton(provider => new UpdateService(
+                    provider.GetRequiredService<IUpdateSource>(),
+                    provider.GetRequiredService<UpdateDownloader>(),
+                    provider.GetRequiredService<IUpdateInstaller>(),
+                    provider.GetRequiredService<SettingsManager>(),
+                    provider.GetRequiredService<IUiDispatcher>(),
+                    provider.GetRequiredService<ILogger>(),
+                    ReleaseVersion.FromAssembly(typeof(App).Assembly),
+                    PortableUpdateHelper.WorkDirectory,
+                    Path.Combine(GetAppDataPath(), "update-failure.txt")));
+                services.AddSingleton<UpdateGate>();
+                services.AddSingleton(provider => new UpdatesViewModel(
+                    provider.GetRequiredService<UpdateService>(),
+                    provider.GetRequiredService<SettingsManager>(),
+                    provider.GetRequiredService<UpdateGate>().GetBlock));
                 services.AddEpicLauncher();
                 services.AddUbisoftLauncher(GetAppDataPath());
                 services.AddSingleton<LauncherRegistry>(provider => new LauncherRegistry(
@@ -196,6 +225,8 @@ namespace Crimson
             else
                 ShowMainWindow();
             _ = Task.Run(PrepareGameShortcuts);
+            WireUpdates();
+            _ = Task.Run(StartUpdatesAsync);
             // A shortcut checks only its own store; the rest of the app needs every account answered.
             await Task.Run(EnsureAuthenticationAsync);
 
@@ -294,6 +325,37 @@ namespace Crimson
                 await GetService<LauncherInstaller>().LoadPendingInstalls();
             }
             finally { _authenticationGate.Release(); }
+        }
+
+        private void WireUpdates()
+        {
+            var updates = GetService<UpdatesViewModel>();
+            updates.ExitRequested += () => _dispatcherQueue.TryEnqueue(() => (m_window as MainWindow)?.ExitApplication());
+            updates.OpenReleasePageRequested += page => _dispatcherQueue.TryEnqueue(async () =>
+            {
+                try { _ = await Windows.System.Launcher.LaunchUriAsync(page); }
+                catch (Exception ex) { GetService<ILogger>().Warning(ex, "Could not open the release page"); }
+            });
+        }
+
+        private async Task StartUpdatesAsync()
+        {
+            try
+            {
+                var updates = GetService<UpdateService>();
+                DebugUpdateOverride.ForceNextCheck(GetService<SettingsManager>());
+                updates.CleanUp();
+                if (updates.TakeInstallFailure() is { } reason)
+                {
+                    GetService<ILogger>().Warning("The previous update was rolled back: {Reason}", reason);
+                    _dispatcherQueue.TryEnqueue(() => (m_window as MainWindow)?.ShowUpdateFailure());
+                }
+                await updates.CheckAsync(automatic: true);
+            }
+            catch (Exception ex)
+            {
+                GetService<ILogger>().Warning(ex, "Starting the update check failed");
+            }
         }
 
         private void ShowMainWindow()

@@ -32,6 +32,7 @@ Connect any combination of accounts in **Settings → Accounts**. Their games ap
 - Cloud save sync with conflict resolution.
 - Import existing installs and create Start menu or desktop shortcuts.
 - Browse and buy from each store without leaving Crimson.
+- Portable builds update themselves from Settings, with checksum verification.
 
 Ubisoft has no public store search, so its games appear in library search only. See the [Ubisoft notes](docs/UBISOFT_INTEGRATION.md).
 

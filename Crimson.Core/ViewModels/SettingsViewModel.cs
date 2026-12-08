@@ -20,6 +20,9 @@ namespace Crimson.ViewModels
         private readonly IArtworkCache? _artworkCache;
         private readonly LauncherStores? _stores;
 
+        /// <summary>Update controls; null where updating is not wired up.</summary>
+        public UpdatesViewModel? Updates { get; }
+
         public bool AcrylicEnabled
         {
             get => _settingsManager.AcrylicEnabled;
@@ -165,7 +168,8 @@ namespace Crimson.ViewModels
             IFolderLauncher folderLauncher,
             Storage? storage = null,
             IArtworkCache? artworkCache = null,
-            LauncherStores? stores = null)
+            LauncherStores? stores = null,
+            UpdatesViewModel? updates = null)
         {
             _settingsManager = settingsManager;
             _authManager = authManager;
@@ -173,6 +177,7 @@ namespace Crimson.ViewModels
             _storage = storage;
             _artworkCache = artworkCache;
             _stores = stores;
+            Updates = updates;
         }
 
         public bool IsCacheUsageAvailable => _storage is not null && _artworkCache is not null && _stores is not null;

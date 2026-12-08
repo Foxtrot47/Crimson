@@ -1250,4 +1250,88 @@
   <data name="UbisoftStore" xml:space="preserve">
     <value>Ubisoft Store</value>
   </data>
+  <data name="UpdatesSection" xml:space="preserve">
+    <value>バージョンとアップデート</value>
+  </data>
+  <data name="UpdateVersionFormat" xml:space="preserve">
+    <value>Crimson {0}</value>
+  </data>
+  <data name="UpdateCheckAutomatically" xml:space="preserve">
+    <value>アップデートを自動的に確認する</value>
+  </data>
+  <data name="UpdateCheckAutomaticallyDescription" xml:space="preserve">
+    <value>Crimson の起動時に新しいバージョンを確認し（1 日 1 回まで）、バックグラウンドでダウンロードします。</value>
+  </data>
+  <data name="UpdateCheckNow" xml:space="preserve">
+    <value>アップデートを確認</value>
+  </data>
+  <data name="UpdateChecking" xml:space="preserve">
+    <value>アップデートを確認しています…</value>
+  </data>
+  <data name="UpdateUpToDate" xml:space="preserve">
+    <value>Crimson は最新です。</value>
+  </data>
+  <data name="UpdateAvailableFormat" xml:space="preserve">
+    <value>Crimson {0} が利用可能です。</value>
+  </data>
+  <data name="UpdateDownload" xml:space="preserve">
+    <value>アップデートをダウンロード</value>
+  </data>
+  <data name="UpdateDownloadingFormat" xml:space="preserve">
+    <value>Crimson {0} をダウンロードしています… {1}%</value>
+  </data>
+  <data name="UpdateReadyFormat" xml:space="preserve">
+    <value>Crimson {0} をダウンロードしました。Crimson を再起動すると、アップデートがインストールされます。</value>
+  </data>
+  <data name="UpdateRestart" xml:space="preserve">
+    <value>再起動して更新</value>
+  </data>
+  <data name="UpdateInstalling" xml:space="preserve">
+    <value>アップデートをインストールしています。Crimson は再起動します。</value>
+  </data>
+  <data name="UpdateViewRelease" xml:space="preserve">
+    <value>リリースを表示</value>
+  </data>
+  <data name="UpdateReleaseNotes" xml:space="preserve">
+    <value>リリースノート</value>
+  </data>
+  <data name="UpdateCheckFailed" xml:space="preserve">
+    <value>アップデートを確認できませんでした。接続を確認して、もう一度お試しください。</value>
+  </data>
+  <data name="UpdateDownloadFailed" xml:space="preserve">
+    <value>アップデートをダウンロードできませんでした。もう一度お試しください。</value>
+  </data>
+  <data name="UpdateVerificationFailed" xml:space="preserve">
+    <value>ダウンロードしたアップデートの検証に失敗したため破棄しました。後でもう一度お試しください。</value>
+  </data>
+  <data name="UpdateInstallFailed" xml:space="preserve">
+    <value>アップデートを開始できませんでした。もう一度お試しください。</value>
+  </data>
+  <data name="UpdateFolderNotWritable" xml:space="preserve">
+    <value>このフォルダーでは Crimson のファイルを置き換えられません。代わりに GitHub から新しいバージョンをダウンロードしてください。</value>
+  </data>
+  <data name="UpdateBusyOperations" xml:space="preserve">
+    <value>更新する前に、ダウンロードとインストールを完了またはキャンセルしてください。</value>
+  </data>
+  <data name="UpdateBusyGameRunning" xml:space="preserve">
+    <value>セーブデータを同期できるように、更新する前に実行中のゲームを終了してください。</value>
+  </data>
+  <data name="UpdateAvailableNotificationFormat" xml:space="preserve">
+    <value>Crimson {0} を設定からダウンロードできます。</value>
+  </data>
+  <data name="UpdateFailedTitle" xml:space="preserve">
+    <value>アップデートに失敗しました</value>
+  </data>
+  <data name="UpdateRolledBack" xml:space="preserve">
+    <value>アップデートをインストールできませんでした。以前のバージョンを復元しました。</value>
+  </data>
+  <data name="UpdateNotificationTitle" xml:space="preserve">
+    <value>Crimson のアップデート</value>
+  </data>
+  <data name="UpdateDownloadStartedFormat" xml:space="preserve">
+    <value>Crimson {0} をバックグラウンドでダウンロードしています…</value>
+  </data>
+  <data name="UpdateDownloadedFormat" xml:space="preserve">
+    <value>Crimson {0} をダウンロードしました。次に Crimson を再起動したときにインストールされます。</value>
+  </data>
 </root>

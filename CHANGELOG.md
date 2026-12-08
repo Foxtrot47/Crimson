@@ -12,6 +12,7 @@ Crimson is now a multi-store launcher. Ubisoft Connect joins Epic in one library
 - Crimson notifies you when new games are added to your library.
 - Library ownership, artwork and public Store details are cached across restarts, so the library appears faster at launch.
 - Release builds are trimmed.
+- Portable builds update themselves. Crimson checks GitHub for a newer release at startup, at most once a day (switch it off in **Settings → Updates**), downloads it in the background with an in-app notification, and tells you when it is ready. The update installs the next time you restart Crimson, or right away with **Restart to update**. Downloads are checked against the release's published SHA-256 before anything is replaced, and an install that fails restores the previous version. Store and MSIX installs keep updating through Windows.
 - Library cards show the cover, title and primary action on hover, so a game can be installed, updated, repaired or started without opening its page.
 - With no store connected, the library shows a Sign in card per store. Settings shows each store's logo and signed-in account.
 - A saved Ubisoft sign-in shows the cached library at launch, and the library waits for every store before offering to connect one.

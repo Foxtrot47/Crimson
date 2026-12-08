@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Crimson.Core;
 using Crimson.Models;
 using Crimson.Providers;
+using Crimson.Updates;
 using Crimson.Views;
 using Crimson.Utils;
 using H.NotifyIcon;
@@ -65,6 +66,7 @@ public sealed partial class MainWindow : Window
     private readonly ElevationNoticePresenter _elevationNotice;
     private readonly WindowSizeConstraints _windowSizeConstraints;
     private readonly NotificationService _notifications;
+    private readonly UpdateService _updates;
     private readonly IArtworkCache _artworkCache;
 
     private List<LauncherGame> _libraryCache = new();
@@ -142,6 +144,11 @@ public sealed partial class MainWindow : Window
         _installManager.OperationUpdated += OperationUpdatedHandler;
         _authManager.StatusChanged += AccountStatusChanged;
         _authManager.SignInRequested += SignInRequested;
+        _updates = App.GetService<UpdateService>();
+        _updates.UpdateFound += UpdateFoundHandler;
+        _updates.DownloadStarted += UpdateDownloadStartedHandler;
+        _updates.DownloadCompleted += UpdateDownloadCompletedHandler;
+        _updates.DownloadFailed += UpdateDownloadFailedHandler;
         DownloadsNavItem.Resources["NavigationViewItemOnLeftIconBoxHeight"] = 32d;
         DownloadIcon.Loaded += (_, _) => InitializeDownloadRing();
         DownloadIcon.ActualThemeChanged += (_, _) => UpdateDownloadRing();
@@ -958,6 +965,52 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void UpdateFoundHandler(UpdateRelease release) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_windowClosed) return;
+        _notifications.Show(new AppNotification(
+            UiStrings.UpdateAvailable,
+            UiStrings.Format(UiStrings.UpdateAvailableNotificationFormat, release.Version),
+            NotificationSeverity.Information));
+    });
+
+    private void UpdateDownloadStartedHandler(UpdateRelease release) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_windowClosed) return;
+        _notifications.Show(new AppNotification(
+            UiStrings.UpdateNotificationTitle,
+            UiStrings.Format(UiStrings.UpdateDownloadStartedFormat, release.Version),
+            NotificationSeverity.Information));
+    });
+
+    private void UpdateDownloadCompletedHandler(UpdateRelease release) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_windowClosed) return;
+        _notifications.Show(new AppNotification(
+            UiStrings.UpdateNotificationTitle,
+            UiStrings.Format(UiStrings.UpdateDownloadedFormat, release.Version),
+            NotificationSeverity.Success), TimeSpan.FromSeconds(12));
+    });
+
+    private void UpdateDownloadFailedHandler(UpdateFailure failure) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_windowClosed) return;
+        _notifications.Show(new AppNotification(
+            UiStrings.UpdateFailedTitle,
+            failure == UpdateFailure.Verification ? UiStrings.UpdateVerificationFailed : UiStrings.UpdateDownloadFailed,
+            NotificationSeverity.Warning));
+    });
+
+    internal void ShowUpdateFailure() => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_windowClosed) return;
+        _notifications.Show(new AppNotification(
+            UiStrings.UpdateFailedTitle, UiStrings.UpdateRolledBack, NotificationSeverity.Warning));
+    });
+
+    /// <summary>Closes Crimson completely, bypassing close-to-tray, so the update helper can replace its files.</summary>
+    internal void ExitApplication() => TrayIconView.ExitApplicationCommand.Execute(null);
+
     /// <summary>Shows a launch or later runtime failure the same way the game page does, from any page or the tray.</summary>
     internal void ShowLaunchFailure(string appName, string reason) => DispatcherQueue.TryEnqueue(() =>
     {
@@ -1157,6 +1210,8 @@ public sealed partial class MainWindow : Window
     {
         if (App.HandleClosedEvents) return;
         _windowClosed = true;
+        // A downloaded update installs now, while Crimson is closed, so the next launch is already the new version.
+        _updates.InstallOnExit();
         _settingsManager.AcrylicChanged -= AcrylicPreferenceChanged;
         SystemBackdrop = null;
         _epicImportDialog?.ClosePicker();
@@ -1176,6 +1231,10 @@ public sealed partial class MainWindow : Window
         _installManager.OperationUpdated -= OperationUpdatedHandler;
         _authManager.StatusChanged -= AccountStatusChanged;
         _authManager.SignInRequested -= SignInRequested;
+        _updates.UpdateFound -= UpdateFoundHandler;
+        _updates.DownloadStarted -= UpdateDownloadStartedHandler;
+        _updates.DownloadCompleted -= UpdateDownloadCompletedHandler;
+        _updates.DownloadFailed -= UpdateDownloadFailedHandler;
         _signInDialog?.Hide();
         _signInDialog?.EndSignIn();
 

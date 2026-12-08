@@ -1575,4 +1575,116 @@
     <value>Ubisoft Store</value>
     <comment>Used by: Crimson.WinUI/Providers/Ubisoft/UbisoftStorePopupWindow.cs; Crimson.Core/Providers/Ubisoft/UbisoftLauncherProvider.cs</comment>
   </data>
+  <data name="UpdatesSection" xml:space="preserve">
+    <value>Version &amp; updates</value>
+    <comment>Used by: Crimson.WinUI/Views/SettingsPage.xaml; header of the section that checks for new Crimson versions.</comment>
+  </data>
+  <data name="UpdateVersionFormat" xml:space="preserve">
+    <value>Crimson {0}</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; {0} is the installed version, such as 1.1.0.</comment>
+  </data>
+  <data name="UpdateCheckAutomatically" xml:space="preserve">
+    <value>Check for updates automatically</value>
+    <comment>Used by: Crimson.WinUI/Views/SettingsPage.xaml; toggle for the daily update check.</comment>
+  </data>
+  <data name="UpdateCheckAutomaticallyDescription" xml:space="preserve">
+    <value>Looks for a new version when Crimson starts, at most once a day, and downloads it in the background.</value>
+    <comment>Used by: Crimson.WinUI/Views/SettingsPage.xaml; explains the automatic update check.</comment>
+  </data>
+  <data name="UpdateCheckNow" xml:space="preserve">
+    <value>Check for updates</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; button that looks for a new Crimson version.</comment>
+  </data>
+  <data name="UpdateChecking" xml:space="preserve">
+    <value>Checking for updates…</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; status while the update check runs.</comment>
+  </data>
+  <data name="UpdateUpToDate" xml:space="preserve">
+    <value>Crimson is up to date.</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; status when no newer version exists.</comment>
+  </data>
+  <data name="UpdateAvailableFormat" xml:space="preserve">
+    <value>Crimson {0} is available.</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; {0} is the new version.</comment>
+  </data>
+  <data name="UpdateDownload" xml:space="preserve">
+    <value>Download update</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; button that downloads the new version.</comment>
+  </data>
+  <data name="UpdateDownloadingFormat" xml:space="preserve">
+    <value>Downloading Crimson {0}… {1}%</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; {0} is the new version and {1} the percent complete.</comment>
+  </data>
+  <data name="UpdateReadyFormat" xml:space="preserve">
+    <value>Crimson {0} is downloaded. It will be installed when you restart Crimson.</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; {0} is the new version.</comment>
+  </data>
+  <data name="UpdateRestart" xml:space="preserve">
+    <value>Restart to update</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; button that closes Crimson, installs the update and reopens it.</comment>
+  </data>
+  <data name="UpdateInstalling" xml:space="preserve">
+    <value>Installing the update. Crimson will restart.</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; status while the update is applied.</comment>
+  </data>
+  <data name="UpdateViewRelease" xml:space="preserve">
+    <value>View release</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; opens the release page on GitHub.</comment>
+  </data>
+  <data name="UpdateReleaseNotes" xml:space="preserve">
+    <value>Release notes</value>
+    <comment>Used by: Crimson.WinUI/Views/SettingsPage.xaml; header for the notes of the available version.</comment>
+  </data>
+  <data name="UpdateCheckFailed" xml:space="preserve">
+    <value>Could not check for updates. Check your connection and try again.</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; shown when the update check fails.</comment>
+  </data>
+  <data name="UpdateDownloadFailed" xml:space="preserve">
+    <value>The update could not be downloaded. Try again.</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; shown when the download fails.</comment>
+  </data>
+  <data name="UpdateVerificationFailed" xml:space="preserve">
+    <value>The downloaded update failed verification and was discarded. Try again later.</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; shown when the checksum or contents of the download are wrong.</comment>
+  </data>
+  <data name="UpdateInstallFailed" xml:space="preserve">
+    <value>The update could not be started. Try again.</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; shown when the update helper cannot start.</comment>
+  </data>
+  <data name="UpdateFolderNotWritable" xml:space="preserve">
+    <value>Crimson can't replace its own files in this folder. Download the new version from GitHub instead.</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; shown when the install folder is read-only for the current user.</comment>
+  </data>
+  <data name="UpdateBusyOperations" xml:space="preserve">
+    <value>Finish or cancel your downloads and installs before updating.</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; shown while game operations block the restart.</comment>
+  </data>
+  <data name="UpdateBusyGameRunning" xml:space="preserve">
+    <value>Close running games before updating so their saves can sync.</value>
+    <comment>Used by: Crimson.Core/ViewModels/UpdatesViewModel.cs; shown while a game is running.</comment>
+  </data>
+  <data name="UpdateAvailableNotificationFormat" xml:space="preserve">
+    <value>Crimson {0} is ready to download in Settings.</value>
+    <comment>Used by: Crimson.WinUI/Views/MainWindow.xaml.cs; notification after an automatic update check; {0} is the new version.</comment>
+  </data>
+  <data name="UpdateFailedTitle" xml:space="preserve">
+    <value>Update failed</value>
+    <comment>Used by: Crimson.WinUI/Views/MainWindow.xaml.cs; notification title after an update could not be installed.</comment>
+  </data>
+  <data name="UpdateRolledBack" xml:space="preserve">
+    <value>The update could not be installed. Your previous version was restored.</value>
+    <comment>Used by: Crimson.WinUI/Views/MainWindow.xaml.cs; notification after a failed install was rolled back.</comment>
+  </data>
+  <data name="UpdateNotificationTitle" xml:space="preserve">
+    <value>Crimson update</value>
+    <comment>Used by: Crimson.WinUI/Views/MainWindow.xaml.cs; title of the notifications about downloading a Crimson update.</comment>
+  </data>
+  <data name="UpdateDownloadStartedFormat" xml:space="preserve">
+    <value>Downloading Crimson {0} in the background…</value>
+    <comment>Used by: Crimson.WinUI/Views/MainWindow.xaml.cs; notification when an update starts downloading; {0} is the new version.</comment>
+  </data>
+  <data name="UpdateDownloadedFormat" xml:space="preserve">
+    <value>Crimson {0} was downloaded. It will be installed the next time you restart Crimson.</value>
+    <comment>Used by: Crimson.WinUI/Views/MainWindow.xaml.cs; notification when an update finished downloading and will install on the next restart; {0} is the new version.</comment>
+  </data>
 </root>

@@ -1250,4 +1250,88 @@
   <data name="UbisoftStore" xml:space="preserve">
     <value>Ubisoft Store</value>
   </data>
+  <data name="UpdatesSection" xml:space="preserve">
+    <value>版本和更新</value>
+  </data>
+  <data name="UpdateVersionFormat" xml:space="preserve">
+    <value>Crimson {0}</value>
+  </data>
+  <data name="UpdateCheckAutomatically" xml:space="preserve">
+    <value>自动检查更新</value>
+  </data>
+  <data name="UpdateCheckAutomaticallyDescription" xml:space="preserve">
+    <value>在 Crimson 启动时检查新版本（每天最多一次），并在后台下载。</value>
+  </data>
+  <data name="UpdateCheckNow" xml:space="preserve">
+    <value>检查更新</value>
+  </data>
+  <data name="UpdateChecking" xml:space="preserve">
+    <value>正在检查更新…</value>
+  </data>
+  <data name="UpdateUpToDate" xml:space="preserve">
+    <value>Crimson 已是最新版本。</value>
+  </data>
+  <data name="UpdateAvailableFormat" xml:space="preserve">
+    <value>Crimson {0} 现已推出。</value>
+  </data>
+  <data name="UpdateDownload" xml:space="preserve">
+    <value>下载更新</value>
+  </data>
+  <data name="UpdateDownloadingFormat" xml:space="preserve">
+    <value>正在下载 Crimson {0}… {1}%</value>
+  </data>
+  <data name="UpdateReadyFormat" xml:space="preserve">
+    <value>Crimson {0} 已下载。重启 Crimson 时将自动安装。</value>
+  </data>
+  <data name="UpdateRestart" xml:space="preserve">
+    <value>重启以更新</value>
+  </data>
+  <data name="UpdateInstalling" xml:space="preserve">
+    <value>正在安装更新，Crimson 将重新启动。</value>
+  </data>
+  <data name="UpdateViewRelease" xml:space="preserve">
+    <value>查看发行版</value>
+  </data>
+  <data name="UpdateReleaseNotes" xml:space="preserve">
+    <value>发行说明</value>
+  </data>
+  <data name="UpdateCheckFailed" xml:space="preserve">
+    <value>无法检查更新。请检查网络连接后重试。</value>
+  </data>
+  <data name="UpdateDownloadFailed" xml:space="preserve">
+    <value>无法下载更新，请重试。</value>
+  </data>
+  <data name="UpdateVerificationFailed" xml:space="preserve">
+    <value>下载的更新未通过验证，已被丢弃。请稍后重试。</value>
+  </data>
+  <data name="UpdateInstallFailed" xml:space="preserve">
+    <value>无法开始更新，请重试。</value>
+  </data>
+  <data name="UpdateFolderNotWritable" xml:space="preserve">
+    <value>Crimson 无法替换此文件夹中的文件。请改为从 GitHub 下载新版本。</value>
+  </data>
+  <data name="UpdateBusyOperations" xml:space="preserve">
+    <value>更新前请先完成或取消下载和安装。</value>
+  </data>
+  <data name="UpdateBusyGameRunning" xml:space="preserve">
+    <value>更新前请关闭正在运行的游戏，以便同步其存档。</value>
+  </data>
+  <data name="UpdateAvailableNotificationFormat" xml:space="preserve">
+    <value>Crimson {0} 可在设置中下载。</value>
+  </data>
+  <data name="UpdateFailedTitle" xml:space="preserve">
+    <value>更新失败</value>
+  </data>
+  <data name="UpdateRolledBack" xml:space="preserve">
+    <value>无法安装更新，已恢复之前的版本。</value>
+  </data>
+  <data name="UpdateNotificationTitle" xml:space="preserve">
+    <value>Crimson 更新</value>
+  </data>
+  <data name="UpdateDownloadStartedFormat" xml:space="preserve">
+    <value>正在后台下载 Crimson {0}…</value>
+  </data>
+  <data name="UpdateDownloadedFormat" xml:space="preserve">
+    <value>Crimson {0} 已下载，将在下次重启 Crimson 时安装。</value>
+  </data>
 </root>

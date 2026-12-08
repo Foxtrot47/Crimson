@@ -188,6 +188,54 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
+                <StackPanel x:Name="UpdatesSection" Spacing="{StaticResource SettingsCardSpacing}">
+                    <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" Text="{x:Bind strings:UiStrings.UpdatesSection}" />
+
+                    <toolkit:SettingsExpander Header="{x:Bind ViewModel.Updates.VersionText}" HeaderIcon="{ui:FontIcon Glyph=&#xE895;}">
+                        <toolkit:SettingsExpander.Description>
+                            <StackPanel>
+                                <TextBlock
+                                    Text="{x:Bind ViewModel.Updates.StatusText, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+                                <HyperlinkButton
+                                    Padding="0"
+                                    Command="{x:Bind ViewModel.Updates.OpenReleasePageCommand}"
+                                    Content="{x:Bind strings:UiStrings.UpdateReleaseNotes}" />
+                            </StackPanel>
+                        </toolkit:SettingsExpander.Description>
+                        <Button
+                            MinWidth="140"
+                            Command="{x:Bind ViewModel.Updates.PrimaryActionCommand}"
+                            Content="{x:Bind ViewModel.Updates.ActionText, Mode=OneWay}"
+                            IsEnabled="{x:Bind ViewModel.Updates.CanAct, Mode=OneWay}"
+                            Style="{StaticResource AccentButtonStyle}" />
+                        <toolkit:SettingsExpander.Items>
+                            <toolkit:SettingsCard
+                                ContentAlignment="Left"
+                                Visibility="{x:Bind ViewModel.Updates.HasReleaseNotes, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock
+                                    IsTextSelectionEnabled="True"
+                                    Text="{x:Bind ViewModel.Updates.ReleaseNotes, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard
+                                Description="{x:Bind strings:UiStrings.UpdateCheckAutomaticallyDescription}"
+                                Header="{x:Bind strings:UiStrings.UpdateCheckAutomatically}">
+                                <ToggleSwitch
+                                    AutomationProperties.Name="{x:Bind strings:UiStrings.UpdateCheckAutomatically}"
+                                    IsOn="{x:Bind ViewModel.Updates.AutoCheckForUpdates, Mode=TwoWay}" />
+                            </toolkit:SettingsCard>
+                        </toolkit:SettingsExpander.Items>
+                    </toolkit:SettingsExpander>
+                    <ProgressBar
+                        Margin="12,0,12,6"
+                        AutomationProperties.Name="{x:Bind ViewModel.Updates.StatusText, Mode=OneWay}"
+                        Maximum="100"
+                        Minimum="0"
+                        Value="{x:Bind ViewModel.Updates.ProgressValue, Mode=OneWay}"
+                        Visibility="{x:Bind ViewModel.Updates.IsProgressVisible, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                </StackPanel>
+
                 <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" Text="{x:Bind strings:UiStrings.AdvancedSettings}" />
 
                 <toolkit:SettingsCard

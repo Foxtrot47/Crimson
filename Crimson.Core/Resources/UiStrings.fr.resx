@@ -1250,4 +1250,88 @@
   <data name="UbisoftStore" xml:space="preserve">
     <value>Ubisoft Store</value>
   </data>
+  <data name="UpdatesSection" xml:space="preserve">
+    <value>Version et mises à jour</value>
+  </data>
+  <data name="UpdateVersionFormat" xml:space="preserve">
+    <value>Crimson {0}</value>
+  </data>
+  <data name="UpdateCheckAutomatically" xml:space="preserve">
+    <value>Rechercher les mises à jour automatiquement</value>
+  </data>
+  <data name="UpdateCheckAutomaticallyDescription" xml:space="preserve">
+    <value>Recherche une nouvelle version au démarrage de Crimson, au plus une fois par jour, et la télécharge en arrière-plan.</value>
+  </data>
+  <data name="UpdateCheckNow" xml:space="preserve">
+    <value>Rechercher les mises à jour</value>
+  </data>
+  <data name="UpdateChecking" xml:space="preserve">
+    <value>Recherche de mises à jour…</value>
+  </data>
+  <data name="UpdateUpToDate" xml:space="preserve">
+    <value>Crimson est à jour.</value>
+  </data>
+  <data name="UpdateAvailableFormat" xml:space="preserve">
+    <value>Crimson {0} est disponible.</value>
+  </data>
+  <data name="UpdateDownload" xml:space="preserve">
+    <value>Télécharger la mise à jour</value>
+  </data>
+  <data name="UpdateDownloadingFormat" xml:space="preserve">
+    <value>Téléchargement de Crimson {0}… {1} %</value>
+  </data>
+  <data name="UpdateReadyFormat" xml:space="preserve">
+    <value>Crimson {0} est téléchargé. Il sera installé au prochain redémarrage de Crimson.</value>
+  </data>
+  <data name="UpdateRestart" xml:space="preserve">
+    <value>Redémarrer pour mettre à jour</value>
+  </data>
+  <data name="UpdateInstalling" xml:space="preserve">
+    <value>Installation de la mise à jour. Crimson va redémarrer.</value>
+  </data>
+  <data name="UpdateViewRelease" xml:space="preserve">
+    <value>Voir la version</value>
+  </data>
+  <data name="UpdateReleaseNotes" xml:space="preserve">
+    <value>Notes de version</value>
+  </data>
+  <data name="UpdateCheckFailed" xml:space="preserve">
+    <value>Impossible de rechercher les mises à jour. Vérifiez votre connexion et réessayez.</value>
+  </data>
+  <data name="UpdateDownloadFailed" xml:space="preserve">
+    <value>La mise à jour n'a pas pu être téléchargée. Réessayez.</value>
+  </data>
+  <data name="UpdateVerificationFailed" xml:space="preserve">
+    <value>La mise à jour téléchargée a échoué à la vérification et a été supprimée. Réessayez plus tard.</value>
+  </data>
+  <data name="UpdateInstallFailed" xml:space="preserve">
+    <value>La mise à jour n'a pas pu démarrer. Réessayez.</value>
+  </data>
+  <data name="UpdateFolderNotWritable" xml:space="preserve">
+    <value>Crimson ne peut pas remplacer ses fichiers dans ce dossier. Téléchargez plutôt la nouvelle version depuis GitHub.</value>
+  </data>
+  <data name="UpdateBusyOperations" xml:space="preserve">
+    <value>Terminez ou annulez vos téléchargements et installations avant de mettre à jour.</value>
+  </data>
+  <data name="UpdateBusyGameRunning" xml:space="preserve">
+    <value>Fermez les jeux en cours avant de mettre à jour afin que leurs sauvegardes soient synchronisées.</value>
+  </data>
+  <data name="UpdateAvailableNotificationFormat" xml:space="preserve">
+    <value>Crimson {0} peut être téléchargé dans les paramètres.</value>
+  </data>
+  <data name="UpdateFailedTitle" xml:space="preserve">
+    <value>Échec de la mise à jour</value>
+  </data>
+  <data name="UpdateRolledBack" xml:space="preserve">
+    <value>La mise à jour n'a pas pu être installée. Votre version précédente a été restaurée.</value>
+  </data>
+  <data name="UpdateNotificationTitle" xml:space="preserve">
+    <value>Mise à jour de Crimson</value>
+  </data>
+  <data name="UpdateDownloadStartedFormat" xml:space="preserve">
+    <value>Téléchargement de Crimson {0} en arrière-plan…</value>
+  </data>
+  <data name="UpdateDownloadedFormat" xml:space="preserve">
+    <value>Crimson {0} a été téléchargé. Il sera installé au prochain redémarrage de Crimson.</value>
+  </data>
 </root>

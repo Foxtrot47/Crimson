@@ -20,6 +20,14 @@ public static class Program
         if (args.Length == 4 && args[0] == Providers.Ubisoft.UbisoftSystemSetupPolicy.HelperArgument)
             return Providers.Ubisoft.UbisoftElevatedSystemSetup.Run(args[1], args[2], args[3]);
 
+        // The update helper replaces the install folder after this process's parent exits: no window, no
+        // single-instance redirection, and no dependency on the files it is about to replace.
+        if (args.Length == 5 && args[0] == Updates.PortableUpdateHelper.Argument)
+            return Updates.PortableUpdateHelper.Run(args[1], args[2], args[3], args[4]);
+
+        // A helper may still be replacing files: the old instance is gone, so wait rather than start on half an install.
+        Updates.UpdateApplyLock.WaitForFinish(Updates.WindowsPortableUpdateInstaller.InstallDirectory, TimeSpan.FromSeconds(60));
+
         WinRT.ComWrappersSupport.InitializeComWrappers();
         var activationArguments = AppInstance.GetCurrent().GetActivatedEventArgs();
         var mainInstance = AppInstance.FindOrRegisterForKey("Crimson");
@@ -29,6 +37,11 @@ public static class Program
             RedirectActivation(activationArguments, mainInstance);
             return 0;
         }
+
+        // A verified update left over from an earlier session is installed before any window appears. A launch that
+        // carries a request (a game shortcut) is served first; the update waits for the next plain start.
+        if (args.Length == 0 && activationArguments.Kind == ExtendedActivationKind.Launch &&
+            Updates.WindowsPortableUpdateInstaller.TryApplyPending()) return 0;
 
         App.InitialActivationArguments = activationArguments;
         mainInstance.Activated += (_, redirectedArguments) =>

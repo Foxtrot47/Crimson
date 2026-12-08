@@ -75,6 +75,19 @@ public class SettingsManager
 
     public string LogsDirectory => _logsDirectory;
 
+    /// <summary>Whether Crimson looks for a new version on its own. On unless the user turned it off.</summary>
+    public bool AutoCheckForUpdates
+    {
+        get => Settings.AutoCheckForUpdates ?? true;
+        set => Settings.AutoCheckForUpdates = value;
+    }
+
+    public DateTimeOffset? LastUpdateCheck
+    {
+        get => Settings.LastUpdateCheck;
+        set => Settings.LastUpdateCheck = value;
+    }
+
     public string? StartupLanguage { get; }
 
     public string? Language
