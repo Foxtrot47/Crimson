@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using Crimson.Core;
 using Crimson.Models;
 
@@ -279,20 +279,22 @@ public sealed class InstallationCleanupTests : IDisposable
         _fixture.Storage.LocalAppStateDictionary["available"].CachedManifestVersion = version;
         var location = Path.Combine(_fixture.Root, "new-game");
         Directory.CreateDirectory(location);
+        // The destination was empty when the job began, so every manifest file is the install's own.
+        SetField("_preexistingInstallFiles", new List<string>());
         return new InstallItem("available", ActionType.Install, location);
     }
 
     private Task Cancel(InstallItem install)
     {
-        typeof(InstallManager).GetProperty(nameof(InstallManager.CurrentInstall))!.SetValue(_fixture.Installer, install);
+        typeof(EpicInstallManager).GetProperty(nameof(EpicInstallManager.CurrentInstall))!.SetValue(_fixture.Installer, install);
         SetField("_userCancelled", true);
         return _fixture.Invoke("HandleInstallationStoppage", "Cancelled by test", null!);
     }
 
-    private void SetField(string name, object value) => typeof(InstallManager)
+    private void SetField(string name, object value) => typeof(EpicInstallManager)
         .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(_fixture.Installer, value);
 
-    private void CompleteUninstall(InstallItem install, Game game) => typeof(InstallManager)
+    private void CompleteUninstall(InstallItem install, Game game) => typeof(EpicInstallManager)
         .GetMethod("CompleteUninstall", BindingFlags.Instance | BindingFlags.NonPublic)!
         .Invoke(_fixture.Installer, [install, game, game.LocalAppState!]);
 

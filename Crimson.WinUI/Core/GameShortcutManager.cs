@@ -1,12 +1,11 @@
-using Crimson.Resources;
+﻿using Crimson.Providers;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.ComTypes;
 using System.Runtime.InteropServices.WindowsRuntime;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Crimson.Models;
@@ -23,11 +22,13 @@ public sealed class GameShortcutManager : IGameShortcutManager
     private readonly string _desktopDirectory;
     private readonly string _startMenuDirectory;
     private readonly string _iconDirectory;
+    private readonly IReadOnlyDictionary<string, IProviderContentPolicy> _policies;
 
-    public GameShortcutManager(HttpClient httpClient, ILogger log)
+    public GameShortcutManager(HttpClient httpClient, ILogger log, IEnumerable<IProviderContentPolicy>? policies = null)
         : this(
             httpClient,
             log,
+            policies,
             Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
             Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.StartMenu),
@@ -43,6 +44,7 @@ public sealed class GameShortcutManager : IGameShortcutManager
     internal GameShortcutManager(
         HttpClient httpClient,
         ILogger log,
+        IEnumerable<IProviderContentPolicy>? policies,
         string desktopDirectory,
         string startMenuDirectory,
         string iconDirectory)
@@ -52,9 +54,20 @@ public sealed class GameShortcutManager : IGameShortcutManager
         _desktopDirectory = desktopDirectory;
         _startMenuDirectory = startMenuDirectory;
         _iconDirectory = iconDirectory;
+        _policies = (policies ?? []).ToDictionary(policy => policy.ProviderId, StringComparer.Ordinal);
     }
 
-    public async Task CreateAsync(Game game, GameShortcutLocation location, CancellationToken cancellationToken = default)
+    internal GameShortcutManager(
+        HttpClient httpClient,
+        ILogger log,
+        string desktopDirectory,
+        string startMenuDirectory,
+        string iconDirectory)
+        : this(httpClient, log, null, desktopDirectory, startMenuDirectory, iconDirectory)
+    {
+    }
+
+    public async Task CreateAsync(LauncherGame game, GameShortcutLocation location, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var path = GetShortcutPath(game, location);
@@ -62,30 +75,81 @@ public sealed class GameShortcutManager : IGameShortcutManager
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var iconPath = await GetIconPathAsync(game, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        CreateShellLink(path, game, iconPath);
+        CreateInternetShortcut(path, game.AppName, iconPath);
+        // The new shortcut replaces this game's executable shortcut from older builds.
+        RemoveOwnedShortcut(GetLegacyShortcutPath(path), game.AppName);
     }
 
-    public void Remove(Game game)
+    public void Remove(LauncherGame game)
     {
+        var startMenu = GetShortcutPath(game, GameShortcutLocation.StartMenu);
+        var desktop = GetShortcutPath(game, GameShortcutLocation.Desktop);
         var errors = new[]
         {
-            RemoveOwnedShortcut(GetShortcutPath(game, GameShortcutLocation.StartMenu), game.AppName),
-            RemoveOwnedShortcut(GetShortcutPath(game, GameShortcutLocation.Desktop), game.AppName),
-            TryDeleteFile(Path.Combine(_iconDirectory, "games", GameShortcutNaming.GetIconFileName(game.AppName)))
+            RemoveOwnedShortcut(startMenu, game.AppName),
+            RemoveOwnedShortcut(GetLegacyShortcutPath(startMenu), game.AppName),
+            RemoveOwnedShortcut(desktop, game.AppName),
+            RemoveOwnedShortcut(GetLegacyShortcutPath(desktop), game.AppName),
+            TryDeleteFile(Path.Combine(_iconDirectory, "games", GetIconFileName(game.Id)), game.AppName)
         }.OfType<Exception>().ToArray();
         if (errors.Length > 0) throw new AggregateException("Shortcut cleanup failed.", errors);
     }
 
-    private string GetShortcutPath(Game game, GameShortcutLocation location)
+    /// <summary>
+    /// Rewrites executable shortcuts written by older builds as protocol shortcuts. Windows resolves a running
+    /// executable to any Start menu shortcut that targets it, so a game shortcut pointing at Crimson.exe gave the
+    /// launcher that game's icon in the taskbar and Task Manager.
+    /// </summary>
+    public void UpgradeLegacyShortcuts()
+    {
+        UpgradeLegacyShortcuts(_startMenuDirectory);
+        UpgradeLegacyShortcuts(_desktopDirectory);
+    }
+
+    internal void UpgradeLegacyShortcuts(string directory)
+    {
+        if (!Directory.Exists(directory)) return;
+        foreach (var legacyPath in Directory.EnumerateFiles(directory, "*.lnk"))
+        {
+            try
+            {
+                string appName;
+                string iconPath;
+                using (var link = ShellLinkInterop.Create())
+                {
+                    link.Load(legacyPath);
+                    if (!TargetsCrimson(link.GetPath()) ||
+                        !GameLaunchRequest.TryParseCommandLine(link.GetArguments(), out var argument))
+                        continue;
+                    // Older Epic shortcuts carry the unqualified app name.
+                    appName = GameId.Parse(argument).ToString();
+                    iconPath = link.GetIconLocation().Path;
+                }
+
+                var path = Path.ChangeExtension(legacyPath, ".url");
+                if (File.Exists(path) && !IsOwnedShortcut(path, appName)) continue;
+                CreateInternetShortcut(path, appName, iconPath);
+                File.Delete(legacyPath);
+            }
+            catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                _log.Warning(ex, "Failed to upgrade the legacy game shortcut {Path}", legacyPath);
+            }
+        }
+    }
+
+    private string GetShortcutPath(LauncherGame game, GameShortcutLocation location)
     {
         var directory = location == GameShortcutLocation.Desktop
             ? _desktopDirectory
             : _startMenuDirectory;
-        return Path.Combine(directory, GameShortcutNaming.GetShortcutFileName(game.AppTitle));
+        return Path.Combine(directory, GameShortcutNaming.GetShortcutFileName(game.Id.ProviderId == GameId.LegacyProviderId ? game.AppTitle : $"{game.AppTitle} ({game.Id.ProviderId})"));
     }
 
+    private static string GetLegacyShortcutPath(string path) => Path.ChangeExtension(path, ".lnk");
+
     private Exception? RemoveOwnedShortcut(string path, string appName) =>
-        IsOwnedShortcut(path, appName) ? TryDeleteFile(path) : null;
+        IsOwnedShortcut(path, appName) ? TryDeleteFile(path, appName) : null;
 
     private static void RequireAvailableShortcutPath(string path, string appName)
     {
@@ -118,26 +182,42 @@ public sealed class GameShortcutManager : IGameShortcutManager
 
     private static bool ReadShortcutOwnership(string path, string appName)
     {
-        IShellLinkW link = (IShellLinkW)new ShellLink();
-        try
+        if (string.Equals(Path.GetExtension(path), ".url", StringComparison.OrdinalIgnoreCase))
         {
-            ((IPersistFile)link).Load(path, 0);
-            var target = new StringBuilder(32768);
-            var arguments = new StringBuilder(32768);
-            link.GetPath(target, target.Capacity, IntPtr.Zero, 4);
-            link.GetArguments(arguments, arguments.Capacity);
-            var targetsCrimson = string.Equals(target.ToString(), GetPackagedAliasPath(), StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(target.ToString(), Environment.ProcessPath, StringComparison.OrdinalIgnoreCase);
-            return targetsCrimson && string.Equals(arguments.ToString(),
-                GameLaunchRequest.CreateCommandLineArgument(appName), StringComparison.Ordinal);
+            return OnSingleThreadedApartment(() =>
+            {
+                using var shortcut = ShellLinkInterop.CreateInternetShortcut();
+                shortcut.Load(path);
+                return Uri.TryCreate(shortcut.GetUrl(), UriKind.Absolute, out var uri) &&
+                    GameLaunchRequest.TryParse(uri, out var launched) &&
+                    string.Equals(launched, appName, StringComparison.Ordinal);
+            });
         }
-        finally
-        {
-            Marshal.FinalReleaseComObject(link);
-        }
+
+        using var link = ShellLinkInterop.Create();
+        link.Load(path);
+        return TargetsCrimson(link.GetPath()) && MatchesOwnedArguments(link.GetArguments(), appName);
     }
 
-    private Exception? TryDeleteFile(string path)
+    private static bool TargetsCrimson(string target) =>
+        string.Equals(target, GetPackagedAliasPath(), StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(target, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Accepts the current qualified command line and the unqualified Epic form written by older builds.</summary>
+    internal static bool MatchesOwnedArguments(string actual, string appName)
+    {
+        if (string.Equals(actual, GameLaunchRequest.CreateCommandLineArgument(appName), StringComparison.Ordinal))
+            return true;
+        var id = GameId.Parse(appName);
+        return id.ProviderId == GameId.LegacyProviderId &&
+            string.Equals(actual, GameLaunchRequest.CreateCommandLineArgument(id.LocalId), StringComparison.Ordinal);
+    }
+
+    // Epic keeps its historical icon names so existing shortcuts are not orphaned.
+    private static string GetIconFileName(GameId id) => id.ProviderId == GameId.LegacyProviderId
+        ? GameShortcutNaming.GetIconFileName(id.LocalId) : ProviderDataPaths.GameFileKey(id) + ".ico";
+
+    private Exception? TryDeleteFile(string path, string appName)
     {
         try
         {
@@ -150,25 +230,25 @@ public sealed class GameShortcutManager : IGameShortcutManager
         }
         catch (Exception ex)
         {
-            _log.Warning("Failed to remove shortcut artifact: {ErrorType}", ex.GetType().Name);
+            _log.Warning(ex, "Failed to remove shortcut artifact {Path} for {AppName}", path, appName);
             return ex;
         }
     }
 
-    private async Task<string> GetIconPathAsync(Game game, CancellationToken cancellationToken)
+    private async Task<string> GetIconPathAsync(LauncherGame game, CancellationToken cancellationToken)
     {
         var gameIconDirectory = Path.Combine(_iconDirectory, "games");
         Directory.CreateDirectory(gameIconDirectory);
-        var iconPath = Path.Combine(gameIconDirectory, GameShortcutNaming.GetIconFileName(game.AppName));
+        var iconPath = Path.Combine(gameIconDirectory, GetIconFileName(game.Id));
         if (File.Exists(iconPath))
             return iconPath;
 
         var imageUrl = FindImageUrl(game);
-        if (!string.IsNullOrWhiteSpace(imageUrl))
+        if (!string.IsNullOrWhiteSpace(imageUrl) && _policies.TryGetValue(game.Id.ProviderId, out var policy))
         {
             try
             {
-                var imageUri = EpicEndpointPolicy.RequireContentUri(imageUrl);
+                var imageUri = policy.RequireArtworkUri(imageUrl);
                 await using var source = await _httpClient.GetStreamAsync(imageUri, cancellationToken);
                 await CreateIconFileAsync(source, iconPath);
                 return iconPath;
@@ -206,15 +286,7 @@ public sealed class GameShortcutManager : IGameShortcutManager
         }
     }
 
-    private static string? FindImageUrl(Game game)
-    {
-        var images = game.Metadata?.KeyImages;
-        if (images is null)
-            return null;
-
-        return images.FirstOrDefault(image => image.Type == "DieselGameBoxTall")?.Url
-            ?? images.FirstOrDefault(image => image.Type == "DieselGameBox")?.Url;
-    }
+    private static string? FindImageUrl(LauncherGame game) => game.CoverImageUrl ?? game.LandscapeImageUrl;
 
     internal static async Task CreateIconFileAsync(Stream source, string path)
     {
@@ -295,32 +367,45 @@ public sealed class GameShortcutManager : IGameShortcutManager
         writer.Write(png);
     }
 
-    internal static void CreateShellLink(
-        string path,
-        Game game,
-        string iconPath,
-        bool? packaged = null)
+    /// <summary>
+    /// A <c>crimson:</c> protocol shortcut. It names no executable, so Windows never mistakes it for the
+    /// launcher's own Start menu entry.
+    /// </summary>
+    internal static void CreateInternetShortcut(string path, string appName, string iconPath)
     {
-        RequireAvailableShortcutPath(path, game.AppName);
-        IShellLinkW link = (IShellLinkW)new ShellLink();
-        try
+        RequireAvailableShortcutPath(path, appName);
+        OnSingleThreadedApartment(() =>
         {
-            if (packaged ?? IsPackaged())
-                link.SetPath(GetPackagedAliasPath());
-            else
-                link.SetPath(Environment.ProcessPath ?? throw new InvalidOperationException("Executable path is unavailable."));
-            link.SetArguments(GameLaunchRequest.CreateCommandLineArgument(game.AppName));
-
-
-            link.SetDescription(UiStrings.Format(UiStrings.ShortcutDescriptionFormat, game.AppTitle));
+            using var shortcut = ShellLinkInterop.CreateInternetShortcut();
+            shortcut.SetUrl(GameLaunchRequest.CreateProtocolUri(appName).AbsoluteUri);
             if (!string.IsNullOrEmpty(iconPath))
-                link.SetIconLocation(iconPath, 0);
-            ((IPersistFile)link).Save(path, true);
-        }
-        finally
+                shortcut.SetIconLocation(iconPath, 0);
+            shortcut.Save(path);
+            return true;
+        });
+    }
+
+    /// <summary>
+    /// The Internet shortcut object is apartment-threaded and its interfaces have no registered proxies, so it
+    /// must be created and used on a single-threaded apartment; callers here run on the thread pool.
+    /// </summary>
+    private static T OnSingleThreadedApartment<T>(Func<T> action)
+    {
+        if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+            return action();
+
+        T result = default!;
+        Exception? error = null;
+        var thread = new Thread(() =>
         {
-            Marshal.FinalReleaseComObject(link);
-        }
+            try { result = action(); }
+            catch (Exception ex) { error = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (error is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
+        return result;
     }
 
     internal static string GetPackagedAliasPath() => Path.Combine(
@@ -329,7 +414,7 @@ public sealed class GameShortcutManager : IGameShortcutManager
         "WindowsApps",
         "crimson.exe");
 
-    private static bool IsPackaged()
+    internal static bool IsPackaged()
     {
         try
         {
@@ -340,34 +425,5 @@ public sealed class GameShortcutManager : IGameShortcutManager
         {
             return false;
         }
-    }
-
-    [ComImport]
-    [Guid("00021401-0000-0000-C000-000000000046")]
-    private class ShellLink;
-
-    [ComImport]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    [Guid("000214F9-0000-0000-C000-000000000046")]
-    private interface IShellLinkW
-    {
-        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int maxPath, IntPtr findData, uint flags);
-        void GetIDList(out IntPtr idList);
-        void SetIDList(IntPtr idList);
-        void GetDescription(IntPtr name, int maxName);
-        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string name);
-        void GetWorkingDirectory(IntPtr directory, int maxPath);
-        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string directory);
-        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder arguments, int maxPath);
-        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string arguments);
-        void GetHotkey(out short hotkey);
-        void SetHotkey(short hotkey);
-        void GetShowCmd(out int showCommand);
-        void SetShowCmd(int showCommand);
-        void GetIconLocation(IntPtr iconPath, int iconPathLength, out int iconIndex);
-        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string iconPath, int iconIndex);
-        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
-        void Resolve(IntPtr window, uint flags);
-        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
     }
 }

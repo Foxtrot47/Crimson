@@ -1,6 +1,7 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using Crimson.Core;
 using Crimson.Models;
+using Crimson.Providers;
 using Crimson.Utils;
 using Serilog;
 
@@ -9,8 +10,8 @@ namespace Crimson.Tests;
 public sealed class GameShortcutManagerTests
 {
     [Theory]
-    [InlineData("Game/Name", "Game_Name.lnk")]
-    [InlineData("...", "Epic Game.lnk")]
+    [InlineData("Game/Name", "Game_Name.url")]
+    [InlineData("...", "Game.url")]
     public void ShortcutFileNameIsSafe(string title, string expected)
     {
         Assert.Equal(expected, GameShortcutNaming.GetShortcutFileName(title));
@@ -42,50 +43,100 @@ public sealed class GameShortcutManagerTests
     }
 
     [Fact]
-    public void ShellLinkCanBeCreated()
+    public void GameShortcutLaunchesThroughTheProtocolWithoutNamingCrimsonExe()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"crimson-{Guid.NewGuid():N}.lnk");
-        var game = new Game
-        {
-            AppName = "TestGame",
-            AppTitle = "Test Game",
-            AssetInfos = null!,
-            Metadata = null!
-        };
+        var path = Path.Combine(Path.GetTempPath(), $"crimson-{Guid.NewGuid():N}.url");
+        // A non-ASCII profile folder must survive the round trip.
+        const string iconPath = "C:\\Users\\Jösé\\Icons\\TestGame.ico";
 
         try
         {
-            GameShortcutManager.CreateShellLink(path, game, "C:\\Icons\\TestGame.ico", packaged: true);
-            Assert.True(File.Exists(path));
+            GameShortcutManager.CreateInternetShortcut(path, "epic:TestGame", iconPath);
 
-            var shellType = Type.GetTypeFromProgID("WScript.Shell");
-            Assert.NotNull(shellType);
-            dynamic shell = Activator.CreateInstance(shellType)!;
+            var text = File.ReadAllText(path);
+            Assert.Contains("URL=crimson://launch", text);
+            Assert.DoesNotContain(".exe", text, StringComparison.OrdinalIgnoreCase);
+            var shell = Type.GetTypeFromProgID("WScript.Shell")!;
+            dynamic host = Activator.CreateInstance(shell)!;
             try
             {
-                dynamic shortcut = shell.CreateShortcut(path);
-                try
-                {
-                    Assert.Equal(GameShortcutManager.GetPackagedAliasPath(), (string)shortcut.TargetPath);
-                    Assert.Equal("--launch-game=TestGame", (string)shortcut.Arguments);
-                    Assert.StartsWith("C:\\Icons\\TestGame.ico", (string)shortcut.IconLocation);
-                }
-                finally
-                {
-                    if (Marshal.IsComObject(shortcut))
-                        Marshal.FinalReleaseComObject(shortcut);
-                }
+                dynamic shortcut = host.CreateShortcut(path);
+                Assert.True(GameLaunchRequest.TryParse(new Uri((string)shortcut.TargetPath), out var appName));
+                Assert.Equal("epic:TestGame", appName);
+                Marshal.FinalReleaseComObject(shortcut);
             }
             finally
             {
-                if (Marshal.IsComObject(shell))
-                    Marshal.FinalReleaseComObject(shell);
+                Marshal.FinalReleaseComObject(host);
             }
+            Assert.Equal(iconPath, IconOf(path));
         }
         finally
         {
             File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void LegacyExecutableShortcutsAreRewrittenAsProtocolShortcuts()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"crimson-shortcuts-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var legacy = Path.Combine(root, "Test Game (ubisoft).lnk");
+        var unqualifiedEpic = Path.Combine(root, "Old Epic.lnk");
+        var unrelated = Path.Combine(root, "Other.lnk");
+        LegacyShortcut.Create(legacy, "ubisoft:5408", packaged: false, iconPath: "C:\\Icons\\game.ico");
+        LegacyShortcut.Create(unqualifiedEpic, "TestGame");
+        using (var other = ShellLinkInterop.Create())
+        {
+            other.SetPath(Path.Combine(Environment.SystemDirectory, "notepad.exe"));
+            other.SetArguments(GameLaunchRequest.CreateCommandLineArgument("ubisoft:5408"));
+            other.Save(unrelated);
+        }
+        using var client = new HttpClient();
+        using var logger = new LoggerConfiguration().CreateLogger();
+        var manager = new GameShortcutManager(client, logger, root, root, Path.Combine(root, "icons"));
+
+        try
+        {
+            manager.UpgradeLegacyShortcuts(root);
+
+            Assert.False(File.Exists(legacy));
+            Assert.False(File.Exists(unqualifiedEpic));
+            Assert.True(File.Exists(unrelated));
+            Assert.Equal("C:\\Icons\\game.ico", IconOf(Path.ChangeExtension(legacy, ".url")));
+            // The rewritten shortcuts belong to their games: uninstalling removes them.
+            manager.Remove(new LauncherGame { Id = new GameId("ubisoft", "5408"), AppTitle = "Test Game" });
+            manager.Remove(new LauncherGame { Id = new GameId("epic", "TestGame"), AppTitle = "Old Epic" });
+            Assert.Equal([unrelated], Directory.EnumerateFiles(root));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>The icon Explorer reads: the Unicode section (UTF-7 encoded) when present, else the ANSI one.</summary>
+    private static string? IconOf(string urlPath)
+    {
+        var lines = File.ReadAllLines(urlPath);
+        string? Read(string section)
+        {
+            var inSection = false;
+            foreach (var line in lines)
+            {
+                if (line.StartsWith('['))
+                    inSection = line == $"[{section}]";
+                else if (inSection && line.StartsWith("IconFile=", StringComparison.Ordinal))
+                    return line["IconFile=".Length..];
+            }
+            return null;
+        }
+#pragma warning disable SYSLIB0001 // The shell stores Unicode .url values as UTF-7.
+        return Read("InternetShortcut.W") is { } unicode
+            ? System.Text.Encoding.UTF7.GetString(System.Text.Encoding.ASCII.GetBytes(unicode))
+            : Read("InternetShortcut");
+#pragma warning restore SYSLIB0001
     }
 
     [Fact]
@@ -95,12 +146,10 @@ public sealed class GameShortcutManagerTests
         var desktopDirectory = Path.Combine(root, "desktop");
         var startMenuDirectory = Path.Combine(root, "start");
         var iconDirectory = Path.Combine(root, "icons");
-        var game = new Game
+        var game = new LauncherGame
         {
-            AppName = "TestGame",
+            Id = new GameId("epic", "TestGame"),
             AppTitle = "Test Game",
-            AssetInfos = null!,
-            Metadata = null!
         };
         var shortcutName = GameShortcutNaming.GetShortcutFileName(game.AppTitle);
         var desktopShortcut = Path.Combine(desktopDirectory, shortcutName);
@@ -108,14 +157,14 @@ public sealed class GameShortcutManagerTests
         var iconPath = Path.Combine(
             iconDirectory,
             "games",
-            GameShortcutNaming.GetIconFileName(game.AppName));
+            GameShortcutNaming.GetIconFileName(game.Id.LocalId));
         var unrelatedShortcut = Path.Combine(startMenuDirectory, "Other Game.lnk");
 
         Directory.CreateDirectory(desktopDirectory);
         Directory.CreateDirectory(startMenuDirectory);
         Directory.CreateDirectory(Path.GetDirectoryName(iconPath)!);
-        GameShortcutManager.CreateShellLink(desktopShortcut, game, iconPath, packaged: true);
-        GameShortcutManager.CreateShellLink(startMenuShortcut, game, iconPath, packaged: true);
+        GameShortcutManager.CreateInternetShortcut(desktopShortcut, game.AppName, iconPath);
+        GameShortcutManager.CreateInternetShortcut(startMenuShortcut, game.AppName, iconPath);
         File.WriteAllText(iconPath, string.Empty);
         File.WriteAllText(unrelatedShortcut, string.Empty);
 
