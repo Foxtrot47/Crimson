@@ -92,6 +92,15 @@ public sealed class UpdaterTests : IDisposable
         Assert.Null(GitHubReleaseSource.Parse(ReleaseJson(flaw), "Foxtrot47/Crimson"));
 
     [Fact]
+    public void ReleaseNotesLoseTheirMarkdownMarkers()
+    {
+        var plain = GitHubReleaseSource.ToPlainText(
+            "Intro with **bold** and `code`.\r\n\r\n\r\n### Group\r\n\r\n- first\r\n- second\r\n");
+
+        Assert.Equal("Intro with bold and code.\n\nGroup\n\n• first\n• second", plain);
+    }
+
+    [Fact]
     public void ChecksumsAreMatchedByExactFileName()
     {
         var hash = new string('a', 64);

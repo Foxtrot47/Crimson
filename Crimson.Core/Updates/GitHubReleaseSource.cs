@@ -65,10 +65,29 @@ public sealed partial class GitHubReleaseSource : IUpdateSource
         var page = TryTrusted(release.PageUrl, out var pageUrl)
             ? pageUrl
             : new Uri($"https://github.com/{repository}/releases/tag/{Uri.EscapeDataString(release.TagName!)}");
-        var notes = (release.Body ?? string.Empty).Trim();
+        var notes = ToPlainText(release.Body ?? string.Empty);
         if (notes.Length > MaxNotesLength) notes = notes[..MaxNotesLength].TrimEnd() + "…";
         return new UpdateRelease(version, notes, page, archiveName, archiveUrl, archive.Size, checksumsUrl);
     }
+
+    /// <summary>Release notes are Markdown; Settings shows them as plain text, so drop the markers that would otherwise show.</summary>
+    internal static string ToPlainText(string markdown)
+    {
+        var lines = new List<string>();
+        foreach (var raw in markdown.Replace("\r\n", "\n").Split('\n'))
+        {
+            var line = raw.TrimEnd().Replace("**", string.Empty).Replace("`", string.Empty);
+            var heading = HeadingMarker().Match(line);
+            if (heading.Success) line = line[heading.Length..];
+            else if (line.StartsWith("- ", StringComparison.Ordinal)) line = "• " + line[2..];
+            if (line.Length == 0 && lines.Count > 0 && lines[^1].Length == 0) continue;
+            lines.Add(line);
+        }
+        return string.Join('\n', lines).Trim();
+    }
+
+    [GeneratedRegex(@"^#{1,6}\s+")]
+    private static partial Regex HeadingMarker();
 
     private static GitHubAsset? FindAsset(IEnumerable<GitHubAsset>? assets, string name) =>
         assets?.FirstOrDefault(asset => string.Equals(asset.Name, name, StringComparison.Ordinal));
