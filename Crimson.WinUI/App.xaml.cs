@@ -160,7 +160,9 @@ namespace Crimson
                     provider.GetRequiredService<SettingsManager>(),
                     provider.GetRequiredService<UpdateGate>().GetBlock));
                 services.AddEpicLauncher();
+                services.AddSingleton<ILauncherFrontend, EpicFrontend>();
                 services.AddUbisoftLauncher(GetAppDataPath());
+                services.AddSingleton<ILauncherFrontend, UbisoftFrontend>();
                 services.AddSingleton<LauncherRegistry>(provider => new LauncherRegistry(
                     provider.GetServices<ILauncherProvider>()));
                 services.AddSingleton<LauncherFrontendRegistry>();

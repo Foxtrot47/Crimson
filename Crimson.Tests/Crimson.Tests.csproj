@@ -37,8 +37,6 @@
 
   <!-- Platform implementations remain linked until they have portable substitutes. -->
   <ItemGroup>
-    <Compile Include="..\Crimson.WinUI\Providers\Ubisoft\UbisoftRuntime.cs" Link="Production\Providers\Ubisoft\UbisoftRuntime.cs" />
-    <Compile Include="..\Crimson.WinUI\Providers\Ubisoft\UbisoftProcess.cs" Link="Production\Providers\Ubisoft\UbisoftProcess.cs" />
     <Compile Include="..\Crimson.WinUI\Core\WindowSizeConstraints.cs" Link="Production\Core\WindowSizeConstraints.cs" />
   </ItemGroup>
 

@@ -190,7 +190,7 @@ declined or fails to open, the overlay says so and offers **Try again**. **Cance
 with the setup not applied. The overlay is a popup, not a ContentDialog, so it can appear over the game
 properties dialog that Move, Repair and Uninstall start from.
 
-The WinUI `UbisoftSystemSetup` starts `Crimson.exe --ubisoft-system-setup <pipe> <parent-pid> <image>`
+The Windows `UbisoftSystemSetup` starts the running app as `<app>.exe --ubisoft-system-setup <pipe> <parent-pid> <image>`
 with `runas`. No request or result is written to disk. The elevated helper creates a one-use pipe,
 accepts only the exact Crimson process that started it (client PID and image path), receives the request
 over that pipe and returns the result the same way. `Program.Main` handles the switch before any window or
