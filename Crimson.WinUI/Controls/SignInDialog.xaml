@@ -56,5 +56,22 @@
             Grid.Row="1"
             BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
             BorderThickness="0,1,0,0" />
+        <Grid
+            x:Name="LoadingPanel"
+            Grid.Row="1"
+            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+            BorderThickness="0,1,0,0"
+            Visibility="Collapsed">
+            <StackPanel
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="12">
+                <ProgressRing
+                    Width="40"
+                    Height="40"
+                    IsActive="True" />
+                <TextBlock HorizontalAlignment="Center" Text="{x:Bind strings:UiStrings.LoadingThreeDots}" />
+            </StackPanel>
+        </Grid>
     </Grid>
 </ContentDialog>

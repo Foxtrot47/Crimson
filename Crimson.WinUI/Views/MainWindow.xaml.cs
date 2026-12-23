@@ -1154,8 +1154,14 @@ public sealed partial class MainWindow : Window
             RefreshTrayMenu();
             // A status change before the frame was ready would otherwise leave an empty window.
             if (ContentFrame.Content is null) ShowLibrary();
-            if (status == AuthenticationStatus.LoggedIn && _signInProviderId == providerId)
-                _signInDialog?.Hide();
+            if (status == AuthenticationStatus.LoggedIn && _signInProviderId == providerId &&
+                _signInDialog is { } dialog)
+            {
+                // The dialog stays up until the library is in, so games do not appear one batch at a time.
+                dialog.ShowLibraryLoading();
+                await _libraryManager.LoadSignedInLibrary(providerId);
+                dialog.Hide();
+            }
             if (status == AuthenticationStatus.LoggedOut) CloseSignedOutPrompts(providerId);
             if (status is AuthenticationStatus.LoggedIn or AuthenticationStatus.LoggedOut or AuthenticationStatus.LoginFailed)
             {

@@ -54,7 +54,8 @@ timed). The gateway has no developer, publisher, genre or screenshot fields, so 
 from the configuration's `installer.publisher`. Most manifests carry no version string; the installed
 build shows the first 12 hex digits of the manifest ID.
 
-A cold start uses the cache.
+A cold start uses the cache. An interactive sign-in waits for the live list instead, with the dialog still
+open, and falls back to the cache when the service cannot be reached.
 
 | Product | Library state |
 | --- | --- |

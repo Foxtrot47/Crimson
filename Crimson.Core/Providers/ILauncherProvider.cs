@@ -42,6 +42,13 @@ public interface ILauncherLibrary
     event Action<IEnumerable<LauncherGame>>? LibraryUpdated;
     event Action<LauncherGame>? GameStatusUpdated;
     Task<IEnumerable<LauncherGame>> GetLibraryData(bool forceUpdate = false);
+
+    /// <summary>
+    /// The library as it stands once nothing is left to arrive. A provider that shows a cached list and replaces it
+    /// later overrides this to wait for the replacement.
+    /// </summary>
+    Task<IEnumerable<LauncherGame>> GetSettledLibraryData() => GetLibraryData();
+
     LauncherGame? GetGameInfo(string appName);
     List<LauncherGame> GetDlcsForGame(string appName);
     Task<bool> LaunchApp(string appName);

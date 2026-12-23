@@ -641,7 +641,7 @@
   </data>
   <data name="LoadingThreeDots" xml:space="preserve">
     <value>Loading...</value>
-    <comment>Used by: Crimson.WinUI/Views/LibraryPage.xaml</comment>
+    <comment>Used by: Crimson.WinUI/Views/LibraryPage.xaml, Crimson.WinUI/Controls/SignInDialog.xaml</comment>
   </data>
   <data name="LoginFailed" xml:space="preserve">
     <value>Login failed</value>

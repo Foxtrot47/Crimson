@@ -128,6 +128,20 @@ public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGame
         return Publish();
     }
 
+    public async Task<IEnumerable<LauncherGame>> GetSettledLibraryData()
+    {
+        try
+        {
+            return await GetLibraryData(forceUpdate: true);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            _log.Warning("Ubisoft: ownership could not be fetched, showing the cached library ({ErrorType})",
+                error.GetType().Name);
+            return await GetLibraryData();
+        }
+    }
+
     private bool IsStale() => _ownership.RefreshedAt is not { } refreshed || DateTimeOffset.UtcNow - refreshed > RefreshInterval;
 
     private async Task<IReadOnlyList<UbisoftOwnedProduct>> RefreshOwnershipAsync(UbisoftSession session)

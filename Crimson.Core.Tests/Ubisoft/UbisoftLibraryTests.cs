@@ -252,6 +252,32 @@ public class UbisoftLibraryTests
     }
 
     [Fact]
+    public async Task TheSettledLibraryWaitsForUbisoftInsteadOfShowingTheCachedList()
+    {
+        await using var fixture = await Fixture.Create();
+        fixture.Products = () => [Product(1, config: GameConfig)];
+        await fixture.Library.GetLibraryData();
+
+        fixture.Reset();
+        fixture.Products = () => [Product(1, config: GameConfig), Product(2, config: GameConfig)];
+
+        Assert.Equal(2, (await fixture.Library.GetSettledLibraryData()).Count());
+    }
+
+    [Fact]
+    public async Task TheSettledLibraryFallsBackToTheCachedListWhenUbisoftCannotBeReached()
+    {
+        await using var fixture = await Fixture.Create();
+        fixture.Products = () => [Product(1, config: GameConfig)];
+        await fixture.Library.GetLibraryData();
+
+        fixture.Reset();
+        fixture.FetchOverride = _ => Task.FromException<IReadOnlyList<UbisoftOwnedProduct>>(new IOException());
+
+        Assert.Equal("ubisoft:1", Assert.Single(await fixture.Library.GetSettledLibraryData()).AppName);
+    }
+
+    [Fact]
     public async Task ARenewedSessionKeepsTheLibraryLoadedForTheSameAccount()
     {
         await using var fixture = await Fixture.Create();

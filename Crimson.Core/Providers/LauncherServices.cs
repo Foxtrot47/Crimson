@@ -188,7 +188,8 @@ public sealed class LauncherLibrary : ILauncherLibrary
 
     public async Task<IEnumerable<LauncherGame>> GetLibraryData(bool forceUpdate = false)
     {
-        await Task.WhenAll(_registry.Providers.Select(provider => Refresh(provider, forceUpdate)));
+        await Task.WhenAll(_registry.Providers.Select(provider =>
+            Refresh(provider, library => library.GetLibraryData(forceUpdate))));
         lock (_gate) return Snapshot();
     }
 
@@ -196,11 +197,16 @@ public sealed class LauncherLibrary : ILauncherLibrary
     public async Task<IEnumerable<LauncherGame>> GetLibraryDataFor(string providerId)
     {
         var provider = _registry.Get(providerId);
-        await Refresh(provider, forceUpdate: false);
+        await Refresh(provider, library => library.GetLibraryData());
         lock (_gate) return Snapshot();
     }
 
-    private async Task Refresh(ILauncherProvider provider, bool forceUpdate)
+    /// <summary>The load behind an interactive sign-in: no game of this store is still on its way when it ends.</summary>
+    public Task LoadSignedInLibrary(string providerId) =>
+        Refresh(_registry.Get(providerId), library => library.GetSettledLibraryData());
+
+    private async Task Refresh(ILauncherProvider provider,
+        Func<ILauncherLibrary, Task<IEnumerable<LauncherGame>>> load)
     {
         await _refreshGates[provider.Id].WaitAsync();
         int session;
@@ -208,7 +214,7 @@ public sealed class LauncherLibrary : ILauncherLibrary
         try
         {
             if (provider.Authentication.AuthenticationStatus != AuthenticationStatus.LoggedIn) return;
-            var games = ValidateGames(provider, await provider.Library.GetLibraryData(forceUpdate));
+            var games = ValidateGames(provider, await load(provider.Library));
             PublishGames(provider, games, expectedSession: session);
         }
         catch (Exception ex)

@@ -44,6 +44,16 @@ public sealed partial class SignInDialog : ContentDialog
         ViewHost.Child = null;
     }
 
+    /// <summary>Replaces the finished sign-in view with a progress state of the same size.</summary>
+    public void ShowLibraryLoading()
+    {
+        LoadingPanel.Width = ViewHost.ActualWidth;
+        LoadingPanel.Height = ViewHost.ActualHeight;
+        EndSignIn();
+        ViewHost.Visibility = Visibility.Collapsed;
+        LoadingPanel.Visibility = Visibility.Visible;
+    }
+
     private void Start()
     {
         var size = _view.PreferredSize;
