@@ -14,7 +14,6 @@ using Crimson.Updates;
 using Crimson.Utils;
 using Crimson.ViewModels;
 using Crimson.Views;
-using Crimson.WinUI.Core;
 using H.NotifyIcon;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;

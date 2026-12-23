@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Crimson.Core;
-using Crimson.WinUI.Core;
 
 namespace Crimson.Tests;
 
