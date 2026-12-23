@@ -63,6 +63,7 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
 
         _authManager.AuthStatusChanged += OnAuthStatusChanged;
         _libraryManager.LibraryUpdated += OnLibraryUpdated;
+        _libraryManager.GamesAdded += OnGamesAdded;
         _libraryManager.GameFailed += ShowLaunchFailure;
         _tray = new TrayIconService(ShowFromTray, ExitApplication, LaunchGameFromTray);
         _operationErrors = new OperationErrorPresenter(
@@ -257,6 +258,18 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
         });
     }
 
+    private void OnGamesAdded(IReadOnlyList<LauncherGame> games)
+    {
+        var accountGeneration = _libraryManager.AccountGeneration;
+        if (LibraryNotification.ForAddedGames(games) is not { } notification) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            // The account may have changed while this was queued.
+            if (accountGeneration == _libraryManager.AccountGeneration)
+                CrimsonServices.Get<NotificationService>().Show(notification);
+        });
+    }
+
     private void DownloadBar_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (e.Source is Visual visual &&
@@ -343,6 +356,7 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
     {
         _authManager.AuthStatusChanged -= OnAuthStatusChanged;
         _libraryManager.LibraryUpdated -= OnLibraryUpdated;
+        _libraryManager.GamesAdded -= OnGamesAdded;
         _libraryManager.GameFailed -= ShowLaunchFailure;
         _tray.Dispose();
         _operationErrors.Dispose();

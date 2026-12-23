@@ -74,6 +74,11 @@
     <!-- Row 3: pages. -->
     <ContentControl x:Name="ContentHost" Grid.Row="1" />
 
+    <controls:NotificationHost Grid.Row="1"
+                               Margin="0,8,16,0"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Top" />
+
     <!-- Row 4: current download bar, visible only while something is transferring. -->
     <Border x:Name="DownloadBar"
             Grid.Row="2"

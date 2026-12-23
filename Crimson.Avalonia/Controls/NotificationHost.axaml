@@ -1,0 +1,19 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             x:Class="Crimson.Avalonia.Controls.NotificationHost">
+  <!-- A native popup: embedded store pages are separate windows that would cover an in-tree overlay. -->
+  <Popup x:Name="NotificationPopup"
+         IsLightDismissEnabled="False"
+         Placement="BottomEdgeAlignedRight"
+         ShouldUseOverlayLayer="False">
+    <Border x:Name="Surface"
+            Width="360"
+            Background="{arc:ArcDesignTokenResource SurfaceRaised}"
+            CornerRadius="14">
+      <arc:Alert x:Name="Message" IsDismissible="True">
+        <TextBlock x:Name="Detail" TextWrapping="Wrap" />
+      </arc:Alert>
+    </Border>
+  </Popup>
+</UserControl>
