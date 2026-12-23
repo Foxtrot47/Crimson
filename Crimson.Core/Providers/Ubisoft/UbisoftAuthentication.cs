@@ -136,11 +136,7 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
             ClearPendingSignIn();
             log?.Information("Ubisoft: two-factor sign-in completed; account remembered={Remembered}", _remember);
         }
-        catch
-        {
-            ClearPendingSignIn();
-            throw;
-        }
+        // A rejected code keeps the challenge so another can be tried; closing the dialog drops it.
         finally { _gate.Release(); }
     }
     /// <summary>

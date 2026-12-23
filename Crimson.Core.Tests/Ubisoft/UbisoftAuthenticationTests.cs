@@ -55,6 +55,25 @@ public class UbisoftAuthenticationTests
         }
     }
     [Fact]
+    public async Task ARejectedTwoFactorCodeCanBeRetried()
+    {
+        var responses = new Queue<HttpResponseMessage>([
+            Json(new { twoFactorAuthenticationTicket = "challenge" }),
+            new HttpResponseMessage(HttpStatusCode.Unauthorized),
+            Json(SessionPayload())
+        ]);
+        var store = new MemoryStore();
+        var auth = new UbisoftAuthentication(
+            new UbisoftApi(new HttpClient(new Handler(_ => Task.FromResult(responses.Dequeue())))), store);
+
+        Assert.True(await auth.SignIn("player@example.test", "pw", remember: true));
+        await Assert.ThrowsAsync<UbisoftApiException>(() => auth.CompleteTwoFactor("000000"));
+        await auth.CompleteTwoFactor("123456");
+
+        Assert.Equal(AuthenticationStatus.LoggedIn, auth.AuthenticationStatus);
+        Assert.Equal("player@example.test", store.Session!.Email);
+    }
+    [Fact]
     public async Task NonRememberedLoginDeletesOldAccountAndLogoutClearsMemory()
     {
         var store = new MemoryStore();
