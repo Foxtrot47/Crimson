@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using Crimson.Avalonia.Services;
+using Crimson.Avalonia.Views;
 using Crimson.Core;
 using Crimson.Models;
 using Crimson.Providers;
@@ -20,7 +21,7 @@ public partial class AppInstallDialog : UserControl
     private readonly LauncherInstaller _installs;
     private readonly ILogger _log;
     private CancellationTokenSource? _initializationCancellation;
-    private Window? _hostWindow;
+    private MainWindow? _owner;
 
     public AppInstallDialogViewModel ViewModel { get; }
 
@@ -38,26 +39,16 @@ public partial class AppInstallDialog : UserControl
         ViewModel.FolderPickerRequested += ShowFolderPickerAsync;
     }
 
-    public async Task ShowAsync(LauncherGame game, Window owner)
+    public async Task ShowAsync(LauncherGame game, MainWindow owner)
     {
         var cancellation = new CancellationTokenSource();
         var previous = Interlocked.Exchange(ref _initializationCancellation, cancellation);
         previous?.Cancel();
         previous?.Dispose();
 
-        var window = new Window
-        {
-            Title = UiStrings.InstallationOptions,
-            Width = 900,
-            Height = 720,
-            MinWidth = 800,
-            MinHeight = 600,
-            ShowInTaskbar = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Content = this
-        };
-        _hostWindow = window;
-        window.Closed += (_, _) => ViewModel.InvalidateInitialization();
+        _owner = owner;
+        // The dialog host does not limit its height; without this, alerts push the title off the window.
+        Layout.MaxHeight = owner.Bounds.Height - 200;
 
         Task initialization = Task.CompletedTask;
         try
@@ -68,7 +59,7 @@ public partial class AppInstallDialog : UserControl
                 game.AppName);
 
             await _dialogs.ShowAsync(
-                async () => await window.ShowDialog(owner),
+                () => owner.ShowModalAsync(UiStrings.InstallationOptions, this),
                 cancellation.Token);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -81,9 +72,7 @@ public partial class AppInstallDialog : UserControl
         }
         finally
         {
-            _hostWindow = null;
-            if (window.IsVisible)
-                window.Close();
+            _owner = null;
 
             if (ReferenceEquals(
                     Interlocked.CompareExchange(ref _initializationCancellation, null, cancellation),
@@ -121,7 +110,7 @@ public partial class AppInstallDialog : UserControl
     private void OnRequestClose()
     {
         _initializationCancellation?.Cancel();
-        _hostWindow?.Close();
+        _owner?.CloseModal();
     }
 
     private async Task<string> ShowFolderPickerAsync()

@@ -121,7 +121,7 @@ public partial class LibraryPage : UserControl, INavigationAware
 
     private async Task ShowInstallDialogAsync(LauncherGame game)
     {
-        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        if (TopLevel.GetTopLevel(this) is not MainWindow owner) return;
 
         var dialog = new AppInstallDialog();
         try

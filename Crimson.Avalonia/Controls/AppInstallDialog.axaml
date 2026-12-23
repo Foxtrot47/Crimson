@@ -2,51 +2,44 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              xmlns:controls="using:Crimson.Avalonia.Controls"
-             xmlns:conv="using:Avalonia.Data.Converters"
              xmlns:loc="using:Crimson.Avalonia.Localization"
              xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
              xmlns:models="using:Crimson.Models"
              xmlns:vm="using:Crimson.ViewModels"
              x:Class="Crimson.Avalonia.Controls.AppInstallDialog"
              x:DataType="vm:AppInstallDialogViewModel">
-  <Border Padding="24"
-          Background="{arc:ArcDesignTokenResource Surface}"
-          BorderBrush="{arc:ArcDesignTokenResource Border}"
-          BorderThickness="1">
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-      <StackPanel MaxWidth="760" Spacing="20">
-        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-          <Border Width="64"
-                  Height="64"
-                  Background="{arc:ArcDesignTokenResource SurfaceMuted}"
-                  ClipToBounds="True"
-                  CornerRadius="6">
-            <controls:RemoteImage Source="{Binding GameImageUrl}" />
-          </Border>
-          <StackPanel Grid.Column="1" VerticalAlignment="Center">
-            <TextBlock FontSize="24" FontWeight="SemiBold" Text="{Binding GameTitle}" />
-            <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"
-                       Text="{loc:Loc InstallationOptions}" />
-          </StackPanel>
-          <arc:Button Grid.Column="2"
-                      Command="{Binding CloseDialogCommand}"
-                      ToolTip.Tip="{loc:Loc Close}"
-                      Variant="Ghost">
-            <lucide:LucideIcon Kind="X" Size="16" />
-          </arc:Button>
-        </Grid>
+  <Grid x:Name="Layout" RowDefinitions="Auto,*,Auto" RowSpacing="16">
+    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+      <Border Width="48"
+              Height="64"
+              Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+              ClipToBounds="True"
+              CornerRadius="6">
+        <controls:RemoteImage DecodeWidth="96" Source="{Binding GameImageUrl}" />
+      </Border>
+      <TextBlock Grid.Column="1"
+                 VerticalAlignment="Center"
+                 FontSize="20"
+                 FontWeight="SemiBold"
+                 Text="{Binding GameTitle}"
+                 TextWrapping="Wrap" />
+    </Grid>
 
+    <ScrollViewer Grid.Row="1"
+                  HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="0,0,16,0" Spacing="20">
         <StackPanel Spacing="8">
           <TextBlock FontWeight="SemiBold" Text="{loc:Loc InstallLocation}" />
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-            <lucide:LucideIcon Kind="FolderOpen" Size="16" VerticalAlignment="Center" />
-            <arc:Input Grid.Column="1"
-                       IsReadOnly="True"
-                       Text="{Binding InstallLocation, Mode=TwoWay}" />
-            <arc:Button Grid.Column="2"
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <arc:Input IsReadOnly="True" Text="{Binding InstallLocation, Mode=TwoWay}" />
+            <arc:Button Grid.Column="1"
                         Command="{Binding SelectLocationCommand}"
-                        Content="{loc:Loc BrowseFiles}"
-                        Variant="Secondary" />
+                        Variant="Secondary">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <lucide:LucideIcon Kind="FolderOpen" Size="14" />
+                <TextBlock Text="{loc:Loc BrowseFiles}" />
+              </StackPanel>
+            </arc:Button>
           </Grid>
 
           <StackPanel IsVisible="{Binding IsDriveSpaceVisible}" Orientation="Horizontal" Spacing="8">
@@ -54,7 +47,7 @@
                           Maximum="100"
                           VerticalAlignment="Center"
                           Value="{Binding DriveSpaceUsagePercent}" />
-            <TextBlock VerticalAlignment="Center">
+            <TextBlock VerticalAlignment="Center" Foreground="{arc:ArcDesignTokenResource TextSecondary}">
               <Run Text="{Binding DriveSpaceAvailable}" />
               <Run Text="{loc:Loc AvailableOf}" />
               <Run Text="{Binding DriveTotalSpace}" />
@@ -62,78 +55,96 @@
           </StackPanel>
         </StackPanel>
 
-        <StackPanel Spacing="8">
+        <StackPanel IsVisible="{Binding SupportsShortcuts}" Spacing="8">
           <TextBlock FontWeight="SemiBold" Text="{loc:Loc Shortcuts}" />
           <arc:Checkbox Content="{loc:Loc CreateStartMenuShortcut}" IsChecked="{Binding CreateStartMenuShortcut}" />
           <arc:Checkbox Content="{loc:Loc CreateDesktopShortcut}" IsChecked="{Binding CreateDesktopShortcut}" />
         </StackPanel>
 
-        <StackPanel IsVisible="{Binding IsLoadingContent, Converter={x:Static conv:BoolConverters.Not}}"
-                    Spacing="8">
+        <StackPanel IsVisible="{Binding !IsLoadingContent}" Spacing="8">
           <TextBlock FontWeight="SemiBold" Text="{loc:Loc ContentToInstall}" />
-
-          <Grid MaxWidth="420" HorizontalAlignment="Left" ColumnDefinitions="24,Auto,Auto" ColumnSpacing="8">
-            <arc:Checkbox IsChecked="True" IsEnabled="False" />
-            <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{loc:Loc BaseGame}" />
-            <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding BaseGameSize}" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <arc:Checkbox Content="{loc:Loc BaseGame}" IsChecked="True" IsEnabled="False" />
+            <TextBlock Grid.Column="1"
+                       VerticalAlignment="Center"
+                       Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                       Text="{Binding BaseGameSize}" />
           </Grid>
-
           <ItemsControl IsVisible="{Binding HasDlcs}" ItemsSource="{Binding AvailableDlcs}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="models:DlcOption">
-                <Grid Margin="0,4,0,0" MaxWidth="420" HorizontalAlignment="Left" ColumnDefinitions="24,*" ColumnSpacing="8">
-                  <arc:Checkbox IsChecked="{Binding IsSelected}" />
-                  <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding Title}" />
-                </Grid>
+                <arc:Checkbox Margin="0,0,0,8" Content="{Binding Title}" IsChecked="{Binding IsSelected}" />
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </StackPanel>
 
-        <StackPanel IsVisible="{Binding IsLoadingContent}"
-                    HorizontalAlignment="Center"
-                    Spacing="8">
-          <arc:ArcSpinner Width="32" Height="32" HorizontalAlignment="Center" />
-          <TextBlock HorizontalAlignment="Center" Text="{loc:Loc CalculatingRequiredSpace}" />
+        <StackPanel IsVisible="{Binding Languages.HasOptions}" Spacing="8">
+          <TextBlock FontWeight="SemiBold" Text="{loc:Loc InstallLanguages}" />
+          <ItemsControl ItemsSource="{Binding Languages.Items}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:InstallLanguageItem">
+                <arc:Checkbox Width="160"
+                              Margin="0,0,0,8"
+                              Content="{Binding DisplayName}"
+                              IsChecked="{Binding IsSelected}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
         </StackPanel>
 
-        <arc:Alert IsOpen="{Binding HasError}"
-                   Title="{Binding ErrorMessage}"
-                   Tone="Danger" />
-
-        <Grid ColumnDefinitions="*,Auto">
-          <StackPanel VerticalAlignment="Center" Spacing="4">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <lucide:LucideIcon Kind="Download" Size="14" VerticalAlignment="Center" />
-              <TextBlock>
-                <Run Text="{Binding TotalDownloadSize}" />
-                <Run Text="{loc:Loc DownloadSize}" />
-              </TextBlock>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <lucide:LucideIcon Kind="HardDriveDownload" Size="14" VerticalAlignment="Center" />
-              <TextBlock>
-                <Run Text="{Binding TotalInstallSize}" />
-                <Run Text="{loc:Loc InstallSize}" />
-              </TextBlock>
-            </StackPanel>
-          </StackPanel>
-
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-            <arc:Button Width="80"
-                        Height="50"
-                        Command="{Binding CloseDialogCommand}"
-                        Content="{loc:Loc Cancel}"
-                        Variant="Secondary" />
-            <arc:Button Width="80"
-                        Height="50"
-                        Command="{Binding ConfirmInstallCommand}"
-                        Content="{loc:Loc Install}"
-                        IsEnabled="{Binding CanInstall}"
-                        Variant="Primary" />
-          </StackPanel>
-        </Grid>
+        <StackPanel IsVisible="{Binding IsLoadingContent}" Orientation="Horizontal" Spacing="10">
+          <arc:ArcSpinner Width="20" Height="20" />
+          <TextBlock VerticalAlignment="Center"
+                     Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                     Text="{loc:Loc CalculatingRequiredSpace}" />
+        </StackPanel>
       </StackPanel>
     </ScrollViewer>
-  </Border>
+
+    <!-- Outside the scroll area, so problems and the install button never scroll away. -->
+    <StackPanel Grid.Row="2" Spacing="12">
+      <arc:Alert IsOpen="{Binding Languages.IsSelectionMissing}"
+                 Title="{loc:Loc SelectAtLeastOneLanguage}"
+                 Tone="Warning" />
+      <arc:Alert IsOpen="{Binding HasError}"
+                 Title="{Binding ErrorMessage}"
+                 Tone="Danger" />
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel VerticalAlignment="Center" Spacing="4">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <lucide:LucideIcon Kind="Download" Size="14" VerticalAlignment="Center" />
+            <TextBlock>
+              <Run Text="{Binding TotalDownloadSize}" />
+              <Run Text="{loc:Loc DownloadSize}" />
+            </TextBlock>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <lucide:LucideIcon Kind="HardDriveDownload" Size="14" VerticalAlignment="Center" />
+            <TextBlock>
+              <Run Text="{Binding TotalInstallSize}" />
+              <Run Text="{loc:Loc InstallSize}" />
+            </TextBlock>
+          </StackPanel>
+        </StackPanel>
+        <StackPanel Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="8">
+          <arc:Button Command="{Binding CloseDialogCommand}"
+                      Content="{loc:Loc Cancel}"
+                      Variant="Secondary" />
+          <arc:Button Command="{Binding ConfirmInstallCommand}"
+                      Content="{loc:Loc Install}"
+                      IsEnabled="{Binding CanInstall}"
+                      Variant="Primary" />
+        </StackPanel>
+      </Grid>
+    </StackPanel>
+  </Grid>
 </UserControl>

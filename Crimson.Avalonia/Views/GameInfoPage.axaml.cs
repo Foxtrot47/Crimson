@@ -46,7 +46,7 @@ public partial class GameInfoPage : UserControl, INavigationAware
     {
         var game = ViewModel.Game;
         if (game is null) return;
-        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        if (TopLevel.GetTopLevel(this) is not MainWindow owner) return;
 
         var dialog = new AppInstallDialog();
         try
