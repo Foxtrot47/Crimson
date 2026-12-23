@@ -4,6 +4,10 @@ Release notes are taken from the matching entry here, so every release needs one
 
 ## [Unreleased]
 
+- Ubisoft sign-in is Crimson's own email, password and authenticator form again, because signing in through Ubisoft's web page stopped working. The embedded Ubisoft Store no longer opens signed in; sign in on the store page itself.
+- After signing in to a store, the sign-in dialog stays open until that store's library has loaded, so games no longer appear afterwards.
+- Security: updated the bundled .NET runtime to 10.0.16 and Microsoft's libraries to 11.0.1, fixing high-severity denial-of-service vulnerabilities (CVE-2026-128145, CVE-2026-136570).
+
 ## [1.1.0] - 2026-12-08
 
 Crimson is now a multi-store launcher. Ubisoft Connect joins Epic in one library, search, Downloads queue and Store view. Connect each store in **Settings → Accounts**.
