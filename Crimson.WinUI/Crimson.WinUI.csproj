@@ -63,6 +63,19 @@
         <AppxPackageSigningTimestampDigestAlgorithm>SHA256</AppxPackageSigningTimestampDigestAlgorithm>
     </PropertyGroup>
 
+    <!--
+      Self-contained releases ship the .NET runtime. SDK 10.0.400 bundles 10.0.11, which has known
+      vulnerabilities; drop this once global.json moves to an SDK that bundles 10.0.16 or later.
+      RuntimeFrameworkVersion cannot be used: it also applies to the Windows SDK projection.
+    -->
+    <Target Name="UsePatchedRuntime" BeforeTargets="ProcessFrameworkReferences">
+        <ItemGroup>
+            <KnownFrameworkReference Condition="'%(Identity)' == 'Microsoft.NETCore.App' and '%(TargetFramework)' == 'net10.0'">
+                <LatestRuntimeFrameworkVersion>10.0.16</LatestRuntimeFrameworkVersion>
+            </KnownFrameworkReference>
+        </ItemGroup>
+    </Target>
+
     <ItemGroup>
         <ProjectReference Include="..\Crimson.Core\Crimson.Core.csproj" />
     </ItemGroup>
@@ -96,8 +109,8 @@
         <PackageReference Include="CommunityToolkit.WinUI.Converters" Version="8.2.251219" />
         <PackageReference Include="Google.Protobuf" Version="3.36.2" />
         <PackageReference Include="H.NotifyIcon.WinUI" Version="2.4.1" />
-        <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
-        <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="11.0.0" />
+        <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
+        <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="11.0.1" />
         <!-- The metapackage stays because CommunityToolkit and H.NotifyIcon depend on it; its version must win over theirs. -->
         <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0">
             <PrivateAssets>all</PrivateAssets>
@@ -115,7 +128,7 @@
         <PackageReference Include="Serilog.Extensions.Logging" Version="11.0.0" />
         <PackageReference Include="Serilog.Formatting.Compact" Version="3.0.0" />
         <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
-        <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
+        <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
 		<Manifest Include="$(ApplicationManifest)" />
 	</ItemGroup>
 
