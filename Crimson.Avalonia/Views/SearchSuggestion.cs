@@ -1,4 +1,4 @@
-using System;
+using Crimson.Providers;
 
 namespace Crimson.Avalonia.Views;
 
@@ -8,7 +8,7 @@ public sealed class SearchSuggestion
     public string DisplayText { get; init; } = string.Empty;
     public string Subtitle { get; init; } = string.Empty;
     public string? AppName { get; init; }
-    public Uri? StoreUri { get; init; }
+    public StoreDestination? Store { get; init; }
     public string? ThumbnailUrl { get; init; }
     public bool IsLoading { get; init; }
 }

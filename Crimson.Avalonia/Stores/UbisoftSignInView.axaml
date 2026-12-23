@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:loc="using:Crimson.Avalonia.Localization"
+             x:Class="Crimson.Avalonia.Stores.UbisoftSignInView">
+  <StackPanel Spacing="16">
+    <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+               Text="{loc:Loc UbisoftPasswordNotice}"
+               TextWrapping="Wrap" />
+
+    <StackPanel x:Name="CredentialsPanel" Spacing="12">
+      <arc:Field Label="{loc:Loc Email}">
+        <arc:Input x:Name="EmailBox" KeyDown="Field_KeyDown" TextInputOptions.ContentType="Email" />
+      </arc:Field>
+      <arc:Field Label="{loc:Loc Password}">
+        <arc:PasswordField x:Name="PasswordBox" KeyDown="Field_KeyDown" />
+      </arc:Field>
+      <arc:Checkbox x:Name="RememberBox" Content="{loc:Loc RememberMe}" IsChecked="True" />
+    </StackPanel>
+
+    <StackPanel x:Name="CodePanel" IsVisible="False" Spacing="12">
+      <TextBlock Text="{loc:Loc UbisoftTwoFactorPrompt}" TextWrapping="Wrap" />
+      <arc:Field Label="{loc:Loc UbisoftCodeLabel}">
+        <arc:Input x:Name="CodeBox"
+                   KeyDown="Field_KeyDown"
+                   MaxLength="6"
+                   TextInputOptions.ContentType="Digits" />
+      </arc:Field>
+      <arc:Button x:Name="OtherAccountButton"
+                  HorizontalAlignment="Left"
+                  Click="OtherAccountButton_Click"
+                  Content="{loc:Loc UbisoftUseAnotherAccount}"
+                  Variant="Ghost" />
+    </StackPanel>
+
+    <arc:Alert x:Name="Error" IsOpen="False" Tone="Danger" />
+
+    <arc:Button x:Name="SubmitButton"
+                HorizontalAlignment="Stretch"
+                Click="SubmitButton_Click"
+                Content="{loc:Loc SignIn}"
+                Variant="Primary" />
+    <arc:Button HorizontalAlignment="Center"
+                Click="ManageAccountButton_Click"
+                Content="{loc:Loc UbisoftManageAccount}"
+                Variant="Ghost" />
+  </StackPanel>
+</UserControl>

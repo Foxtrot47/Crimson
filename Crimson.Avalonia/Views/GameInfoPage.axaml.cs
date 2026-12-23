@@ -6,6 +6,7 @@ using Avalonia.Platform.Storage;
 using Crimson.Avalonia.Controls;
 using Crimson.Avalonia.Services;
 using Crimson.Interfaces;
+using Crimson.Providers;
 using Crimson.Resources;
 using Crimson.ViewModels;
 
@@ -75,10 +76,10 @@ public partial class GameInfoPage : UserControl, INavigationAware
 
     private void StoreButton_Click(object? sender, RoutedEventArgs e)
     {
-        if (ViewModel.StorePageUri is not { } uri) return;
+        if (ViewModel.StorePageUri is not { } uri || ViewModel.Game is not { } game) return;
         if (TopLevel.GetTopLevel(this) is not MainWindow window) return;
 
-        window.NavigateToStore(uri);
+        window.NavigateToStore(new StoreDestination(game.Id.ProviderId, uri));
     }
 
     private async void PropertiesButton_Click(object? sender, RoutedEventArgs e)

@@ -16,6 +16,12 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
+    <AvaloniaResource Include="..\Crimson.WinUI\Assets\Providers\*.png" Link="Assets\Providers\%(Filename)%(Extension)" />
+    <!-- Ubisoft runtime DLLs the games load beside their own executable. -->
+    <Content Include="..\Crimson.WinUI\Assets\UbisoftRuntime\*.dll"
+             Link="Assets\UbisoftRuntime\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -28,7 +34,7 @@
     <PackageReference Include="TKCode.Arc.Icons.Lucide" Version="0.3.1-preview.2" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3719.77" />
     <PackageReference Include="Serilog" Version="4.4.0" />
     <PackageReference Include="Serilog.Extensions.Logging" Version="11.0.0" />
     <PackageReference Include="Serilog.Formatting.Compact" Version="3.0.0" />

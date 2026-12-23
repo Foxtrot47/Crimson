@@ -1,0 +1,25 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:controls="using:Crimson.Avalonia.Controls"
+             xmlns:loc="using:Crimson.Avalonia.Localization"
+             xmlns:stores="using:Crimson.Avalonia.Stores"
+             x:Class="Crimson.Avalonia.Controls.ImportSourceDialog">
+  <StackPanel Spacing="20">
+    <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+               Text="{loc:Loc ImportGamesDescription}"
+               TextWrapping="Wrap" />
+    <ItemsControl x:Name="Sources" HorizontalAlignment="Center">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Orientation="Horizontal" Spacing="12" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="stores:StoreAccountItem">
+          <controls:StoreAccountCard CanImport="True" ActionRequested="Source_ActionRequested" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>

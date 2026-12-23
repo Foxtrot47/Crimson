@@ -24,19 +24,19 @@
     </Grid>
 
     <StackPanel Orientation="Horizontal" Spacing="8">
-      <arc:Button Click="VerifyButton_Click" Variant="Secondary">
+      <arc:Button x:Name="VerifyButton" Click="VerifyButton_Click" Variant="Secondary">
         <StackPanel Orientation="Horizontal" Spacing="6">
           <lucide:LucideIcon Kind="Wrench" Size="14" />
           <TextBlock Text="{loc:Loc Verify}" />
         </StackPanel>
       </arc:Button>
-      <arc:Button Click="MoveButton_Click" Variant="Secondary">
+      <arc:Button x:Name="MoveButton" Click="MoveButton_Click" Variant="Secondary">
         <StackPanel Orientation="Horizontal" Spacing="6">
           <lucide:LucideIcon Kind="FolderInput" Size="14" />
           <TextBlock Text="{loc:Loc Move}" />
         </StackPanel>
       </arc:Button>
-      <arc:Button Click="UninstallButton_Click" Variant="Danger">
+      <arc:Button x:Name="UninstallButton" Click="UninstallButton_Click" Variant="Danger">
         <StackPanel Orientation="Horizontal" Spacing="6">
           <lucide:LucideIcon Kind="Trash2" Size="14" />
           <TextBlock Text="{loc:Loc Uninstall}" />
@@ -44,6 +44,34 @@
       </arc:Button>
     </StackPanel>
 
+    <StackPanel x:Name="LanguageSection" IsVisible="False" Spacing="8">
+      <TextBlock FontWeight="SemiBold" Text="{loc:Loc InstallLanguages}" />
+      <ScrollViewer MaxHeight="200" HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl x:Name="LanguageList">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:InstallLanguageItem">
+              <arc:Checkbox Width="152"
+                            Margin="0,0,0,8"
+                            Content="{Binding DisplayName}"
+                            IsChecked="{Binding IsSelected}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+      <arc:Button x:Name="ApplyLanguagesButton"
+                  HorizontalAlignment="Right"
+                  Click="ApplyLanguagesButton_Click"
+                  Content="{loc:Loc Apply}"
+                  IsEnabled="False"
+                  Variant="Primary" />
+    </StackPanel>
+
+    <arc:Alert x:Name="LanguageError" IsOpen="False" Tone="Danger" />
     <arc:Alert IsOpen="{Binding HasActionError}"
                Title="{Binding ActionErrorMessage}"
                Tone="Danger" />

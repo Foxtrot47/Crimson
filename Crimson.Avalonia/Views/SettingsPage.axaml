@@ -4,7 +4,7 @@
              xmlns:core="using:Crimson.Core"
              xmlns:loc="using:Crimson.Avalonia.Localization"
              xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
-             xmlns:providers="using:Crimson.Providers"
+             xmlns:stores="using:Crimson.Avalonia.Stores"
              xmlns:vm="using:Crimson.ViewModels"
              x:Class="Crimson.Avalonia.Views.SettingsPage"
              x:DataType="vm:SettingsViewModel">
@@ -50,20 +50,38 @@
       </arc:Card>
 
       <arc:Card Title="{loc:Loc Accounts}">
-        <ItemsControl ItemsSource="{Binding Accounts}">
+        <ItemsControl x:Name="StoreAccounts">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="12" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="providers:LauncherAccount">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                <StackPanel VerticalAlignment="Center" Spacing="2">
-                  <TextBlock FontWeight="SemiBold" Text="{Binding DisplayName}" />
+            <DataTemplate x:DataType="stores:StoreAccountItem">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                <Border Width="40"
+                        Height="40"
+                        Background="{Binding Store.TileBrush}"
+                        CornerRadius="10">
+                  <Image Width="26" Height="26" Source="{Binding Store.Logo}" Stretch="Uniform" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock FontWeight="SemiBold" Text="{Binding Account.DisplayName}" />
                   <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"
-                             Text="{Binding Summary}" />
+                             Text="{Binding Account.Summary}" />
                 </StackPanel>
-                <arc:Button Grid.Column="1"
+                <arc:Button Grid.Column="2"
                             VerticalAlignment="Center"
-                            Command="{Binding DisconnectCommand}"
+                            Command="{Binding Account.ConnectCommand}"
+                            Content="{loc:Loc SignIn}"
+                            IsEnabled="{Binding Account.CanConnect}"
+                            IsVisible="{Binding !Account.IsConnected}"
+                            Variant="Primary" />
+                <arc:Button Grid.Column="2"
+                            VerticalAlignment="Center"
+                            Command="{Binding Account.DisconnectCommand}"
                             Content="{loc:Loc SignOut}"
-                            IsEnabled="{Binding IsConnected}"
+                            IsVisible="{Binding Account.IsConnected}"
                             Variant="Secondary" />
               </Grid>
             </DataTemplate>

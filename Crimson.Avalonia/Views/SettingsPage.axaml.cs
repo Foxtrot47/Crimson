@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Crimson.Avalonia.Services;
+using Crimson.Avalonia.Stores;
 using Crimson.Core;
 using Crimson.Providers;
 using Crimson.Resources;
@@ -23,6 +24,7 @@ public partial class SettingsPage : UserControl
         InitializeComponent();
         ViewModel = CrimsonServices.Get<SettingsViewModel>();
         DataContext = ViewModel;
+        StoreAccounts.ItemsSource = StoreAccountItem.Create(ViewModel.Accounts);
 
         LanguageBox.TextSelector = item => (item as LanguageOption)?.DisplayName ?? string.Empty;
 

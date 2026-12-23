@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:loc="using:Crimson.Avalonia.Localization"
+             xmlns:vm="using:Crimson.ViewModels"
+             x:Class="Crimson.Avalonia.Controls.GameImportDialog"
+             x:DataType="vm:GameImportViewModel">
+  <StackPanel Spacing="12">
+    <StackPanel IsVisible="{Binding HasStatusMessage}" Orientation="Horizontal" Spacing="10">
+      <arc:ArcSpinner Width="20" Height="20" IsVisible="{Binding IsBusy}" />
+      <TextBlock MaxWidth="460"
+                 VerticalAlignment="Center"
+                 Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                 Text="{Binding StatusMessage}"
+                 TextWrapping="Wrap" />
+    </StackPanel>
+    <ScrollViewer MaxHeight="360" HorizontalScrollBarVisibility="Disabled">
+      <arc:RadioCards x:Name="Games"
+                      IsEnabled="{Binding CanEdit}"
+                      IsVisible="{Binding HasItems}"
+                      Layout="List"
+                      SelectionChanged="Games_SelectionChanged" />
+    </ScrollViewer>
+    <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+      <arc:Button Click="CancelButton_Click" Content="{loc:Loc Cancel}" Variant="Secondary" />
+      <arc:Button Click="ImportButton_Click"
+                  Content="{loc:Loc Import}"
+                  IsEnabled="{Binding CanImport}"
+                  Variant="Primary" />
+    </StackPanel>
+  </StackPanel>
+</UserControl>

@@ -1,16 +1,15 @@
 using System;
 using System.IO;
 using System.Net.Http;
+using System.Threading.Tasks;
 using Crimson.Core;
 using Crimson.Providers;
 using Crimson.Providers.Epic;
-using Crimson.Repository;
+using Crimson.Providers.Ubisoft;
 using Crimson.Utils;
 using Crimson.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Http.Resilience;
-using Polly;
 using Serilog;
 
 namespace Crimson.Avalonia.Services;
@@ -43,8 +42,17 @@ public static class CrimsonServices
 
     public static void Dispose()
     {
-        _host?.Dispose();
+        var host = _host;
         _host = null;
+        if (host is null) return;
+
+        // Some services only dispose asynchronously. Off the UI thread, so none can wait on it; bounded, so a
+        // stuck transfer cannot keep the process alive.
+        Task.Run(async () =>
+        {
+            if (host is IAsyncDisposable disposable) await disposable.DisposeAsync();
+            else host.Dispose();
+        }).Wait(TimeSpan.FromSeconds(10));
     }
 
     private static void ConfigureServices(HostBuilderContext context, IServiceCollection services)
@@ -53,28 +61,6 @@ public static class CrimsonServices
         services.AddSingleton<IFolderLauncher, AvaloniaFolderLauncher>();
         services.AddSingleton<Serilog.ILogger>(_ => CreateLogger());
 
-        services.AddHttpClient("EpicOAuth", ConfigureEpicClient)
-            .ConfigurePrimaryHttpMessageHandler(CreateSecureHttpHandler);
-        services.AddHttpClient("EpicApi", ConfigureEpicClient)
-            .RemoveAllLoggers()
-            .ConfigurePrimaryHttpMessageHandler(CreateSecureHttpHandler)
-            .AddResilienceHandler(
-                "CustomPipeline",
-                static builder =>
-                {
-                    builder.AddRetry(new HttpRetryStrategyOptions
-                    {
-                        BackoffType = DelayBackoffType.Exponential,
-                        MaxRetryAttempts = 5,
-                        UseJitter = true
-                    });
-
-                    builder.AddTimeout(TimeSpan.FromSeconds(5));
-                });
-        services.AddHttpClient("EpicContent", ConfigureEpicClient)
-            .ConfigurePrimaryHttpMessageHandler(CreateSecureHttpHandler);
-        services.AddHttpClient("EpicStore", ConfigureEpicStoreClient)
-            .ConfigurePrimaryHttpMessageHandler(CreateSecureHttpHandler);
         services.AddHttpClient("Artwork")
             .ConfigurePrimaryHttpMessageHandler(CreateSecureHttpHandler);
 
@@ -89,19 +75,11 @@ public static class CrimsonServices
             @"C:\Games\",
             AppPaths.Logs));
         services.AddSingleton<ICredentialProtector, WindowsCredentialProtector>();
-        services.AddSingleton(provider => new EpicAuthManager(
-            provider.GetRequiredService<Serilog.ILogger>(),
-            provider.GetRequiredService<Storage>(),
-            provider.GetRequiredService<ICredentialProtector>(),
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient("EpicOAuth")));
-        services.AddSingleton<IEpicGamesRepository>(provider => new EpicGamesRepository(
-            provider.GetRequiredService<EpicAuthManager>(),
-            provider.GetRequiredService<Serilog.ILogger>(),
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient("EpicApi"),
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient("EpicContent"),
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient("EpicStore")));
+        // A stored sign-in password is only readable by this Windows account.
+        services.AddSingleton<IUserCredentialProtector>(_ => WindowsCredentialProtector.ForCurrentUser());
         services.AddSingleton<DialogCoordinator>();
         services.AddSingleton<NotificationService>();
+        services.AddSingleton<ElevationNotice>();
         services.AddSingleton<IArtworkCache>(provider => new ArtworkCache(
             provider.GetRequiredService<IHttpClientFactory>().CreateClient("Artwork"),
             provider.GetRequiredService<Serilog.ILogger>(),
@@ -117,20 +95,15 @@ public static class CrimsonServices
             provider.GetRequiredService<Serilog.ILogger>()));
         services.AddSingleton<CloudSaveManager>();
         services.AddSingleton<ICloudSaveConflictSource>(provider => provider.GetRequiredService<CloudSaveManager>());
-        services.AddSingleton<IProviderContentPolicy, EpicContentPolicy>();
-        services.AddSingleton<EpicLibraryManager>();
         services.AddSingleton(provider => new GameShortcutManager(
             provider.GetRequiredService<IHttpClientFactory>().CreateClient("Artwork"),
             provider.GetRequiredService<Serilog.ILogger>(),
             provider.GetServices<IProviderContentPolicy>()));
         services.AddSingleton<IGameShortcutManager>(provider => provider.GetRequiredService<GameShortcutManager>());
         services.AddSingleton<IInstallPermissionChecker, FileSystemInstallPermissionChecker>();
-        services.AddSingleton<EpicInstallManager>();
-        services.AddSingleton(provider => new EpicDownloadManager(
-            provider.GetRequiredService<Serilog.ILogger>(),
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient("EpicContent")));
 
-        services.AddSingleton<ILauncherProvider, EpicLauncherProvider>();
+        services.AddEpicLauncher();
+        services.AddUbisoftLauncher(AppPaths.AppData);
         services.AddSingleton<LauncherRegistry>();
         services.AddSingleton<LauncherAuthentication>();
         services.AddSingleton<LauncherLibrary>();
@@ -142,6 +115,7 @@ public static class CrimsonServices
         services.AddTransient<LibraryViewModel>();
         services.AddTransient<GameInfoViewModel>();
         services.AddTransient<EpicImportViewModel>();
+        services.AddTransient<GameImportViewModel>();
         services.AddTransient<AppInstallDialogViewModel>();
         services.AddSingleton<ThemeService>();
     }
@@ -164,20 +138,6 @@ public static class CrimsonServices
 
         Log.Logger = logger;
         return logger;
-    }
-
-    private static void ConfigureEpicClient(HttpClient client)
-    {
-        client.DefaultRequestHeaders.UserAgent.ParseAdd(
-            "UELauncher/11.0.1-14907503+++Portal+Release-Live Windows/10.0.19041.1.256.64bit");
-        client.Timeout = TimeSpan.FromSeconds(100);
-    }
-
-    private static void ConfigureEpicStoreClient(HttpClient client)
-    {
-        client.DefaultRequestHeaders.UserAgent.ParseAdd(
-            "EpicGamesLauncher/14.0.8-22004686+++Portal+Release-Live");
-        client.Timeout = TimeSpan.FromSeconds(10);
     }
 
     private static HttpMessageHandler CreateSecureHttpHandler() => new HttpClientHandler

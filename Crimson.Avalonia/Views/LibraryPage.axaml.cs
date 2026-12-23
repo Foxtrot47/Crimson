@@ -11,6 +11,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Crimson.Avalonia.Controls;
 using Crimson.Avalonia.Services;
+using Crimson.Avalonia.Stores;
 using Crimson.Interfaces;
 using Crimson.Providers;
 using Crimson.Resources;
@@ -55,6 +56,7 @@ public partial class LibraryPage : UserControl, INavigationAware
             }
         };
         ViewMode.SelectedIndex = 0;
+        StoreAccounts.ItemsSource = StoreAccountItem.Create(CrimsonServices.Get<LauncherAuthentication>().Accounts);
         ApplyViewMode();
     }
 
@@ -134,13 +136,17 @@ public partial class LibraryPage : UserControl, INavigationAware
         }
     }
 
-    private async void ImportButton_Click(object? sender, RoutedEventArgs e)
+    private void ImportButton_Click(object? sender, RoutedEventArgs e)
     {
-        if (TopLevel.GetTopLevel(this) is not Window owner) return;
-
-        var dialog = new EpicImportDialog();
-        await dialog.ShowAsync(owner);
+        ViewModel.ActionErrorMessage = string.Empty;
+        _ = (TopLevel.GetTopLevel(this) as MainWindow)?.ShowImportAsync();
     }
+
+    private void StoreAccount_ActionRequested(object? sender, EventArgs e) =>
+        ((sender as Control)?.DataContext as StoreAccountItem)?.Account.ConnectCommand.Execute(null);
+
+    private void ManageAccountsButton_Click(object? sender, RoutedEventArgs e) =>
+        (TopLevel.GetTopLevel(this) as MainWindow)?.NavigateToSettings();
 
     private void SearchField_TextChanged(object? sender, TextChangedEventArgs args)
     {
@@ -188,8 +194,8 @@ public partial class LibraryPage : UserControl, INavigationAware
             return;
         }
 
-        if (suggestion.StoreUri is { } storeUri)
-            window.NavigateToStore(storeUri);
+        if (suggestion.Store is { } destination)
+            window.NavigateToStore(destination);
     }
 
     private void SearchDismissLayer_PointerPressed(object? sender, PointerPressedEventArgs e)
@@ -287,7 +293,7 @@ public partial class LibraryPage : UserControl, INavigationAware
             {
                 DisplayText = result.Title,
                 Subtitle = _stores.DisplayName(result.ProviderId),
-                StoreUri = _stores.ProductDestination(result).Uri,
+                Store = _stores.ProductDestination(result),
                 ThumbnailUrl = result.ImageUrl
             }));
         }
@@ -301,7 +307,7 @@ public partial class LibraryPage : UserControl, INavigationAware
         {
             DisplayText = UiStrings.Format(UiStrings.SearchStoreForQueryFormat, query),
             Subtitle = UiStrings.ViewAllStoreResults,
-            StoreUri = _stores.Providers[0].Store!.CreateSearchUri(query)
+            Store = new StoreDestination(_stores.Providers[0].Id, _stores.Providers[0].Store!.CreateSearchUri(query))
         });
 
         _suggestions = suggestions;

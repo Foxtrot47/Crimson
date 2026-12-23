@@ -13,11 +13,11 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Crimson.Avalonia.Controls;
 using Crimson.Avalonia.Services;
+using Crimson.Avalonia.Stores;
 using Crimson.Core;
 using Crimson.Interfaces;
 using Crimson.Models;
 using Crimson.Providers;
-using Crimson.Providers.Epic;
 using Crimson.Resources;
 using Crimson.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,8 +28,6 @@ namespace Crimson.Avalonia.Views;
 
 public partial class MainWindow : AtomUI.Desktop.Controls.Window
 {
-    // The sign-in overlay hosts Epic's web login, so it follows Epic's own status events.
-    private readonly EpicAuthManager _authManager;
     private readonly LauncherAuthentication _accounts;
     private readonly LauncherLibrary _libraryManager;
     private readonly LauncherInstaller _installManager;
@@ -44,12 +42,12 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
     private bool _exiting;
     private readonly SemaphoreSlim _modalGate = new(1, 1);
     private TaskCompletionSource<object?>? _modalCompletion;
+    private (string ProviderId, Control View)? _signIn;
 
     public MainWindow()
     {
         InitializeComponent();
 
-        _authManager = CrimsonServices.Get<EpicAuthManager>();
         _accounts = CrimsonServices.Get<LauncherAuthentication>();
         _libraryManager = CrimsonServices.Get<LauncherLibrary>();
         _installManager = CrimsonServices.Get<LauncherInstaller>();
@@ -61,7 +59,8 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
         _navigation.Navigated += OnNavigated;
         _navigation.CanGoBackChanged += OnCanGoBackChanged;
 
-        _authManager.AuthStatusChanged += OnAuthStatusChanged;
+        _accounts.StatusChanged += OnAccountStatusChanged;
+        _accounts.SignInRequested += OnSignInRequested;
         _libraryManager.LibraryUpdated += OnLibraryUpdated;
         _libraryManager.GamesAdded += OnGamesAdded;
         _libraryManager.GameFailed += ShowLaunchFailure;
@@ -77,12 +76,18 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
             _libraryManager,
             CrimsonServices.Get<DialogCoordinator>(),
             _log);
+        _ = new ElevationNoticePresenter(
+            this,
+            CrimsonServices.Get<ElevationNotice>(),
+            CrimsonServices.Get<DialogCoordinator>(),
+            _log);
 
         Loaded += OnLoaded;
         Closing += OnClosing;
         Closed += OnClosed;
 
-        UpdateAuthUi(AuthenticationStatus.Checking);
+        // The shell opens on the library; it must not wait for an account check.
+        _navigation.ResetTo(typeof(LibraryPage));
     }
 
     public void ShowFromTray()
@@ -98,67 +103,97 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
         Loaded -= OnLoaded;
 
         CrimsonServices.Get<ThemeService>().Refresh();
-        // The outcome arrives through AuthStatusChanged.
-        _ = _accounts.CheckAuthStatus(EpicLauncherProvider.ProviderId);
+        // Each store's outcome arrives through OnAccountStatusChanged.
+        _ = Task.Run(_accounts.CheckAllAuthStatuses);
     }
 
-    private async Task LoadPendingInstallsAsync()
+    private void OnAccountStatusChanged(string providerId, AuthenticationStatus status) =>
+        Dispatcher.UIThread.Post(async () =>
+        {
+            _log.Information("MainWindow: {ProviderId} account is {Status}", providerId, status);
+            UpdateTray();
+            if (status == AuthenticationStatus.LoggedIn && _signIn?.ProviderId == providerId)
+                CloseModal(_signIn.Value.View);
+            if (status == AuthenticationStatus.LoggedOut)
+                CrimsonServices.Get<NotificationService>().Dismiss();
+            if (status is not (AuthenticationStatus.LoggedIn or AuthenticationStatus.LoggedOut
+                or AuthenticationStatus.LoginFailed))
+                return;
+
+            try
+            {
+                await _libraryManager.GetLibraryData();
+                // A restored install is matched against the library, so that has to be loaded first.
+                if (status == AuthenticationStatus.LoggedIn) await _installManager.LoadPendingInstalls();
+            }
+            catch (Exception exception)
+            {
+                _log.Error(exception, "MainWindow: could not refresh the connected libraries");
+            }
+        });
+
+    private void OnSignInRequested(string providerId) => Dispatcher.UIThread.Post(async () =>
     {
+        if (_signIn is not null) return;
+        var view = StoreFrontend.Get(providerId).CreateSignInView();
+        if (((IStoreSignInView)view).PreferredHeight is { } height)
+            view.Height = Math.Min(height, Bounds.Height - 220);
+        _signIn = (providerId, view);
         try
         {
-            // A restored install is matched against the library, so that has to be loaded first.
-            await _libraryManager.GetLibraryData();
-            await _installManager.LoadPendingInstalls();
+            var store = _accounts.Accounts.Single(account => account.ProviderId == providerId).DisplayName;
+            await ShowModalAsync(UiStrings.Format(UiStrings.SignInToStoreFormat, store), view);
         }
         catch (Exception exception)
         {
-            _log.Error(exception, "MainWindow: could not restore pending installs");
+            _log.Error(exception, "MainWindow: could not open sign-in for {ProviderId}", providerId);
         }
-    }
-
-    private void OnAuthStatusChanged(object sender, AuthStatusChangedEventArgs e) =>
-        Dispatcher.UIThread.Post(() => UpdateAuthUi(e.NewStatus));
-
-    private void UpdateAuthUi(AuthenticationStatus status)
-    {
-        _log.Information("MainWindow: applying auth status {Status}", status);
-
-        switch (status)
+        finally
         {
-            case AuthenticationStatus.Checking:
-                ShowLoginOverlay(UiStrings.CheckingAuthenticationStatus, UiStrings.PleaseWait, showWebView: false);
-                break;
+            ((IStoreSignInView)view).Stop();
+            _signIn = null;
+        }
+    });
 
-            case AuthenticationStatus.LoggedOut:
-                LoginOverlay.IsVisible = true;
-                LoginStatusPanel.IsVisible = false;
-                LoginView.IsVisible = true;
-                _ = LoginView.StartSignInAsync();
-                break;
+    internal async Task ShowImportAsync()
+    {
+        if (await TryShowAsync(() => new ImportSourceDialog(this).RunAsync())) return;
+        ReportImportFailure("import_dialog_failed", UiStrings.TheImportWindowCouldNotBeOpened);
+    }
 
-            case AuthenticationStatus.LoggedIn:
-                LoginOverlay.IsVisible = false;
-                LoginView.IsVisible = false;
-                _navigation.ResetTo(typeof(LibraryPage));
-                _ = LoadPendingInstallsAsync();
-                break;
+    internal async Task ShowEpicImportAsync()
+    {
+        if (await TryShowAsync(() => new EpicImportDialog().ShowAsync(this))) return;
+        ReportImportFailure("epic_import_dialog_failed", UiStrings.TheEpicImportWindowCouldNotBeOpened);
+    }
 
-            case AuthenticationStatus.LoginFailed:
-                ShowLoginOverlay(UiStrings.LoginFailed, UiStrings.PleaseTryAgain, showWebView: true);
-                break;
+    internal async Task ShowGameImportAsync(string providerId)
+    {
+        if (await TryShowAsync(() => new GameImportDialog(this).ShowAsync(providerId))) return;
+        ReportImportFailure("import_dialog_failed", UiStrings.TheImportWindowCouldNotBeOpened);
+    }
+
+    private async Task<bool> TryShowAsync(Func<Task> show)
+    {
+        try
+        {
+            await show();
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _log.Error(exception, "MainWindow: an import dialog failed");
+            return false;
         }
     }
 
-    private void ShowLoginOverlay(string title, string detail, bool showWebView)
+    private void ReportImportFailure(string code, string message)
     {
-        LoginOverlay.IsVisible = true;
-        LoginStatusPanel.IsVisible = true;
-        LoginView.IsVisible = showWebView;
-        LoginStatusText.Text = title;
-        LoginDetailText.Text = detail;
-
-        if (showWebView)
-            _ = LoginView.StartSignInAsync();
+        if (_navigation.CurrentPage is LibraryPage library)
+            library.ViewModel.ActionErrorMessage = UiStrings.Format(UiStrings.MessageSuggestionFormat, message,
+                UiStrings.TryAgainOrRestartCrimson);
+        _installManager.ReportPreparationFailure(string.Empty, ActionType.Import, new OperationFailure(
+            OperationFailureKind.Unknown, code, message, UiStrings.TryAgainOrRestartCrimson, false));
     }
 
     private void OnCanGoBackChanged(object? sender, EventArgs e) =>
@@ -229,16 +264,18 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
 
     internal void NavigateToLibrary() => _navigation.NavigateTo(typeof(LibraryPage));
 
-    internal void NavigateToStore(Uri uri)
+    internal void NavigateToStore(StoreDestination destination)
     {
         if (_navigation.CurrentPage is StorePage storePage)
         {
-            storePage.Open(uri);
+            storePage.Open(destination);
             return;
         }
 
-        _navigation.NavigateTo(typeof(StorePage), uri);
+        _navigation.NavigateTo(typeof(StorePage), destination);
     }
+
+    internal void NavigateToSettings() => _navigation.NavigateTo(typeof(SettingsPage));
 
     internal void NavigateToStorageSettings() => _navigation.NavigateTo(typeof(StorageSettingsPage));
 
@@ -251,12 +288,14 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
         Dispatcher.UIThread.Post(() =>
         {
             _libraryCache = snapshot;
-            _tray.UpdateGames(
-                _libraryCache,
-                _authManager.AuthenticationStatus == AuthenticationStatus.LoggedIn,
-                appName => _installManager.GetActiveOperationForGame(appName) is not null);
+            UpdateTray();
         });
     }
+
+    private void UpdateTray() => _tray.UpdateGames(
+        _libraryCache,
+        _accounts.Accounts.Any(account => account.IsConnected),
+        appName => _installManager.GetActiveOperationForGame(appName) is not null);
 
     private void OnGamesAdded(IReadOnlyList<LauncherGame> games)
     {
@@ -281,9 +320,6 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
 
     private void LaunchGameFromTray(string appName)
     {
-        if (_authManager.AuthenticationStatus != AuthenticationStatus.LoggedIn)
-            return;
-
         _ = LaunchAndReportAsync(appName);
     }
 
@@ -354,7 +390,8 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
-        _authManager.AuthStatusChanged -= OnAuthStatusChanged;
+        _accounts.StatusChanged -= OnAccountStatusChanged;
+        _accounts.SignInRequested -= OnSignInRequested;
         _libraryManager.LibraryUpdated -= OnLibraryUpdated;
         _libraryManager.GamesAdded -= OnGamesAdded;
         _libraryManager.GameFailed -= ShowLaunchFailure;
@@ -365,11 +402,16 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
 
     /// <summary>Shows a dialog in the window's in-tree Arc dialog host.</summary>
     internal async Task<object?> ShowModalAsync(string title, Control content, object? actions = null,
-        string? description = null)
+        string? description = null, Func<bool>? canClose = null)
     {
         await _modalGate.WaitAsync().ConfigureAwait(true);
+        // A store page is a native window that would cover the dialog.
+        var coversDialogs = _navigation.CurrentPage as StorePage;
+        EventHandler<TKCode.Arc.OverlayClosingEventArgs> closing = (_, e) => e.Cancel = canClose?.Invoke() == false;
+        ModalHost.Closing += closing;
         try
         {
+            if (coversDialogs is not null) coversDialogs.IsVisible = false;
             ModalHost.Title = title;
             ModalHost.Description = description;
             ModalHost.Content = content;
@@ -391,8 +433,18 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
         }
         finally
         {
+            ModalHost.Closing -= closing;
+            // Releases a page held by the dialog, such as a sign-in browser.
+            ModalHost.Content = null;
+            if (coversDialogs is not null) coversDialogs.IsVisible = true;
             _modalGate.Release();
         }
+    }
+
+    /// <summary>Closes the dialog only while it shows <paramref name="content"/>.</summary>
+    internal void CloseModal(Control content)
+    {
+        if (ReferenceEquals(ModalHost.Content, content)) CloseModal(result: null);
     }
 
     internal void CloseModal(object? result = null)

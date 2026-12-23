@@ -5,12 +5,14 @@
              xmlns:converters="using:Crimson.Avalonia.Converters"
              xmlns:loc="using:Crimson.Avalonia.Localization"
              xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             xmlns:stores="using:Crimson.Avalonia.Stores"
              xmlns:views="using:Crimson.Avalonia.Views"
              xmlns:vm="using:Crimson.ViewModels"
              x:Class="Crimson.Avalonia.Views.LibraryPage"
              x:DataType="vm:LibraryViewModel">
   <UserControl.Resources>
     <converters:GamePrimaryActionIconConverter x:Key="PrimaryActionIcon" />
+    <converters:ProviderLogoConverter x:Key="ProviderLogo" />
   </UserControl.Resources>
   <UserControl.Styles>
     <Style Selector="Button.cardAction">
@@ -91,6 +93,7 @@
 
       <StackPanel Grid.Column="1"
                   VerticalAlignment="Center"
+                  IsVisible="{Binding !ShowSignInPrompt}"
                   Orientation="Horizontal"
                   Spacing="12">
         <arc:Switch VerticalAlignment="Center"
@@ -107,7 +110,7 @@
                     Variant="Secondary">
           <StackPanel Orientation="Horizontal" Spacing="8">
             <lucide:LucideIcon Kind="Import" Size="16" />
-            <TextBlock Text="{loc:Loc ImportFromEpic}" />
+            <TextBlock Text="{loc:Loc Import}" />
           </StackPanel>
         </arc:Button>
       </StackPanel>
@@ -133,6 +136,49 @@
                       VerticalAlignment="Center"
                       IsVisible="{Binding HasNoInstalledGames}"
                       Title="{loc:Loc NoInstalledGamesMessage}" />
+
+      <StackPanel HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  IsVisible="{Binding ShowEmptyLibrary}"
+                  Spacing="12">
+        <TextBlock HorizontalAlignment="Center"
+                   Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                   Text="{loc:Loc NoConnectedStoreGamesMessage}" />
+        <arc:Button HorizontalAlignment="Center"
+                    Click="ManageAccountsButton_Click"
+                    Content="{loc:Loc ManageConnectedAccounts}"
+                    Variant="Secondary" />
+      </StackPanel>
+
+      <StackPanel HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  IsVisible="{Binding ShowSignInPrompt}"
+                  Spacing="28">
+        <StackPanel HorizontalAlignment="Center" Spacing="8">
+          <TextBlock HorizontalAlignment="Center"
+                     FontSize="28"
+                     FontWeight="SemiBold"
+                     Text="{loc:Loc ConnectYourStores}" />
+          <TextBlock MaxWidth="440"
+                     HorizontalAlignment="Center"
+                     Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                     Text="{loc:Loc ConnectYourStoresDescription}"
+                     TextAlignment="Center"
+                     TextWrapping="Wrap" />
+        </StackPanel>
+        <ItemsControl x:Name="StoreAccounts" HorizontalAlignment="Center">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Horizontal" Spacing="16" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="stores:StoreAccountItem">
+              <controls:StoreAccountCard ActionRequested="StoreAccount_ActionRequested" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
 
       <ScrollViewer Margin="0,20,0,0"
                     HorizontalScrollBarVisibility="Disabled"
@@ -177,13 +223,22 @@
                           </Border.Background>
                         </Border>
                         <StackPanel Grid.Row="1" Margin="12" Spacing="10">
-                          <TextBlock FontSize="15"
-                                     FontWeight="SemiBold"
-                                     Foreground="White"
-                                     MaxLines="2"
-                                     Text="{Binding Title}"
-                                     TextTrimming="CharacterEllipsis"
-                                     TextWrapping="Wrap" />
+                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                            <TextBlock FontSize="15"
+                                       FontWeight="SemiBold"
+                                       Foreground="White"
+                                       MaxLines="2"
+                                       Text="{Binding Title}"
+                                       TextTrimming="CharacterEllipsis"
+                                       TextWrapping="Wrap" />
+                            <Image Grid.Column="1"
+                                   Width="16"
+                                   Height="16"
+                                   Margin="0,2,0,0"
+                                   VerticalAlignment="Top"
+                                   Source="{Binding Name, Converter={StaticResource ProviderLogo}}"
+                                   ToolTip.Tip="{Binding ProviderName}" />
+                          </Grid>
                           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                             <Button Classes="cardAction"
                                     Command="{Binding PrimaryActionCommand}"
@@ -238,7 +293,14 @@
                     <StackPanel Grid.Column="1"
                                 VerticalAlignment="Center"
                                 Spacing="6">
-                      <TextBlock FontSize="16" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock FontSize="16" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                        <Image Width="16"
+                               Height="16"
+                               VerticalAlignment="Center"
+                               Source="{Binding Name, Converter={StaticResource ProviderLogo}}"
+                               ToolTip.Tip="{Binding ProviderName}" />
+                      </StackPanel>
                       <StackPanel MinWidth="160"
                                   MaxWidth="240"
                                   HorizontalAlignment="Left"

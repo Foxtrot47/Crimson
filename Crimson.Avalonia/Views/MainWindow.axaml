@@ -5,7 +5,6 @@
         xmlns:controls="using:Crimson.Avalonia.Controls"
         xmlns:loc="using:Crimson.Avalonia.Localization"
         xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
-        xmlns:views="using:Crimson.Avalonia.Views"
         xmlns:vm="using:Crimson.ViewModels"
         x:Class="Crimson.Avalonia.Views.MainWindow"
         Title="Crimson"
@@ -117,36 +116,6 @@
         </StackPanel>
       </Grid>
     </Border>
-
-    <!-- Login overlay covers the whole shell until the account is ready. -->
-    <Grid x:Name="LoginOverlay"
-          Grid.RowSpan="3"
-          Background="{arc:ArcDesignTokenResource Surface}"
-          IsVisible="False"
-          ZIndex="60">
-      <views:LoginView x:Name="LoginView" />
-      <Border x:Name="LoginStatusPanel"
-              Padding="32"
-              HorizontalAlignment="Center"
-              VerticalAlignment="Center"
-              Background="{arc:ArcDesignTokenResource SurfaceRaised}"
-              BorderBrush="{arc:ArcDesignTokenResource Border}"
-              BorderThickness="1"
-              CornerRadius="16">
-        <StackPanel MinWidth="320" Spacing="12">
-          <arc:ArcSpinner Width="28"
-                          Height="28"
-                          HorizontalAlignment="Center" />
-          <TextBlock x:Name="LoginStatusText"
-                     HorizontalAlignment="Center"
-                     FontSize="20"
-                     FontWeight="SemiBold" />
-          <TextBlock x:Name="LoginDetailText"
-                     HorizontalAlignment="Center"
-                     Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
-        </StackPanel>
-      </Border>
-    </Grid>
 
     <arc:Dialog x:Name="ModalHost"
                 Grid.RowSpan="3"

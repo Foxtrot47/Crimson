@@ -59,8 +59,14 @@ public partial class App : Application
             // Shortcuts from older builds carry the unqualified Epic app name.
             var id = GameId.Parse(appName);
             var provider = CrimsonServices.Get<LauncherRegistry>().Get(id.ProviderId);
-            if (provider.Authentication.AuthenticationStatus != AuthenticationStatus.LoggedIn)
-                await CrimsonServices.Get<LauncherAuthentication>().CheckAuthStatus(id.ProviderId);
+            var accounts = CrimsonServices.Get<LauncherAuthentication>();
+            if (provider.Authentication.AuthenticationStatus != AuthenticationStatus.LoggedIn &&
+                await accounts.CheckAuthStatus(id.ProviderId) != AuthenticationStatus.LoggedIn)
+            {
+                window.ShowFromTray();
+                accounts.RequestSignIn(id.ProviderId);
+                return;
+            }
 
             var library = CrimsonServices.Get<LauncherLibrary>();
             var installs = CrimsonServices.Get<LauncherInstaller>();

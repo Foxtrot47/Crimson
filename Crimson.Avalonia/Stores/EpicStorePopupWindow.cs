@@ -3,25 +3,25 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Platform;
-using Crimson.Avalonia.Services;
 using Crimson.Core;
+using Crimson.Providers.Epic;
 using Serilog;
 
-namespace Crimson.Avalonia.Views;
+namespace Crimson.Avalonia.Stores;
 
 /// <summary>
 /// Secondary window for store links that request a new window. It reuses the same launcher-request
 /// interception and store script as the main store page.
 /// </summary>
-public sealed class StorePopupWindow : Window
+public sealed class EpicStorePopupWindow : Window
 {
-    private readonly List<StorePopupWindow> _children = [];
+    private readonly List<EpicStorePopupWindow> _children = [];
     private readonly Func<string, Task<bool>> _handleLauncherRequest;
     private readonly ILogger _log;
     private readonly NativeWebView _webView;
     private bool _cancelledLauncherNavigation;
 
-    public StorePopupWindow(Uri uri, Func<string, Task<bool>> handleLauncherRequest, ILogger log)
+    public EpicStorePopupWindow(Uri uri, Func<string, Task<bool>> handleLauncherRequest, ILogger log)
     {
         _handleLauncherRequest = handleLauncherRequest;
         _log = log;
@@ -35,19 +35,13 @@ public sealed class StorePopupWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
         _webView = new NativeWebView { Source = uri };
-        _webView.EnvironmentRequested += OnEnvironmentRequested;
+        EmbeddedWebView.UseProfile(_webView, EpicLauncherProvider.ProviderId);
         _webView.NavigationStarted += OnNavigationStarted;
         _webView.NavigationCompleted += OnNavigationCompleted;
         _webView.NewWindowRequested += OnNewWindowRequested;
         Content = _webView;
 
         Closed += OnClosed;
-    }
-
-    private void OnEnvironmentRequested(object? sender, WebViewEnvironmentRequestedEventArgs e)
-    {
-        if (e is WindowsWebView2EnvironmentRequestedEventArgs windows)
-            windows.UserDataFolder = AppPaths.WebViewData;
     }
 
     private async void OnNavigationStarted(object? sender, WebViewNavigationStartingEventArgs e)
@@ -76,7 +70,7 @@ public sealed class StorePopupWindow : Window
         }
         catch (Exception exception)
         {
-            _log.Warning("StorePopupWindow: could not apply store integration: {ErrorType}", exception.GetType().Name);
+            _log.Warning("EpicStorePopupWindow: could not apply store integration: {ErrorType}", exception.GetType().Name);
         }
     }
 
@@ -91,7 +85,7 @@ public sealed class StorePopupWindow : Window
             return;
         }
 
-        var child = new StorePopupWindow(uri, _handleLauncherRequest, _log);
+        var child = new EpicStorePopupWindow(uri, _handleLauncherRequest, _log);
         child.Closed += (_, _) => _children.Remove(child);
         _children.Add(child);
         child.Show(this);
