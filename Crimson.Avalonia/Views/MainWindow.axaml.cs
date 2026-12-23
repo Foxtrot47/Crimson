@@ -16,8 +16,11 @@ using Crimson.Avalonia.Services;
 using Crimson.Core;
 using Crimson.Interfaces;
 using Crimson.Models;
+using Crimson.Providers;
+using Crimson.Providers.Epic;
 using Crimson.Resources;
 using Crimson.ViewModels;
+using Microsoft.Extensions.DependencyInjection;
 using Serilog;
 using ArcTabItem = TKCode.Arc.TabItem;
 
@@ -25,15 +28,18 @@ namespace Crimson.Avalonia.Views;
 
 public partial class MainWindow : AtomUI.Desktop.Controls.Window
 {
-    private readonly AuthManager _authManager;
-    private readonly LibraryManager _libraryManager;
-    private readonly InstallManager _installManager;
+    // The sign-in overlay hosts Epic's web login, so it follows Epic's own status events.
+    private readonly EpicAuthManager _authManager;
+    private readonly LauncherAuthentication _accounts;
+    private readonly LauncherLibrary _libraryManager;
+    private readonly LauncherInstaller _installManager;
     private readonly ILogger _log;
     private readonly TrayIconService _tray;
     private readonly OperationErrorPresenter _operationErrors;
+    private readonly CloudSaveConflictPresenter _cloudSaveConflicts;
     private readonly NavigationService _navigation;
     private readonly DownloadsViewModel _downloads;
-    private List<Game> _libraryCache = [];
+    private List<LauncherGame> _libraryCache = [];
     private bool _updatingNav;
     private bool _exiting;
     private readonly SemaphoreSlim _modalGate = new(1, 1);
@@ -43,9 +49,10 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
     {
         InitializeComponent();
 
-        _authManager = CrimsonServices.Get<AuthManager>();
-        _libraryManager = CrimsonServices.Get<LibraryManager>();
-        _installManager = CrimsonServices.Get<InstallManager>();
+        _authManager = CrimsonServices.Get<EpicAuthManager>();
+        _accounts = CrimsonServices.Get<LauncherAuthentication>();
+        _libraryManager = CrimsonServices.Get<LauncherLibrary>();
+        _installManager = CrimsonServices.Get<LauncherInstaller>();
         _log = CrimsonServices.Get<ILogger>();
         _downloads = CrimsonServices.Get<DownloadsViewModel>();
         DownloadBar.DataContext = _downloads;
@@ -56,10 +63,17 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
 
         _authManager.AuthStatusChanged += OnAuthStatusChanged;
         _libraryManager.LibraryUpdated += OnLibraryUpdated;
+        _libraryManager.GameFailed += ShowLaunchFailure;
         _tray = new TrayIconService(ShowFromTray, ExitApplication, LaunchGameFromTray);
         _operationErrors = new OperationErrorPresenter(
             this,
             _installManager,
+            CrimsonServices.Get<DialogCoordinator>(),
+            _log);
+        _cloudSaveConflicts = new CloudSaveConflictPresenter(
+            this,
+            CrimsonServices.Host.Services.GetServices<ICloudSaveConflictSource>(),
+            _libraryManager,
             CrimsonServices.Get<DialogCoordinator>(),
             _log);
 
@@ -83,23 +97,22 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
         Loaded -= OnLoaded;
 
         CrimsonServices.Get<ThemeService>().Refresh();
-        _ = InitializeAuthenticationAsync();
-
-
+        // The outcome arrives through AuthStatusChanged.
+        _ = _accounts.CheckAuthStatus(EpicLauncherProvider.ProviderId);
     }
 
-    private async Task InitializeAuthenticationAsync()
+    private async Task LoadPendingInstallsAsync()
     {
         try
         {
-            await _authManager.CheckAuthStatus();
+            // A restored install is matched against the library, so that has to be loaded first.
+            await _libraryManager.GetLibraryData();
+            await _installManager.LoadPendingInstalls();
         }
         catch (Exception exception)
         {
-            _log.Error(exception, "MainWindow: authentication check failed");
+            _log.Error(exception, "MainWindow: could not restore pending installs");
         }
-
-        UpdateAuthUi(_authManager.AuthenticationStatus);
     }
 
     private void OnAuthStatusChanged(object sender, AuthStatusChangedEventArgs e) =>
@@ -126,7 +139,7 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
                 LoginOverlay.IsVisible = false;
                 LoginView.IsVisible = false;
                 _navigation.ResetTo(typeof(LibraryPage));
-                _installManager.LoadPendingInstalls();
+                _ = LoadPendingInstallsAsync();
                 break;
 
             case AuthenticationStatus.LoginFailed:
@@ -229,7 +242,7 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
     internal void NavigateToGame(string appName) =>
         _navigation.NavigateTo(typeof(GameInfoPage), appName);
 
-    private void OnLibraryUpdated(IEnumerable<Game> games)
+    private void OnLibraryUpdated(IEnumerable<LauncherGame> games)
     {
         var snapshot = games?.Where(game => !game.IsDlc()).ToList() ?? [];
         Dispatcher.UIThread.Post(() =>
@@ -256,7 +269,57 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
         if (_authManager.AuthenticationStatus != AuthenticationStatus.LoggedIn)
             return;
 
-        _ = Task.Run(() => _libraryManager.LaunchApp(appName));
+        _ = LaunchAndReportAsync(appName);
+    }
+
+    private async Task LaunchAndReportAsync(string appName)
+    {
+        try
+        {
+            if (await Task.Run(() => _libraryManager.LaunchApp(appName))) return;
+            if (_libraryManager.LastLaunchError is { Length: > 0 } reason)
+                ShowLaunchFailure(appName, reason);
+        }
+        catch (Exception exception)
+        {
+            _log.Warning("MainWindow: launching {AppName} failed ({ErrorType})", appName, exception.GetType().Name);
+        }
+    }
+
+    /// <summary>Shows why a game did not start, from any page, the tray or a shortcut.</summary>
+    internal void ShowLaunchFailure(string appName, string reason) =>
+        Dispatcher.UIThread.Post(() => _ = ShowLaunchFailureAsync(appName, reason));
+
+    private async Task ShowLaunchFailureAsync(string appName, string reason)
+    {
+        try
+        {
+            ShowFromTray();
+            var title = _libraryManager.GetGameInfo(appName)?.AppTitle;
+            var close = new TKCode.Arc.Button
+            {
+                Content = UiStrings.Close,
+                Variant = TKCode.Arc.ButtonVariant.Secondary,
+                HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Right
+            };
+            close.Click += (_, _) => CloseModal();
+            var body = new StackPanel
+            {
+                Spacing = 12,
+                MaxWidth = 420,
+                Children =
+                {
+                    new TextBlock { Text = reason, TextWrapping = global::Avalonia.Media.TextWrapping.Wrap },
+                    close
+                }
+            };
+            await CrimsonServices.Get<DialogCoordinator>().ShowAsync(() =>
+                ShowModalAsync(string.IsNullOrWhiteSpace(title) ? appName : title, body));
+        }
+        catch (Exception exception)
+        {
+            _log.Warning(exception, "Could not show the launch failure dialog");
+        }
     }
 
     private void ExitApplication()
@@ -278,9 +341,10 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
     {
         _authManager.AuthStatusChanged -= OnAuthStatusChanged;
         _libraryManager.LibraryUpdated -= OnLibraryUpdated;
+        _libraryManager.GameFailed -= ShowLaunchFailure;
         _tray.Dispose();
         _operationErrors.Dispose();
-        _installManager.Dispose();
+        _cloudSaveConflicts.Dispose();
     }
 
     /// <summary>Shows a dialog in the window's in-tree Arc dialog host.</summary>

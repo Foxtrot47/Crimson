@@ -7,6 +7,7 @@ using Avalonia.Platform.Storage;
 using Crimson.Avalonia.Services;
 using Crimson.Core;
 using Crimson.Models;
+using Crimson.Providers;
 using Crimson.Resources;
 using Crimson.ViewModels;
 using Serilog;
@@ -16,7 +17,7 @@ namespace Crimson.Avalonia.Controls;
 public partial class AppInstallDialog : UserControl
 {
     private readonly DialogCoordinator _dialogs;
-    private readonly InstallManager _installs;
+    private readonly LauncherInstaller _installs;
     private readonly ILogger _log;
     private CancellationTokenSource? _initializationCancellation;
     private Window? _hostWindow;
@@ -30,14 +31,14 @@ public partial class AppInstallDialog : UserControl
         ViewModel = CrimsonServices.Get<AppInstallDialogViewModel>();
         DataContext = ViewModel;
         _dialogs = CrimsonServices.Get<DialogCoordinator>();
-        _installs = CrimsonServices.Get<InstallManager>();
+        _installs = CrimsonServices.Get<LauncherInstaller>();
         _log = CrimsonServices.Get<ILogger>();
 
         ViewModel.RequestClose += OnRequestClose;
         ViewModel.FolderPickerRequested += ShowFolderPickerAsync;
     }
 
-    public async Task ShowAsync(Game game, Window owner)
+    public async Task ShowAsync(LauncherGame game, Window owner)
     {
         var cancellation = new CancellationTokenSource();
         var previous = Interlocked.Exchange(ref _initializationCancellation, cancellation);

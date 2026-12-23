@@ -5,6 +5,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Crimson.Core;
 using Crimson.Models;
+using Crimson.Providers;
 using Crimson.Resources;
 using Serilog;
 using ArcButton = TKCode.Arc.Button;
@@ -19,12 +20,12 @@ namespace Crimson.Avalonia.Services;
 public sealed class OperationErrorPresenter : IDisposable
 {
     private readonly Window _owner;
-    private readonly InstallManager _installManager;
+    private readonly LauncherInstaller _installManager;
     private readonly DialogCoordinator _dialogs;
     private readonly ILogger _log;
     private bool _disposed;
 
-    public OperationErrorPresenter(Window owner, InstallManager installManager, DialogCoordinator dialogs, ILogger log)
+    public OperationErrorPresenter(Window owner, LauncherInstaller installManager, DialogCoordinator dialogs, ILogger log)
     {
         _owner = owner;
         _installManager = installManager;

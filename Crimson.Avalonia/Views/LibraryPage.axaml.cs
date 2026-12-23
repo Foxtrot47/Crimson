@@ -11,10 +11,8 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Crimson.Avalonia.Controls;
 using Crimson.Avalonia.Services;
-using Crimson.Core;
 using Crimson.Interfaces;
-using Crimson.Models;
-using Crimson.Repository;
+using Crimson.Providers;
 using Crimson.Resources;
 using Crimson.Utils;
 using Crimson.ViewModels;
@@ -27,7 +25,7 @@ namespace Crimson.Avalonia.Views;
 
 public partial class LibraryPage : UserControl, INavigationAware
 {
-    private readonly IStoreRepository _storeRepository = CrimsonServices.Get<IStoreRepository>();
+    private readonly LauncherStores _stores = CrimsonServices.Get<LauncherStores>();
     private readonly ILogger _log = CrimsonServices.Get<ILogger>();
     private IReadOnlyList<SearchSuggestion> _suggestions = [];
     private CancellationTokenSource? _storeSearchCancellation;
@@ -121,7 +119,7 @@ public partial class LibraryPage : UserControl, INavigationAware
         active.Bind(ItemsControl.ItemsSourceProperty, binding);
     }
 
-    private async Task ShowInstallDialogAsync(Game game)
+    private async Task ShowInstallDialogAsync(LauncherGame game)
     {
         if (TopLevel.GetTopLevel(this) is not Window owner) return;
 
@@ -190,14 +188,8 @@ public partial class LibraryPage : UserControl, INavigationAware
             return;
         }
 
-        if (suggestion.StoreProductSlug is { } productSlug)
-        {
-            window.NavigateToStore(EpicStoreLinks.CreateProductUri(productSlug));
-            return;
-        }
-
-        if (suggestion.StoreQuery is { } storeQuery)
-            window.NavigateToStore(EpicStoreLinks.CreateSearchUri(storeQuery));
+        if (suggestion.StoreUri is { } storeUri)
+            window.NavigateToStore(storeUri);
     }
 
     private void SearchDismissLayer_PointerPressed(object? sender, PointerPressedEventArgs e)
@@ -249,7 +241,7 @@ public partial class LibraryPage : UserControl, INavigationAware
         try
         {
             await Task.Delay(TimeSpan.FromMilliseconds(400), cancellation.Token);
-            var results = await _storeRepository.SearchStore(query, cancellation.Token);
+            var results = await _stores.SearchStore(query, cancellation.Token);
             if (ReferenceEquals(_storeSearchCancellation, cancellation) &&
                 string.Equals(NormalizeSearchQuery(SearchField.Text ?? string.Empty), query, StringComparison.Ordinal))
             {
@@ -277,7 +269,7 @@ public partial class LibraryPage : UserControl, INavigationAware
 
     private void UpdateSearchSuggestions(
         string query,
-        IReadOnlyList<StoreSearchResult>? storeResults = null,
+        IReadOnlyList<StoreProduct>? storeResults = null,
         bool showStoreLoading = false)
     {
         if (query.Length == 0)
@@ -294,8 +286,8 @@ public partial class LibraryPage : UserControl, INavigationAware
             suggestions.AddRange(storeResults.Select(result => new SearchSuggestion
             {
                 DisplayText = result.Title,
-                Subtitle = UiStrings.EpicGamesStore,
-                StoreProductSlug = result.ProductSlug,
+                Subtitle = _stores.DisplayName(result.ProviderId),
+                StoreUri = _stores.ProductDestination(result).Uri,
                 ThumbnailUrl = result.ImageUrl
             }));
         }
@@ -309,7 +301,7 @@ public partial class LibraryPage : UserControl, INavigationAware
         {
             DisplayText = UiStrings.Format(UiStrings.SearchStoreForQueryFormat, query),
             Subtitle = UiStrings.ViewAllStoreResults,
-            StoreQuery = query
+            StoreUri = _stores.Providers[0].Store!.CreateSearchUri(query)
         });
 
         _suggestions = suggestions;

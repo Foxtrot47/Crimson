@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Crimson.Avalonia.Services;
 using Crimson.Core;
+using Crimson.Providers;
 using Crimson.Resources;
 using Crimson.ViewModels;
 using TKCode.Arc;
@@ -74,7 +75,7 @@ public partial class SettingsPage : UserControl
 
     private void RestartButton_Click(object? sender, RoutedEventArgs e)
     {
-        var installs = CrimsonServices.Get<InstallManager>();
+        var installs = CrimsonServices.Get<LauncherInstaller>();
         if (installs.GetQueueOperations().Count > 0 || installs.CurrentOperation is { IsActive: true })
             return;
 

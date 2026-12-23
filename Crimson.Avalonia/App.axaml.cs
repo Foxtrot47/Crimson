@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
@@ -9,6 +10,8 @@ using Avalonia.Threading;
 using Crimson.Avalonia.Services;
 using Crimson.Avalonia.Views;
 using Crimson.Core;
+using Crimson.Providers;
+using Serilog;
 
 namespace Crimson.Avalonia;
 
@@ -31,6 +34,7 @@ public partial class App : Application
 
             ActivationRouter.Attach(args => HandleActivation(window, args));
             ActivationRouter.Handle(desktop.Args ?? []);
+            _ = Task.Run(GameShortcutSetup.Prepare);
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -52,17 +56,26 @@ public partial class App : Application
     {
         try
         {
-            var auth = CrimsonServices.Get<AuthManager>();
-            if (auth.AuthenticationStatus != AuthenticationStatus.LoggedIn)
-                await auth.CheckAuthStatus();
+            // Shortcuts from older builds carry the unqualified Epic app name.
+            var id = GameId.Parse(appName);
+            var provider = CrimsonServices.Get<LauncherRegistry>().Get(id.ProviderId);
+            if (provider.Authentication.AuthenticationStatus != AuthenticationStatus.LoggedIn)
+                await CrimsonServices.Get<LauncherAuthentication>().CheckAuthStatus(id.ProviderId);
 
-            var library = CrimsonServices.Get<LibraryManager>();
-            var installs = CrimsonServices.Get<InstallManager>();
-            var libraryData = await library.GetLibraryData();
-            if (libraryData.Any(game => game.AppName == appName) &&
-                installs.GetActiveOperationForGame(appName) is null &&
-                await library.LaunchApp(appName))
-                return;
+            var library = CrimsonServices.Get<LauncherLibrary>();
+            var installs = CrimsonServices.Get<LauncherInstaller>();
+            var games = await library.GetLibraryDataFor(id.ProviderId);
+            if (games.Any(game => game.Id == id) && installs.GetActiveOperationForGame(id.ToString()) is null)
+            {
+                if (await library.LaunchApp(id.ToString()))
+                    return;
+                if (library.LastLaunchError is { Length: > 0 } reason)
+                    window.ShowLaunchFailure(id.ToString(), reason);
+            }
+        }
+        catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException)
+        {
+            CrimsonServices.Get<ILogger>().Warning("Shortcut names a game this build cannot launch: {AppName}", appName);
         }
         catch (Exception)
         {

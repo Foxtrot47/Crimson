@@ -4,6 +4,7 @@
              xmlns:core="using:Crimson.Core"
              xmlns:loc="using:Crimson.Avalonia.Localization"
              xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             xmlns:providers="using:Crimson.Providers"
              xmlns:vm="using:Crimson.ViewModels"
              x:Class="Crimson.Avalonia.Views.SettingsPage"
              x:DataType="vm:SettingsViewModel">
@@ -49,9 +50,25 @@
       </arc:Card>
 
       <arc:Card Title="{loc:Loc Accounts}">
-        <arc:Button Command="{Binding LogoutCommand}"
-                    Content="{loc:Loc Logout}"
-                    Variant="Secondary" />
+        <ItemsControl ItemsSource="{Binding Accounts}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="providers:LauncherAccount">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel VerticalAlignment="Center" Spacing="2">
+                  <TextBlock FontWeight="SemiBold" Text="{Binding DisplayName}" />
+                  <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                             Text="{Binding Summary}" />
+                </StackPanel>
+                <arc:Button Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Command="{Binding DisconnectCommand}"
+                            Content="{loc:Loc SignOut}"
+                            IsEnabled="{Binding IsConnected}"
+                            Variant="Secondary" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
       </arc:Card>
 
       <arc:Card Title="{loc:Loc AdvancedSettings}">

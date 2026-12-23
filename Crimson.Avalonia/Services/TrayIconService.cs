@@ -4,7 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform;
 using Crimson.Core;
-using Crimson.Models;
+using Crimson.Providers;
 
 namespace Crimson.Avalonia.Services;
 
@@ -35,7 +35,7 @@ public sealed class TrayIconService : IDisposable
         TrayIcon.SetIcons(Application.Current!, new TrayIcons { _trayIcon });
     }
 
-    public void UpdateGames(IEnumerable<Game> games, bool isLoggedIn, Func<string, bool> hasOperation)
+    public void UpdateGames(IEnumerable<LauncherGame> games, bool isLoggedIn, Func<string, bool> hasOperation)
     {
         var items = TrayMenuPresenter.GetInstalledGames(games, isLoggedIn, hasOperation);
         BuildMenu(items);

@@ -1,8 +1,9 @@
 using System;
 using System.IO;
 using System.Net.Http;
-using System.Threading.Tasks;
 using Crimson.Core;
+using Crimson.Providers;
+using Crimson.Providers.Epic;
 using Crimson.Repository;
 using Crimson.Utils;
 using Crimson.ViewModels;
@@ -79,19 +80,20 @@ public static class CrimsonServices
             provider.GetRequiredService<Serilog.ILogger>(),
             AppPaths.AppData,
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)));
+        services.AddSingleton<IApplicationStorage>(provider => provider.GetRequiredService<Storage>());
         services.AddSingleton(provider => new SettingsManager(
             provider.GetRequiredService<Storage>(),
             provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SettingsManager>>(),
             @"C:\Games\",
             AppPaths.Logs));
         services.AddSingleton<ICredentialProtector, WindowsCredentialProtector>();
-        services.AddSingleton(provider => new AuthManager(
+        services.AddSingleton(provider => new EpicAuthManager(
             provider.GetRequiredService<Serilog.ILogger>(),
             provider.GetRequiredService<Storage>(),
             provider.GetRequiredService<ICredentialProtector>(),
             provider.GetRequiredService<IHttpClientFactory>().CreateClient("EpicOAuth")));
-        services.AddSingleton<IStoreRepository>(provider => new EpicGamesRepository(
-            provider.GetRequiredService<AuthManager>(),
+        services.AddSingleton<IEpicGamesRepository>(provider => new EpicGamesRepository(
+            provider.GetRequiredService<EpicAuthManager>(),
             provider.GetRequiredService<Serilog.ILogger>(),
             provider.GetRequiredService<IHttpClientFactory>().CreateClient("EpicApi"),
             provider.GetRequiredService<IHttpClientFactory>().CreateClient("EpicContent"),
@@ -103,15 +105,29 @@ public static class CrimsonServices
             "EpicGamesLauncher",
             "Data",
             "Manifests")));
-        services.AddSingleton<LibraryManager>();
-        services.AddSingleton<IGameShortcutManager>(provider => new GameShortcutManager(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient("EpicContent"),
+        services.AddSingleton<IGameProcessLauncher>(provider => new WindowsGameProcessLauncher(
             provider.GetRequiredService<Serilog.ILogger>()));
+        services.AddSingleton<CloudSaveManager>();
+        services.AddSingleton<ICloudSaveConflictSource>(provider => provider.GetRequiredService<CloudSaveManager>());
+        services.AddSingleton<IProviderContentPolicy, EpicContentPolicy>();
+        services.AddSingleton<EpicLibraryManager>();
+        services.AddSingleton(provider => new GameShortcutManager(
+            provider.GetRequiredService<IHttpClientFactory>().CreateClient("EpicContent"),
+            provider.GetRequiredService<Serilog.ILogger>(),
+            provider.GetServices<IProviderContentPolicy>()));
+        services.AddSingleton<IGameShortcutManager>(provider => provider.GetRequiredService<GameShortcutManager>());
         services.AddSingleton<IInstallPermissionChecker, FileSystemInstallPermissionChecker>();
-        services.AddSingleton<InstallManager>();
-        services.AddSingleton(provider => new DownloadManager(
+        services.AddSingleton<EpicInstallManager>();
+        services.AddSingleton(provider => new EpicDownloadManager(
             provider.GetRequiredService<Serilog.ILogger>(),
             provider.GetRequiredService<IHttpClientFactory>().CreateClient("EpicContent")));
+
+        services.AddSingleton<ILauncherProvider, EpicLauncherProvider>();
+        services.AddSingleton<LauncherRegistry>();
+        services.AddSingleton<LauncherAuthentication>();
+        services.AddSingleton<LauncherLibrary>();
+        services.AddSingleton<LauncherInstaller>();
+        services.AddSingleton<LauncherStores>();
 
         services.AddTransient<SettingsViewModel>();
         services.AddTransient<DownloadsViewModel>();

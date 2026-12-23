@@ -37,7 +37,7 @@ public partial class LoginView : UserControl
 
     private static readonly Uri LoginUri = new("https://www.epicgames.com/id/login");
 
-    private readonly AuthManager _authManager = CrimsonServices.Get<AuthManager>();
+    private readonly EpicAuthManager _authManager = CrimsonServices.Get<EpicAuthManager>();
     private readonly ILogger _log = CrimsonServices.Get<ILogger>();
     private readonly EpicLoginMessageGate _loginMessageGate = new();
     private bool _started;

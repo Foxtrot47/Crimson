@@ -23,6 +23,7 @@ public partial class GameInfoPage : UserControl, INavigationAware
 
         ViewModel.ShowInstallDialogRequested += ShowInstallDialogAsync;
         ViewModel.FolderPickerRequested += ShowFolderPickerAsync;
+        ViewModel.LaunchFailed += ShowLaunchFailure;
     }
 
     public Task OnNavigatedTo(object parameter) => ViewModel.OnNavigatedTo(parameter);
@@ -31,7 +32,14 @@ public partial class GameInfoPage : UserControl, INavigationAware
     {
         ViewModel.ShowInstallDialogRequested -= ShowInstallDialogAsync;
         ViewModel.FolderPickerRequested -= ShowFolderPickerAsync;
+        ViewModel.LaunchFailed -= ShowLaunchFailure;
         ViewModel.OnNavigatedFrom();
+    }
+
+    private void ShowLaunchFailure(string reason)
+    {
+        if (ViewModel.Game is { } game && TopLevel.GetTopLevel(this) is MainWindow window)
+            window.ShowLaunchFailure(game.AppName, reason);
     }
 
     private async Task ShowInstallDialogAsync()

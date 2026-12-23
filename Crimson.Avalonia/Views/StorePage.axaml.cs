@@ -8,6 +8,8 @@ using Avalonia.Platform;
 using Crimson.Avalonia.Services;
 using Crimson.Core;
 using Crimson.Interfaces;
+using Crimson.Providers;
+using Crimson.Providers.Epic;
 using Crimson.Resources;
 using Serilog;
 
@@ -17,7 +19,7 @@ public partial class StorePage : UserControl, INavigationAware
 {
     private static readonly Uri StoreUri = new("https://store.epicgames.com/");
 
-    private readonly LibraryManager _libraryManager = CrimsonServices.Get<LibraryManager>();
+    private readonly EpicLibraryManager _libraryManager = CrimsonServices.Get<EpicLibraryManager>();
     private readonly ILogger _log = CrimsonServices.Get<ILogger>();
     private readonly List<StorePopupWindow> _popups = [];
     private Uri _targetUri = StoreUri;
@@ -165,7 +167,7 @@ public partial class StorePage : UserControl, INavigationAware
             if (TopLevel.GetTopLevel(this) is MainWindow window)
             {
                 if (game is not null)
-                    window.NavigateToGame(game.AppName);
+                    window.NavigateToGame(new GameId(EpicLauncherProvider.ProviderId, game.AppName).ToString());
                 else
                     window.NavigateToLibrary();
             }
