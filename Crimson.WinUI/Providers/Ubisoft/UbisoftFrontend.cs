@@ -8,7 +8,7 @@ namespace Crimson.Providers.Ubisoft;
 public sealed class UbisoftFrontend : ILauncherFrontend
 {
     public string ProviderId => UbisoftLauncherProvider.ProviderId;
-    public ILauncherSignInView CreateSignInView() => new UbisoftLoginPage();
+    public ILauncherSignInView CreateSignInView() => new UbisoftSignInView();
     public Type? StorePageType => typeof(UbisoftStorePage);
     public string? StoreLogo => "ms-appx:///Assets/Providers/ubisoft.png";
     public Color? StoreTileColor => Color.FromArgb(255, 0, 110, 245);

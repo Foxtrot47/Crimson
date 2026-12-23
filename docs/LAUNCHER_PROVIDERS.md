@@ -93,9 +93,7 @@ resources and ignore completions after the view is disposed.
 An optional `StorePageType` implements `ILauncherStoreView` to host that store's
 browsing, checkout, popups and deep-link handling. It is hosted by the shared
 Stores page; browsing it never filters the library. `EpicLoginPage`, `EpicStorePage`
-and `EpicFrontend` demonstrate the integration; `UbisoftLoginPage` and `UbisoftStorePage`
-share one WebView2 profile so a real browser sign-in's cookies carry straight into the
-store page, with no separate token exchange.
+and `EpicFrontend` demonstrate the integration.
 
 ## Persistence and compatibility
 
@@ -161,10 +159,10 @@ dependencies. Windows CI additionally builds WinUI and runs the shortcut/platfor
 adapter tests.
 
 The first additional provider is [Ubisoft Connect](UBISOFT_INTEGRATION.md): account authentication
-through a real browser login (Ubisoft's own hosted page, not a native form), the library from the
-Demux ownership service, install/update/verify/repair/import/move/uninstall with language selection,
-native SDK session pipes, live Denuvo authentication and cloud saves. Its embedded store page shares
-the login's WebView2 profile, so it is already signed in; Ubisoft publishes no public store search
-API, so only product links and free browsing are implemented, not cross-store search results.
+through a native email/password/2FA form, the library from the Demux ownership service,
+install/update/verify/repair/import/move/uninstall with language selection, native SDK session pipes,
+live Denuvo authentication and cloud saves. Its embedded store page has its own web sign-in; Ubisoft
+publishes no public store search API, so only product links and free browsing are implemented, not
+cross-store search results.
 Frontends can implement `ILauncherConfigurationFrontend` when a provider genuinely needs
 user-supplied settings; Ubisoft does not.

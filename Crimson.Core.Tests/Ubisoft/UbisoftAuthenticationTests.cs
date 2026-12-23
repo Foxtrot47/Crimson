@@ -91,25 +91,20 @@ public class UbisoftAuthenticationTests
     }
 
     [Fact]
-    public async Task BrowserSessionAdoptsLikeARestSignInAndRemembersOnlyWithATicket()
+    public async Task CancelSignInDoesNotBlockTheCallerWhileARequestIsInFlight()
     {
-        var store = new MemoryStore();
-        var auth = new UbisoftAuthentication(new UbisoftApi(new HttpClient()), store);
+        var response = new TaskCompletionSource<HttpResponseMessage>();
+        var auth = new UbisoftAuthentication(
+            new UbisoftApi(new HttpClient(new Handler(_ => response.Task))), new MemoryStore());
 
-        await auth.SignInWithBrowserSession(JsonSerializer.SerializeToElement(SessionPayload()));
+        var signIn = auth.SignIn("player@example.test", "pw", remember: false);
+        var cancel = auth.CancelSignIn();
 
-        Assert.Equal(AuthenticationStatus.LoggedIn, auth.AuthenticationStatus);
-        Assert.Equal("login-secret", auth.Session!.Ticket);
-        Assert.NotNull(store.Session);
-
-        var noTicketStore = new MemoryStore();
-        var noTicketAuth = new UbisoftAuthentication(new UbisoftApi(new HttpClient()), noTicketStore);
-
-        await noTicketAuth.SignInWithBrowserSession(JsonSerializer.SerializeToElement(SessionPayload(remember: null)));
-
-        Assert.Equal(AuthenticationStatus.LoggedIn, noTicketAuth.AuthenticationStatus);
-        Assert.True(string.IsNullOrEmpty(noTicketAuth.Session!.RememberMeTicket));
-        Assert.Null(noTicketStore.Session);
+        Assert.False(cancel.IsCompleted);
+        response.SetResult(Json(new { twoFactorAuthenticationTicket = "challenge" }));
+        Assert.True(await signIn);
+        await cancel;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => auth.CompleteTwoFactor("123456"));
     }
 
     [Fact]

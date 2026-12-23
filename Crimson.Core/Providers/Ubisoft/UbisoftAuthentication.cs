@@ -143,30 +143,14 @@ public sealed class UbisoftAuthentication(UbisoftApi api, IUbisoftSessionStore s
         }
         finally { _gate.Release(); }
     }
-    public void CancelSignIn()
-    {
-        _gate.Wait();
-        try { ClearPendingSignIn(); }
-        finally { _gate.Release(); }
-    }
-
     /// <summary>
-    /// Completes sign-in from the embedded browser login's own session response (the JSON body of its
-    /// <c>POST /v3/profiles/sessions</c> call, the same endpoint and shape <see cref="SignIn"/> uses).
-    /// There is no typed password to remember here, so a silent reconnect on a later launch relies on
-    /// the session's own remember-me ticket; if that has also expired, the browser login reopens.
+    /// Drops an unfinished sign-in once any request in flight has ended. Waiting must not block: that
+    /// request resumes on the thread of the dialog that is closing.
     /// </summary>
-    public async Task SignInWithBrowserSession(JsonElement sessionJson, CancellationToken token = default)
+    public async Task CancelSignIn()
     {
-        await _gate.WaitAsync(token);
-        try
-        {
-            var session = UbisoftSession.Parse(sessionJson, remember: true);
-            await Adopt(session, remember: !string.IsNullOrEmpty(session.RememberMeTicket), token);
-            credentials?.Delete();
-            ClearPendingSignIn();
-            log?.Information("Ubisoft: signed in through the browser login");
-        }
+        await _gate.WaitAsync();
+        try { ClearPendingSignIn(); }
         finally { _gate.Release(); }
     }
 

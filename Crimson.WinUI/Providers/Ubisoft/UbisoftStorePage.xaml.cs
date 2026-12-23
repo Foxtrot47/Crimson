@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading.Tasks;
 using Crimson.Core;
 using Crimson.Resources;
@@ -79,7 +80,7 @@ public sealed partial class UbisoftStorePage : Page, ILauncherStoreView
                 return;
 
             UbisoftStorePopupWindow.CloseAll();
-            await UbisoftLoginPage.ClearProfileSessionDataAsync(webView.CoreWebView2, _log);
+            await ClearProfileSessionDataAsync(webView.CoreWebView2);
             if (ReferenceEquals(_storeWebView, webView) && webView.CoreWebView2 is not null)
                 webView.Source = _targetUri;
         });
@@ -115,9 +116,15 @@ public sealed partial class UbisoftStorePage : Page, ILauncherStoreView
             if (webView.CoreWebView2 is null)
                 throw new InvalidOperationException("CoreWebView2 was null after initialization");
 
-            if (_auth.AuthenticationStatus != AuthenticationStatus.LoggedIn)
+            // The store's own web session outlives Crimson's: keep it only for the account that made it.
+            var ownerFile = Path.Combine(environment.UserDataFolder, "crimson-account");
+            var account = _auth.AuthenticationStatus == AuthenticationStatus.LoggedIn
+                ? _auth.Session?.UserId
+                : null;
+            if (account is null || !File.Exists(ownerFile) || await File.ReadAllTextAsync(ownerFile) != account)
             {
-                await UbisoftLoginPage.ClearProfileSessionDataAsync(webView.CoreWebView2, _log);
+                if (await ClearProfileSessionDataAsync(webView.CoreWebView2))
+                    await File.WriteAllTextAsync(ownerFile, account ?? string.Empty);
                 if (!ReferenceEquals(_storeWebView, webView))
                     return;
             }
@@ -135,6 +142,22 @@ public sealed partial class UbisoftStorePage : Page, ILauncherStoreView
 
             _log.Error(ex, "UbisoftStorePage: failed to initialize the store WebView");
             ShowError(UiStrings.CheckYourConnectionAndWebView2RuntimeThenTryAgain);
+        }
+    }
+
+    private async Task<bool> ClearProfileSessionDataAsync(CoreWebView2 coreWebView)
+    {
+        try
+        {
+            coreWebView.CookieManager.DeleteAllCookies();
+            await coreWebView.Profile.ClearBrowsingDataAsync(
+                CoreWebView2BrowsingDataKinds.Cookies | CoreWebView2BrowsingDataKinds.AllDomStorage);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(ex, "UbisoftStorePage: failed to clear WebView2 browsing data");
+            return false;
         }
     }
 
