@@ -73,6 +73,9 @@ public partial class SettingsPage : UserControl
             ViewModel.ChangeLanguageCommand.Execute(language);
     }
 
+    private void StorageButton_Click(object? sender, RoutedEventArgs e) =>
+        (TopLevel.GetTopLevel(this) as MainWindow)?.NavigateToStorageSettings();
+
     private void RestartButton_Click(object? sender, RoutedEventArgs e)
     {
         var installs = CrimsonServices.Get<LauncherInstaller>();

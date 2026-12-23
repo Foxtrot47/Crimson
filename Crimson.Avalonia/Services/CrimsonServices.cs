@@ -75,6 +75,8 @@ public static class CrimsonServices
             .ConfigurePrimaryHttpMessageHandler(CreateSecureHttpHandler);
         services.AddHttpClient("EpicStore", ConfigureEpicStoreClient)
             .ConfigurePrimaryHttpMessageHandler(CreateSecureHttpHandler);
+        services.AddHttpClient("Artwork")
+            .ConfigurePrimaryHttpMessageHandler(CreateSecureHttpHandler);
 
         services.AddSingleton(provider => new Storage(
             provider.GetRequiredService<Serilog.ILogger>(),
@@ -99,6 +101,12 @@ public static class CrimsonServices
             provider.GetRequiredService<IHttpClientFactory>().CreateClient("EpicContent"),
             provider.GetRequiredService<IHttpClientFactory>().CreateClient("EpicStore")));
         services.AddSingleton<DialogCoordinator>();
+        services.AddSingleton<NotificationService>();
+        services.AddSingleton<IArtworkCache>(provider => new ArtworkCache(
+            provider.GetRequiredService<IHttpClientFactory>().CreateClient("Artwork"),
+            provider.GetRequiredService<Serilog.ILogger>(),
+            Path.Combine(AppPaths.AppData, "artwork"),
+            provider.GetServices<IProviderContentPolicy>()));
         services.AddSingleton(_ => new EpicInstallDiscovery(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "Epic",
@@ -112,7 +120,7 @@ public static class CrimsonServices
         services.AddSingleton<IProviderContentPolicy, EpicContentPolicy>();
         services.AddSingleton<EpicLibraryManager>();
         services.AddSingleton(provider => new GameShortcutManager(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient("EpicContent"),
+            provider.GetRequiredService<IHttpClientFactory>().CreateClient("Artwork"),
             provider.GetRequiredService<Serilog.ILogger>(),
             provider.GetServices<IProviderContentPolicy>()));
         services.AddSingleton<IGameShortcutManager>(provider => provider.GetRequiredService<GameShortcutManager>());

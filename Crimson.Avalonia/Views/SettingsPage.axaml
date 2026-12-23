@@ -71,6 +71,17 @@
         </ItemsControl>
       </arc:Card>
 
+      <arc:Card Title="{loc:Loc StorageSection}">
+        <arc:Button HorizontalAlignment="Left"
+                    Click="StorageButton_Click"
+                    Variant="Secondary">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <lucide:LucideIcon Kind="HardDrive" Size="16" />
+            <TextBlock Text="{loc:Loc CacheUsage}" />
+          </StackPanel>
+        </arc:Button>
+      </arc:Card>
+
       <arc:Card Title="{loc:Loc AdvancedSettings}">
         <StackPanel Spacing="8">
           <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"

@@ -179,7 +179,7 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
     {
         var type when type == typeof(StorePage) => 1,
         var type when type == typeof(DownloadsPage) => 2,
-        var type when type == typeof(SettingsPage) => 3,
+        var type when type == typeof(SettingsPage) || type == typeof(StorageSettingsPage) => 3,
         _ => 0
     };
 
@@ -238,6 +238,8 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
 
         _navigation.NavigateTo(typeof(StorePage), uri);
     }
+
+    internal void NavigateToStorageSettings() => _navigation.NavigateTo(typeof(StorageSettingsPage));
 
     internal void NavigateToGame(string appName) =>
         _navigation.NavigateTo(typeof(GameInfoPage), appName);

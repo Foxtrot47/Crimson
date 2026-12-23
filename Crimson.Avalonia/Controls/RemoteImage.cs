@@ -1,31 +1,29 @@
 using System;
 using System.Collections.Concurrent;
 using System.IO;
-using System.Net.Http;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Crimson.Avalonia.Services;
 using Crimson.Core;
+using Crimson.Utils;
+using Serilog;
 
 namespace Crimson.Avalonia.Controls;
 
 /// <summary>
-/// Loads an Epic-hosted image by URL. Avalonia's <see cref="Image"/> has no URL-backed source, so
-/// this control validates the URL with <see cref="EpicEndpointPolicy"/>, downloads and caches the
-/// bytes, and fades the bitmap in when ready.
+/// Loads store artwork by URL. Avalonia's <see cref="Image"/> has no URL-backed source, so this
+/// control resolves the URL through the shared <see cref="IArtworkCache"/>, which only fetches from
+/// hosts a provider trusts, and fades the decoded bitmap in when ready. File URIs the cache already
+/// handed to a view model load directly.
 /// </summary>
 public sealed class RemoteImage : UserControl
 {
     public static readonly StyledProperty<string?> SourceProperty =
         AvaloniaProperty.Register<RemoteImage, string?>(nameof(Source));
-
-    private static readonly HttpClient Http = new()
-    {
-        Timeout = TimeSpan.FromSeconds(30)
-    };
 
     public static readonly StyledProperty<int> DecodeWidthProperty =
         AvaloniaProperty.Register<RemoteImage, int>(nameof(DecodeWidth), 480);
@@ -33,9 +31,8 @@ public sealed class RemoteImage : UserControl
     // Bitmaps are decoded at display size; full-resolution store art is several MB per image.
     private const int CacheLimit = 128;
 
-    // Store art downloads land on the large object heap; loading a whole library at once
-    // otherwise holds every response buffer at the same time and inflates the committed heap.
-    private static readonly System.Threading.SemaphoreSlim DownloadGate = new(4, 4);
+    // A whole library decoding at once would hold every full-resolution frame at the same time.
+    private static readonly System.Threading.SemaphoreSlim DecodeGate = new(4, 4);
     private static readonly ConcurrentDictionary<string, Bitmap> Cache = new(StringComparer.Ordinal);
 
     private readonly Image _image = new() { Stretch = Stretch.UniformToFill };
@@ -83,14 +80,14 @@ public sealed class RemoteImage : UserControl
         var generation = ++_generation;
         _image.Opacity = 0;
 
-        if (!EpicEndpointPolicy.TryGetContentUri(value, out var uri))
+        if (string.IsNullOrEmpty(value))
         {
             _image.Source = null;
             return;
         }
 
         var decodeWidth = Math.Max(1, DecodeWidth);
-        var key = $"{decodeWidth}|{uri.AbsoluteUri}";
+        var key = $"{decodeWidth}|{value}";
         if (Cache.TryGetValue(key, out var cached))
         {
             Show(cached, generation);
@@ -99,8 +96,16 @@ public sealed class RemoteImage : UserControl
 
         try
         {
+            var path = await ResolveFileAsync(value);
+            if (generation != _generation) return;
+            if (path is null)
+            {
+                _image.Source = null;
+                return;
+            }
+
             Bitmap bitmap;
-            await DownloadGate.WaitAsync();
+            await DecodeGate.WaitAsync();
             try
             {
                 if (generation != _generation) return;
@@ -110,16 +115,11 @@ public sealed class RemoteImage : UserControl
                     return;
                 }
 
-                var bytes = await Http.GetByteArrayAsync(uri);
-                bitmap = await Task.Run(() =>
-                {
-                    using var stream = new MemoryStream(bytes);
-                    return Bitmap.DecodeToWidth(stream, decodeWidth, BitmapInterpolationMode.MediumQuality);
-                });
+                bitmap = await Task.Run(() => Decode(path, decodeWidth));
             }
             finally
             {
-                DownloadGate.Release();
+                DecodeGate.Release();
             }
 
             // Evicted bitmaps are not disposed: visible images may still reference them.
@@ -132,6 +132,35 @@ public sealed class RemoteImage : UserControl
         {
             if (generation == _generation)
                 _image.Source = null;
+        }
+    }
+
+    private static async Task<string?> ResolveFileAsync(string value)
+    {
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)) return null;
+        if (!uri.IsFile)
+        {
+            var cached = await CrimsonServices.Get<IArtworkCache>().GetImageUriAsync(value);
+            if (cached is null) return null;
+            uri = new Uri(cached);
+        }
+
+        return uri.LocalPath;
+    }
+
+    private static Bitmap Decode(string path, int width)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            return Bitmap.DecodeToWidth(stream, width, BitmapInterpolationMode.MediumQuality);
+        }
+        catch (Exception exception) when (exception is not (IOException or UnauthorizedAccessException))
+        {
+            CrimsonServices.Get<ILogger>().Warning("Cached artwork could not be decoded and was removed ({ErrorType})",
+                exception.GetType().Name);
+            File.Delete(path);
+            throw;
         }
     }
 
