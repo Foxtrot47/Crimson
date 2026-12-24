@@ -151,7 +151,7 @@
                       Background="{arc:ArcDesignTokenResource SurfaceMuted}"
                       ClipToBounds="True"
                       CornerRadius="6">
-                <controls:RemoteImage Source="{Binding ImageUrl}" />
+                <controls:RemoteImage PlaceholderSize="24" Source="{Binding ImageUrl}" />
               </Border>
               <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
                 <TextBlock FontSize="16" FontWeight="SemiBold" Text="{Binding Title}" TextWrapping="Wrap" />
@@ -185,7 +185,7 @@
                       Background="{arc:ArcDesignTokenResource SurfaceMuted}"
                       ClipToBounds="True"
                       CornerRadius="6">
-                <controls:RemoteImage Source="{Binding ImageUrl}" />
+                <controls:RemoteImage PlaceholderSize="24" Source="{Binding ImageUrl}" />
               </Border>
               <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
                 <TextBlock FontSize="16" FontWeight="SemiBold" Text="{Binding Title}" TextWrapping="Wrap" />

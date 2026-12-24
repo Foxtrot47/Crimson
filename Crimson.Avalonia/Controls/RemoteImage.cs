@@ -5,12 +5,15 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Crimson.Avalonia.Services;
 using Crimson.Core;
 using Crimson.Utils;
 using Serilog;
+using TKCode.Arc.Icons.Lucide;
+using TKCode.Arc.Primitives;
 
 namespace Crimson.Avalonia.Controls;
 
@@ -35,7 +38,10 @@ public sealed class RemoteImage : UserControl
     private static readonly System.Threading.SemaphoreSlim DecodeGate = new(4, 4);
     private static readonly ConcurrentDictionary<string, Bitmap> Cache = new(StringComparer.Ordinal);
 
+    private readonly Panel _layers = new();
     private readonly Image _image = new() { Stretch = Stretch.UniformToFill };
+    private LucideIcon? _placeholder;
+    private ArcSpinner? _spinner;
     private int _generation;
 
     public RemoteImage()
@@ -51,7 +57,8 @@ public sealed class RemoteImage : UserControl
             }
         };
 
-        Content = _image;
+        _layers.Children.Add(_image);
+        Content = _layers;
     }
 
     public string? Source
@@ -65,6 +72,58 @@ public sealed class RemoteImage : UserControl
     {
         get => GetValue(DecodeWidthProperty);
         set => SetValue(DecodeWidthProperty, value);
+    }
+
+    public Stretch Stretch
+    {
+        get => _image.Stretch;
+        set => _image.Stretch = value;
+    }
+
+    /// <summary>Size of the icon shown where there is no artwork; none by default.</summary>
+    public double PlaceholderSize
+    {
+        get => _placeholder?.Size ?? 0;
+        set
+        {
+            _placeholder ??= AddBehind(new LucideIcon { Kind = LucideIconKind.Gamepad2, Opacity = 0.4 });
+            _placeholder.Size = value;
+        }
+    }
+
+    /// <summary>Size of the spinner shown while the artwork loads; none by default.</summary>
+    public double SpinnerSize
+    {
+        get => _spinner?.Width ?? 0;
+        set
+        {
+            _spinner ??= AddBehind(new ArcSpinner { IsVisible = false });
+            _spinner.Width = _spinner.Height = value;
+        }
+    }
+
+    /// <summary>Raised when the current source could not be shown.</summary>
+    public event EventHandler? Failed;
+
+    private T AddBehind<T>(T control) where T : Control
+    {
+        control.HorizontalAlignment = HorizontalAlignment.Center;
+        control.VerticalAlignment = VerticalAlignment.Center;
+        _layers.Children.Insert(0, control);
+        return control;
+    }
+
+    private void ShowState(bool loading, bool loaded)
+    {
+        if (_spinner is not null) _spinner.IsVisible = loading;
+        if (_placeholder is not null) _placeholder.IsVisible = !loaded && !(loading && _spinner is not null);
+    }
+
+    private void ShowNothing(bool failed)
+    {
+        _image.Source = null;
+        ShowState(loading: false, loaded: false);
+        if (failed) Failed?.Invoke(this, EventArgs.Empty);
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -82,7 +141,7 @@ public sealed class RemoteImage : UserControl
 
         if (string.IsNullOrEmpty(value))
         {
-            _image.Source = null;
+            ShowNothing(failed: false);
             return;
         }
 
@@ -94,13 +153,14 @@ public sealed class RemoteImage : UserControl
             return;
         }
 
+        ShowState(loading: true, loaded: false);
         try
         {
             var path = await ResolveFileAsync(value);
             if (generation != _generation) return;
             if (path is null)
             {
-                _image.Source = null;
+                ShowNothing(failed: true);
                 return;
             }
 
@@ -131,7 +191,7 @@ public sealed class RemoteImage : UserControl
         catch (Exception)
         {
             if (generation == _generation)
-                _image.Source = null;
+                ShowNothing(failed: true);
         }
     }
 
@@ -167,6 +227,7 @@ public sealed class RemoteImage : UserControl
     private void Show(Bitmap bitmap, int generation)
     {
         if (generation != _generation) return;
+        ShowState(loading: false, loaded: true);
         _image.Source = bitmap;
         _image.Opacity = 1;
     }
