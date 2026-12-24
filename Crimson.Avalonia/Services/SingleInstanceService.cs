@@ -75,7 +75,7 @@ public sealed class SingleInstanceService : IDisposable
                 if (payload is null) continue;
 
                 var args = JsonSerializer.Deserialize<string[]>(payload);
-                if (args is { Length: > 0 })
+                if (args is not null)
                     ActivationReceived?.Invoke(args);
             }
             catch (OperationCanceledException)

@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform;
+using Crimson.Avalonia.Views;
 using Crimson.Core;
 using Crimson.Providers;
+using Crimson.Resources;
 
 namespace Crimson.Avalonia.Services;
 
@@ -12,62 +15,53 @@ public sealed class TrayIconService : IDisposable
 {
     private readonly TrayIcon _trayIcon;
     private readonly NativeMenu _menu = new();
-    private readonly Action _showWindow;
-    private readonly Action _exit;
-    private readonly Action<string> _launchGame;
+    private readonly MainWindow _window;
+    private IReadOnlyList<TrayGameMenuItem> _games = [];
     private bool _disposed;
 
-    public TrayIconService(Action showWindow, Action exit, Action<string> launchGame)
+    public TrayIconService(MainWindow window)
     {
-        _showWindow = showWindow;
-        _exit = exit;
-        _launchGame = launchGame;
-
+        _window = window;
         _trayIcon = new TrayIcon
         {
-            ToolTipText = "Crimson",
+            ToolTipText = UiStrings.Crimson,
             Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://Crimson.Avalonia/Assets/Crimson.ico"))),
             Menu = _menu
         };
-        _trayIcon.Clicked += (_, _) => _showWindow();
+        _trayIcon.Clicked += (_, _) => _window.ToggleFromTray();
 
-        BuildMenu([]);
+        BuildMenu();
         TrayIcon.SetIcons(Application.Current!, new TrayIcons { _trayIcon });
     }
 
     public void UpdateGames(IEnumerable<LauncherGame> games, bool isLoggedIn, Func<string, bool> hasOperation)
     {
+        // Operation progress lands here many times a second; rebuilding would close an open menu.
         var items = TrayMenuPresenter.GetInstalledGames(games, isLoggedIn, hasOperation);
-        BuildMenu(items);
+        if (items.SequenceEqual(_games)) return;
+        _games = items;
+        BuildMenu();
     }
 
-    private void BuildMenu(IReadOnlyList<TrayGameMenuItem> games)
+    private void BuildMenu()
     {
         _menu.Items.Clear();
-
-        var open = new NativeMenuItem(TrayMenuPresenter.EscapeMenuText("Open Crimson"));
-        open.Click += (_, _) => _showWindow();
-        _menu.Add(open);
-
-        if (games.Count > 0)
-        {
-            _menu.Add(new NativeMenuItemSeparator());
-            foreach (var game in games)
-            {
-                var item = new NativeMenuItem(TrayMenuPresenter.EscapeMenuText(game.Title))
-                {
-                    IsEnabled = game.CanLaunch
-                };
-                var appName = game.AppName;
-                item.Click += (_, _) => _launchGame(appName);
-                _menu.Add(item);
-            }
-        }
-
+        AddItem(UiStrings.Library, _window.OpenLibraryFromTray);
+        AddItem(UiStrings.Store, _window.OpenStoreFromTray);
         _menu.Add(new NativeMenuItemSeparator());
-        var exit = new NativeMenuItem(TrayMenuPresenter.EscapeMenuText("Exit Crimson"));
-        exit.Click += (_, _) => _exit();
-        _menu.Add(exit);
+        foreach (var game in _games)
+            AddItem(game.Title, () => _window.LaunchGameFromTray(game.AppName), game.CanLaunch);
+        if (_games.Count == 0)
+            AddItem(UiStrings.NoInstalledGames, () => { }, isEnabled: false);
+        _menu.Add(new NativeMenuItemSeparator());
+        AddItem(UiStrings.Exit, _window.ExitApplication);
+    }
+
+    private void AddItem(string text, Action action, bool isEnabled = true)
+    {
+        var item = new NativeMenuItem(text) { IsEnabled = isEnabled };
+        item.Click += (_, _) => action();
+        _menu.Add(item);
     }
 
     public void Dispose()

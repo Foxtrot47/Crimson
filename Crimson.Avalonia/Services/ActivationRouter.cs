@@ -32,8 +32,6 @@ public static class ActivationRouter
 
     public static void Handle(string[] args)
     {
-        if (args.Length == 0) return;
-
         Action<string[]>? handler;
         lock (Gate)
         {

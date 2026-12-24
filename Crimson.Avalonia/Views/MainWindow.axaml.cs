@@ -41,7 +41,6 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
     private readonly CloudSaveConflictPresenter _cloudSaveConflicts;
     private readonly NavigationService _navigation;
     private readonly DownloadsViewModel _downloads;
-    private List<LauncherGame> _libraryCache = [];
     private bool _updatingNav;
     private bool _exiting;
     private readonly SemaphoreSlim _modalGate = new(1, 1);
@@ -76,7 +75,9 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
         _libraryManager.LibraryUpdated += OnLibraryUpdated;
         _libraryManager.GamesAdded += OnGamesAdded;
         _libraryManager.GameFailed += ShowLaunchFailure;
-        _tray = new TrayIconService(ShowFromTray, ExitApplication, LaunchGameFromTray);
+        _libraryManager.GameStatusUpdated += OnGameStatusUpdated;
+        _installManager.OperationUpdated += OnOperationUpdated;
+        _tray = new TrayIconService(this);
         _operationErrors = new OperationErrorPresenter(
             this,
             _installManager,
@@ -109,6 +110,22 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;
         Activate();
+    }
+
+    internal void ToggleFromTray()
+    {
+        if (IsVisible) Hide();
+        else ShowFromTray();
+    }
+
+    internal void OpenLibraryFromTray() => OpenFromTray("library");
+
+    internal void OpenStoreFromTray() => OpenFromTray(StoreTagPrefix + _stores.Providers[0].Id);
+
+    private void OpenFromTray(string tag)
+    {
+        ShowFromTray();
+        if (_accounts.Accounts.Any(account => account.IsConnected)) NavigateToTag(tag);
     }
 
     private void OnLoaded(object? sender, RoutedEventArgs e)
@@ -348,18 +365,14 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
     internal void NavigateToGame(string appName) =>
         _navigation.NavigateTo(typeof(GameInfoPage), appName);
 
-    private void OnLibraryUpdated(IEnumerable<LauncherGame> games)
-    {
-        var snapshot = games?.Where(game => !game.IsDlc()).ToList() ?? [];
-        Dispatcher.UIThread.Post(() =>
-        {
-            _libraryCache = snapshot;
-            UpdateTray();
-        });
-    }
+    private void OnLibraryUpdated(IEnumerable<LauncherGame> games) => Dispatcher.UIThread.Post(UpdateTray);
+
+    private void OnGameStatusUpdated(LauncherGame game) => Dispatcher.UIThread.Post(UpdateTray);
+
+    private void OnOperationUpdated(OperationSnapshot operation) => Dispatcher.UIThread.Post(UpdateTray);
 
     private void UpdateTray() => _tray.UpdateGames(
-        _libraryCache,
+        _libraryManager.CachedGames,
         _accounts.Accounts.Any(account => account.IsConnected),
         appName => _installManager.GetActiveOperationForGame(appName) is not null);
 
@@ -384,9 +397,13 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
         _navigation.NavigateTo(typeof(DownloadsPage));
     }
 
-    private void LaunchGameFromTray(string appName)
+    internal void LaunchGameFromTray(string appName)
     {
-        _ = LaunchAndReportAsync(appName);
+        // The menu may be older than the state it shows.
+        var providerId = GameId.Parse(appName).ProviderId;
+        if (_accounts.Accounts.Single(account => account.ProviderId == providerId).IsConnected &&
+            _installManager.GetActiveOperationForGame(appName) is null)
+            _ = LaunchAndReportAsync(appName);
     }
 
     private async Task LaunchAndReportAsync(string appName)
@@ -438,7 +455,14 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
         }
     }
 
-    private void ExitApplication()
+    /// <summary>Starts Crimson again once this process has released its single-instance claim.</summary>
+    internal void RestartApplication()
+    {
+        Program.RestartOnExit = true;
+        ExitApplication();
+    }
+
+    internal void ExitApplication()
     {
         _exiting = true;
         if (global::Avalonia.Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
@@ -460,6 +484,8 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
         _libraryManager.LibraryUpdated -= OnLibraryUpdated;
         _libraryManager.GamesAdded -= OnGamesAdded;
         _libraryManager.GameFailed -= ShowLaunchFailure;
+        _libraryManager.GameStatusUpdated -= OnGameStatusUpdated;
+        _installManager.OperationUpdated -= OnOperationUpdated;
         _tray.Dispose();
         _operationErrors.Dispose();
         _cloudSaveConflicts.Dispose();

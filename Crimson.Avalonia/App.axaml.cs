@@ -34,8 +34,9 @@ public partial class App : Application
             desktop.MainWindow = window;
             desktop.Exit += (_, _) => CrimsonServices.Dispose();
 
-            ActivationRouter.Attach(args => HandleActivation(window, args));
-            ActivationRouter.Handle(desktop.Args ?? []);
+            ActivationRouter.Attach(received => HandleActivation(window, received));
+            // A plain start needs no routing; from another process it means "show the window".
+            if (desktop.Args is { Length: > 0 } args) ActivationRouter.Handle(args);
             _ = Task.Run(GameShortcutSetup.Prepare);
         }
 
