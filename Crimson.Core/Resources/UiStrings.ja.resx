@@ -1334,4 +1334,60 @@
   <data name="UpdateDownloadedFormat" xml:space="preserve">
     <value>Crimson {0} をダウンロードしました。次に Crimson を再起動したときにインストールされます。</value>
   </data>
+  <data name="EaCompatibilityNoticeFormat" xml:space="preserve">
+    <value>現在、単独起動は {0} に対応しています。他のタイトルはインストールやインポートが可能ですが、起動プロトコルにはまだ対応していません。</value>
+    <comment>EA launch compatibility.</comment>
+  </data>
+  <data name="EaCloseRunningClients" xml:space="preserve">
+    <value>このゲームを起動する前に、EA app、Origin、実行中の EA ゲームを終了してください。</value>
+    <comment>EA launch conflict.</comment>
+  </data>
+  <data name="EaLaunchFailed" xml:space="preserve">
+    <value>EA ゲームを起動できませんでした。アカウントを確認し、インストールを修復してから再試行してください。</value>
+    <comment>EA launch failure.</comment>
+  </data>
+  <data name="EaElevationRequired" xml:space="preserve">
+    <value>EA ゲームの登録と必要なコンポーネントの設定には管理者の承認が必要です。ゲームを修復して設定を再試行してください。</value>
+    <comment>EA setup elevation.</comment>
+  </data>
+  <data name="EaFolderNotEmpty" xml:space="preserve">
+    <value>新しい EA ゲームのインストールには空のフォルダーを選択するか、既存のゲームをインポートしてください。</value>
+    <comment>EA nonempty install folder.</comment>
+  </data>
+  <data name="EaFileConflictFormat" xml:space="preserve">
+    <value>"{0}" は Crimson で管理されていないため、EA は置き換えられません。</value>
+    <comment>EA update collision. {0} is a relative file path.</comment>
+  </data>
+  <data name="EaResolveFileConflict" xml:space="preserve">
+    <value>競合するファイルをバックアップして移動し、再試行してください。</value>
+    <comment>EA update file conflict recovery.</comment>
+  </data>
+  <data name="EaMoveSameVolume" xml:space="preserve">
+    <value>現在、EA のインストールは同じドライブ内でのみ移動できます。</value>
+    <comment>EA same-volume move.</comment>
+  </data>
+  <data name="EaSignInFailed" xml:space="preserve">
+    <value>EA へのサインインを完了できませんでした。接続を確認して再試行してください。</value>
+    <comment>EA sign-in failure.</comment>
+  </data>
+  <data name="EaStoreUnavailable" xml:space="preserve">
+    <value>EA ストアを読み込めませんでした。</value>
+    <comment>EA store error.</comment>
+  </data>
+  <data name="EaReconnectAccount" xml:space="preserve">
+    <value>EA アカウントを再接続してから、ゲームを起動してください。</value>
+    <comment>EA launch account error.</comment>
+  </data>
+  <data name="EaServiceUnreachable" xml:space="preserve">
+    <value>EA に接続できませんでした。接続を確認して再試行してください。</value>
+    <comment>EA launch network error.</comment>
+  </data>
+  <data name="EaLicenseUnavailable" xml:space="preserve">
+    <value>EA からこのゲームのライセンスを取得できませんでした。EA アカウントがこのゲームを所有していることを確認してから、再試行してください。</value>
+    <comment>EA launch license error.</comment>
+  </data>
+  <data name="EaLaunchAccessDenied" xml:space="preserve">
+    <value>このゲームの起動に必要なファイルへのアクセスが Windows によって拒否されました。フォルダーのアクセス許可を確認して再試行してください。</value>
+    <comment>EA launch permission error.</comment>
+  </data>
 </root>

@@ -1,0 +1,235 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Crimson.Providers;
+using Crimson.Providers.Ea;
+
+namespace Crimson.Core.Tests.Ea;
+
+public sealed class EaCatalogTests
+{
+    [Fact]
+    public async Task Pagination_filters_inactive_entitlements_and_does_not_propagate_linked_store_suppression()
+    {
+        var pages = 0;
+        using var http = new HttpClient(new EaTestContext.Handler(async (request, ct) =>
+        {
+            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            var query = json.RootElement.GetProperty("query").GetString()!;
+            if (query.Contains("getLegacyEntitlements"))
+            {
+                pages++;
+                Assert.Equal(pages == 1 ? JsonValueKind.Null : JsonValueKind.String,
+                    json.RootElement.GetProperty("variables").GetProperty("next").ValueKind);
+                return EaTestContext.Json(new
+                {
+                    data = new
+                    {
+                        me = new
+                        {
+                            legacyEntitlements = new
+                            {
+                                next = pages == 1 ? "page-2" : null,
+                                items = pages == 1
+                                    ? new[] { Entitlement("old"), Entitlement("addon"), Entitlement("steam", external: "STEAM") }
+                                    : new[] { Entitlement("keep"), Entitlement("disabled", status: "DISABLED"), Entitlement("expired", expired: true) }
+                            }
+                        }
+                    }
+                });
+            }
+            var requested = json.RootElement.GetProperty("variables").GetProperty("offerIds").EnumerateArray().Select(id => id.GetString()).ToArray();
+            Assert.DoesNotContain("disabled", requested);
+            Assert.DoesNotContain("expired", requested);
+            return EaTestContext.Json(new
+            {
+                data = new
+                {
+                    legacyOffers = new[]
+                    {
+                        Offer("old"), Offer("addon", "ExtraContent", ["old"]),
+                        Offer("steam", suppressed: ["keep"]), Offer("keep")
+                    },
+                    gameProducts = new { items = new[] { new { originOfferId = "keep", name = "Localized Game", gameSlug = "test-game" } } }
+                }
+            });
+        }));
+        var catalog = await new EaApi(http).GetCatalog(EaTestContext.Session(), CancellationToken.None);
+        Assert.Equal(2, pages);
+        Assert.Equal(["addon", "keep", "steam"], catalog.Offers.Select(offer => offer.OfferId).Order().ToArray());
+        Assert.Equal("Localized Game", catalog.Offers.Single(offer => offer.OfferId == "keep").Title);
+    }
+
+    [Fact]
+    public async Task Repeated_entitlement_cursors_are_rejected_instead_of_looping()
+    {
+        using var http = new HttpClient(new EaTestContext.Handler((_, _) => Task.FromResult(EaTestContext.Json(new
+        {
+            data = new { me = new { legacyEntitlements = new { next = "same", items = Array.Empty<object>() } } }
+        }))));
+        await Assert.ThrowsAsync<InvalidDataException>(() => new EaApi(http).GetCatalog(EaTestContext.Session(), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Offline_cache_is_retained_for_its_owner_but_never_another_account()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        var cached = await context.Catalog.Get();
+        context.Catalog.Invalidate();
+        context.ApiResponse = (_, _) => throw new HttpRequestException("synthetic offline failure");
+        Assert.Same(cached, await context.Catalog.Get());
+        await context.Connect(EaTestContext.Session("another-user"));
+        Assert.Null(context.Catalog.Snapshot);
+        await Assert.ThrowsAsync<HttpRequestException>(() => context.Catalog.Get());
+    }
+
+    [Fact]
+    public async Task A_rejected_account_is_not_treated_as_a_network_cache_fallback()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        await context.Catalog.Get();
+        context.Catalog.Invalidate();
+        context.ApiResponse = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+        await Assert.ThrowsAsync<EaApiException>(() => context.Catalog.Get());
+    }
+
+    [Fact]
+    public async Task A_stale_cache_is_returned_at_once_and_refreshed_once_in_the_background()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        var cached = await context.Catalog.Get();
+        await WriteCache(context, cached with { RefreshedAt = DateTimeOffset.UtcNow.AddHours(-1) });
+        context.CatalogVersion = "2.0";
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entitlementRequests = 0;
+        using var http = new HttpClient(new EaTestContext.Handler(async (request, ct) =>
+        {
+            var body = await request.Content!.ReadAsStringAsync(ct);
+            if (body.Contains("getLegacyEntitlements", StringComparison.Ordinal)) Interlocked.Increment(ref entitlementRequests);
+            await release.Task.WaitAsync(ct);
+            return await Forward(context.Http, request, body, ct);
+        }));
+        // A cold start: the library comes from disk while EA does not answer.
+        var catalog = new EaCatalog(context.Auth, new EaApi(http), context.ProviderRoot, context.Protector);
+        var refreshed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        catalog.Changed += () => { if (catalog.Snapshot?.Offers.Single().Version == "2.0") refreshed.TrySetResult(); };
+
+        Assert.Equal("1.0", Assert.Single((await catalog.Get().WaitAsync(TimeSpan.FromSeconds(5))).Offers).Version);
+        Assert.Equal("1.0", Assert.Single((await catalog.Get().WaitAsync(TimeSpan.FromSeconds(5))).Offers).Version);
+        release.SetResult();
+        await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await catalog.BackgroundRefresh.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(1, entitlementRequests);
+        Assert.Equal("2.0", Assert.Single((await catalog.Get()).Offers).Version);
+    }
+
+    [Fact]
+    public async Task An_empty_entitlement_reply_is_held_until_a_second_one_confirms_it()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        var cached = await context.Catalog.Get();
+        context.ApiResponse = (_, _) => Task.FromResult(EaTestContext.Json(new
+        {
+            data = new { me = new { legacyEntitlements = new { items = Array.Empty<object>() } } }
+        }));
+
+        context.Catalog.Invalidate();
+        Assert.Same(cached, await context.Catalog.Get());
+        var restarted = new EaCatalog(context.Auth, context.Api, context.ProviderRoot, context.Protector);
+        Assert.Single((await restarted.Get()).Offers);
+
+        context.Catalog.Invalidate();
+        Assert.Empty((await context.Catalog.Get()).Offers);
+    }
+
+    [Theory]
+    [InlineData("{\"errors\":[{\"message\":\"synthetic outage\"}]}")]
+    [InlineData("{ not json")]
+    public async Task Degraded_service_replies_keep_the_cached_library(string body)
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        var cached = await context.Catalog.Get();
+        context.Catalog.Invalidate();
+        context.ApiResponse = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        });
+        Assert.Same(cached, await context.Catalog.Get());
+    }
+
+    [Fact]
+    public async Task A_cache_write_failure_does_not_discard_the_fetched_library()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        // A directory in place of the cache file makes every write fail.
+        Directory.CreateDirectory(CacheFile(context, "test-user"));
+        var snapshot = await context.Catalog.Get();
+        Assert.Single(snapshot.Offers);
+        Assert.Same(snapshot, context.Catalog.Snapshot);
+        Assert.NotNull(await context.Catalog.GetDetails(EaTestContext.App));
+    }
+
+    [Fact]
+    public async Task Slow_screenshots_do_not_hold_up_the_library()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        await context.Catalog.Get();
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        context.MetadataResponse = async (request, ct) =>
+        {
+            if (!(await request.Content!.ReadAsStringAsync(ct)).Contains("CrimsonGameMedia"))
+                return EaTestContext.Json(new { data = new { gameProducts = new { items = Array.Empty<object>() } } });
+            requested.TrySetResult();
+            await release.Task.WaitAsync(ct);
+            return EaTestContext.Json(new { data = new { gameHubCollection = new { items = Array.Empty<object>() } } });
+        };
+        var details = context.Catalog.GetDetails(EaTestContext.App);
+        await requested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await context.Catalog.Get(force: true).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(details.IsCompleted);
+        release.SetResult();
+        Assert.NotNull((await details)!.Metadata!.ScreenshotsCheckedAt);
+    }
+
+    [Fact]
+    public async Task Change_observers_run_after_the_catalog_is_released()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        var reentered = false;
+        // A synchronous observer that reads the catalog again must not wait on the catalog's own lock.
+        context.Catalog.Changed += () =>
+            reentered = Task.Run(() => context.Catalog.GetDetails(EaTestContext.App)).Wait(TimeSpan.FromSeconds(5));
+        await context.Catalog.Get();
+        Assert.True(reentered);
+    }
+
+    internal static string CacheFile(EaTestContext context, string userId) => Path.Combine(context.ProviderRoot, "library",
+        ProviderDataPaths.GameFileKey(new GameId(EaLauncherProvider.ProviderId, userId)) + ".dat");
+    internal static async Task WriteCache(EaTestContext context, EaCatalogSnapshot snapshot) =>
+        await File.WriteAllTextAsync(CacheFile(context, snapshot.UserId),
+            context.Protector.Protect(JsonSerializer.Serialize(snapshot, EaJsonContext.Default.EaCatalogSnapshot)));
+    private static async Task<HttpResponseMessage> Forward(HttpClient target, HttpRequestMessage request, string body, CancellationToken ct)
+    {
+        using var copy = new HttpRequestMessage(request.Method, request.RequestUri)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        };
+        foreach (var header in request.Headers) copy.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        return await target.SendAsync(copy, ct);
+    }
+
+    private static object Entitlement(string id, string status = "ACTIVE", string external = "", bool expired = false) =>
+        new { productId = id, status, externalType = external, isSubscriptionExpired = expired, entitlementType = "ORIGIN_DOWNLOAD" };
+    private static object Offer(string id, string type = "FullGame", string[]? suppressed = null) =>
+        new { offerId = id, displayType = type, suppressedOfferIds = suppressed ?? [] };
+}

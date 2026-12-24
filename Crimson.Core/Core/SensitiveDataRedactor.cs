@@ -24,7 +24,7 @@ public static partial class SensitiveDataRedactor
         });
 
     [GeneratedRegex(
-        "(?i)(?<![A-Za-z0-9_-])(access_token|refresh_token|exchange_code|authorization|password|code|ticket|rememberMeTicket|twoFactorAuthenticationTicket|sessionId|ubi-sessionid|ubi-2fa-code|ubi-2facode)([\"']?\\s*[:=]\\s*)(?:(\")(?:\\\\.|[^\"\\\\])*\"|(')(?:\\\\.|[^'\\\\])*'|(?:Bearer|Basic|Ubi_v1|ubi_2fa_v1)\\s+(?:t=)?[^&\\s\"',}\\r\\n]+|[^&\\s\"',}\\r\\n]+)",
+        "(?i)(?<![A-Za-z0-9_-])(access_token|refresh_token|id_token|exchange_code|authorization|password|code|code_verifier|client_secret|clientSecret|pc_sign|ticket|rememberMeTicket|twoFactorAuthenticationTicket|sessionId|ubi-sessionid|ubi-2fa-code|ubi-2facode)([\"']?\\s*[:=]\\s*)(?:(\")(?:\\\\.|[^\"\\\\])*\"|(')(?:\\\\.|[^'\\\\])*'|(?:Bearer|Basic|Ubi_v1|ubi_2fa_v1)\\s+(?:t=)?[^&\\s\"',}\\r\\n]+|[^&\\s\"',}\\r\\n]+)",
         RegexOptions.CultureInvariant)]
     private static partial Regex SensitiveFieldPattern();
 }

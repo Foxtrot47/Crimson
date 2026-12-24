@@ -182,6 +182,25 @@ public sealed class SecurityContainmentTests
     }
 
     [Fact]
+    public void Redactor_RemovesEaOAuthSecrets()
+    {
+        var input = string.Join("&",
+            "client_id=JUNO_PC_CLIENT",
+            "client_secret=SECRET_CLIENT_1",
+            "code_verifier=SECRET_VERIFIER_2",
+            "pc_sign=SECRET_PAYLOAD.SECRET_SIGNATURE_3",
+            "grant_type=authorization_code") +
+            " {\"id_token\":\"SECRET_ID_4\",\"clientSecret\":\"SECRET_CLIENT_5\"}";
+
+        var redacted = SensitiveDataRedactor.Fields(input);
+
+        foreach (var secret in new[] { "SECRET_CLIENT_1", "SECRET_VERIFIER_2", "SECRET_PAYLOAD", "SECRET_SIGNATURE_3", "SECRET_ID_4", "SECRET_CLIENT_5" })
+            Assert.DoesNotContain(secret, redacted, StringComparison.Ordinal);
+        Assert.Contains("client_id=JUNO_PC_CLIENT", redacted, StringComparison.Ordinal);
+        Assert.Contains("grant_type=authorization_code", redacted, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task OAuthFailure_DoesNotMutateDefaultAuthorizationOrLogSecrets()
     {
         const string exchangeCanary = "ExchangeCanary_4f29";

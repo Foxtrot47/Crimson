@@ -23,6 +23,7 @@
         <!-- ShellLinkInterop uses source-generated COM, which needs unsafe code; classic COM interop is not trim-safe. -->
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+        <EaClientCredentialsPath Condition="'$(EaClientCredentialsPath)' == ''">$(MSBuildThisFileDirectory)..\.local\ea-client.json</EaClientCredentialsPath>
 
         <!--
           Packaging is opt-in so the default build stays unpackaged and F5 keeps working.
@@ -78,7 +79,14 @@
 
     <ItemGroup>
         <ProjectReference Include="..\Crimson.Core\Crimson.Core.csproj" />
+        <EmbeddedResource Include="$(EaClientCredentialsPath)" LogicalName="Crimson.Ea.ClientCredentials.json"
+                          Condition="Exists('$(EaClientCredentialsPath)')" />
     </ItemGroup>
+
+    <Target Name="RequireEaClientCredentials" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+        <Error Condition="!Exists('$(EaClientCredentialsPath)')"
+               Text="EA application credentials are missing. Provision .local\ea-client.json with scripts\import-ea-client.ps1 or set EaClientCredentialsPath. See docs\EA_INTEGRATION.md. No EA Desktop installation is required." />
+    </Target>
 
     <ItemGroup>
         <Content Include="..\LICENSE.txt" Link="LICENSE.txt">
@@ -155,4 +163,32 @@
     <PropertyGroup Condition="'$(DisableHasPackageAndPublishMenuAddedByProject)'!='true' and '$(EnableMsixTooling)'=='true'">
         <HasPackageAndPublishMenu>true</HasPackageAndPublishMenu>
     </PropertyGroup>
+    <!-- The same apphost runs a windowless EA session before WinUI/single-instance startup.
+         Its name is required by BFN's SDK discovery; it is not the EA client. -->
+    <Target Name="CopyEaSessionHost" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+        <Copy SourceFiles="$(TargetDir)Crimson.exe" DestinationFiles="$(TargetDir)EADesktop.exe" SkipUnchangedFiles="true" />
+    </Target>
+    <Target Name="PublishEaSessionHost" AfterTargets="ComputeFilesToPublish">
+        <ItemGroup>
+            <ResolvedFileToPublish Include="$(AppHostIntermediatePath)">
+                <RelativePath>EADesktop.exe</RelativePath>
+                <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+            </ResolvedFileToPublish>
+        </ItemGroup>
+    </Target>
+    <Target Name="PackageEaSessionHost" BeforeTargets="_ComputeAppxPackagePayload"
+            DependsOnTargets="_CreateAppHost" Condition="'$(EnablePackaging)' == 'true'">
+        <PropertyGroup>
+            <_EaSessionHostPath>$([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)EaSessionHost\EADesktop.exe'))</_EaSessionHostPath>
+        </PropertyGroup>
+        <Copy SourceFiles="$(AppHostIntermediatePath)" DestinationFiles="$(_EaSessionHostPath)" SkipUnchangedFiles="true" />
+        <ItemGroup>
+            <PackagingOutputs Include="$(_EaSessionHostPath)">
+                <TargetPath>EADesktop.exe</TargetPath>
+                <OutputGroup>ContentFilesProjectOutputGroup</OutputGroup>
+                <ProjectName>$(MSBuildProjectName)</ProjectName>
+            </PackagingOutputs>
+            <FileWrites Include="$(_EaSessionHostPath)" />
+        </ItemGroup>
+    </Target>
 </Project>

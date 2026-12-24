@@ -26,9 +26,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Crimson.Core\Crimson.Core.csproj" />
+    <EmbeddedResource Include="Ea\SyntheticClient.json" LogicalName="Crimson.Ea.ClientCredentials.json" />
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Crimson.WinUI\Providers\Ea\EaBundledClient.cs" Link="Production\Providers\Ea\EaBundledClient.cs" />
     <None Include="..\Crimson.WinUI\Package.appxmanifest" TargetPath="Presentation\Package.appxmanifest" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Crimson.WinUI\Views\*.xaml;..\Crimson.WinUI\Controls\*.xaml;..\Crimson.WinUI\Providers\**\*.xaml"
           TargetPath="Presentation\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

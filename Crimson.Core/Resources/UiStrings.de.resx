@@ -1334,4 +1334,60 @@
   <data name="UpdateDownloadedFormat" xml:space="preserve">
     <value>Crimson {0} wurde heruntergeladen. Es wird beim nächsten Neustart von Crimson installiert.</value>
   </data>
+  <data name="EaCompatibilityNoticeFormat" xml:space="preserve">
+    <value>Der eigenständige Start unterstützt derzeit {0}. Andere Titel können installiert oder importiert werden; ihre Startprotokolle werden noch nicht unterstützt.</value>
+    <comment>EA launch compatibility.</comment>
+  </data>
+  <data name="EaCloseRunningClients" xml:space="preserve">
+    <value>Schließe die EA app, Origin und alle laufenden EA-Spiele, bevor du dieses Spiel startest.</value>
+    <comment>EA launch conflict.</comment>
+  </data>
+  <data name="EaLaunchFailed" xml:space="preserve">
+    <value>EA konnte dieses Spiel nicht starten. Prüfe dein Konto, repariere die Installation und versuche es erneut.</value>
+    <comment>EA launch failure.</comment>
+  </data>
+  <data name="EaElevationRequired" xml:space="preserve">
+    <value>Die EA-Spielregistrierung und Voraussetzungen benötigen Administratorrechte. Repariere das Spiel, um die Einrichtung erneut zu versuchen.</value>
+    <comment>EA setup elevation.</comment>
+  </data>
+  <data name="EaFolderNotEmpty" xml:space="preserve">
+    <value>Wähle für eine neue EA-Installation einen leeren Ordner oder importiere das vorhandene Spiel.</value>
+    <comment>EA nonempty install folder.</comment>
+  </data>
+  <data name="EaFileConflictFormat" xml:space="preserve">
+    <value>EA kann "{0}" nicht ersetzen, da die Datei nicht von Crimson verwaltet wird.</value>
+    <comment>EA update collision. {0} is a relative file path.</comment>
+  </data>
+  <data name="EaResolveFileConflict" xml:space="preserve">
+    <value>Sichere die betroffenen Dateien, verschiebe sie und versuche es erneut.</value>
+    <comment>EA update file conflict recovery.</comment>
+  </data>
+  <data name="EaMoveSameVolume" xml:space="preserve">
+    <value>EA-Installationen können derzeit nur innerhalb desselben Laufwerks verschoben werden.</value>
+    <comment>EA same-volume move.</comment>
+  </data>
+  <data name="EaSignInFailed" xml:space="preserve">
+    <value>Die EA-Anmeldung konnte nicht abgeschlossen werden. Prüfe deine Verbindung und versuche es erneut.</value>
+    <comment>EA sign-in failure.</comment>
+  </data>
+  <data name="EaStoreUnavailable" xml:space="preserve">
+    <value>Der EA-Store konnte nicht geladen werden.</value>
+    <comment>EA store error.</comment>
+  </data>
+  <data name="EaReconnectAccount" xml:space="preserve">
+    <value>Verbinde dein EA-Konto erneut und starte dann das Spiel.</value>
+    <comment>EA launch account error.</comment>
+  </data>
+  <data name="EaServiceUnreachable" xml:space="preserve">
+    <value>EA ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.</value>
+    <comment>EA launch network error.</comment>
+  </data>
+  <data name="EaLicenseUnavailable" xml:space="preserve">
+    <value>EA hat keine Lizenz für dieses Spiel bereitgestellt. Prüfe, ob dein EA-Konto das Spiel besitzt, und versuche es erneut.</value>
+    <comment>EA launch license error.</comment>
+  </data>
+  <data name="EaLaunchAccessDenied" xml:space="preserve">
+    <value>Windows hat den Zugriff auf Dateien verweigert, die dieses Spiel zum Starten benötigt. Prüfe die Ordnerberechtigungen und versuche es erneut.</value>
+    <comment>EA launch permission error.</comment>
+  </data>
 </root>
