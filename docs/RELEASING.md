@@ -8,7 +8,7 @@ A release contains these files:
 - `Crimson-X.Y.Z-win-x64.msix`: raw unsigned MSIX package
 - `SHA256SUMS.txt`: SHA-256 checksums for the downloadable files
 
-CI publishes unsigned assets only. Signing stays on a workstation that holds the code-signing key, so a release can be produced without any signing secret.
+CI publishes unsigned assets only. Signing stays on a workstation that holds the code-signing key, so a release can be produced without any signing secret. Building `Crimson.WinUI` does require the private EA application credentials described under [EA application credentials](#ea-application-credentials).
 
 ### Portable ZIP
 
@@ -70,6 +70,15 @@ Binary distributions include the repository's `LICENSE.txt`. Release validation 
 
 Publish the source matching each distributed binary, including build scripts and required dependency information. For release `X.Y.Z`, link to `https://github.com/Foxtrot47/Crimson/tree/X.Y.Z` next to the binary downloads and in the Microsoft Store listing. Verify that the tag is public and identifies the source actually used to build that package. Do not publish packages built from uncommitted changes under an unrelated source tag.
 
+The EA application credentials embedded in `Crimson.dll` are a build-time configuration input, not source code, and are not published in the repository. Every other input to the binary is in the tagged source.
+
+## EA application credentials
+
+The EA provider embeds application-only OAuth credentials and `pc_sign` keys (schema `1`, see [EA_INTEGRATION.md](EA_INTEGRATION.md#build-provisioning)). They are never committed. Builds of `Crimson.WinUI` fail early when they are missing.
+
+- **CI and release workflows** read the `EA_CLIENT_CREDENTIALS_JSON` repository secret. Its value is the complete contents of a provisioned `.local\ea-client.json`, for example `gh secret set EA_CLIENT_CREDENTIALS_JSON < .local\ea-client.json`. The CI build writes it to the runner's temporary directory and passes that path through `EaClientCredentialsPath`. Pull requests from forks receive no secrets, so their Windows build job fails; the portable core job still runs.
+- **`build-release.ps1`** uses `EA_CLIENT_CREDENTIALS_JSON` when set, otherwise `EaClientCredentialsPath`, otherwise `.local\ea-client.json`. It validates the schema without printing the value, writes the secret to a temporary file only for the build, deletes it during cleanup, and verifies that the portable output and both MSIX variants contain `EADesktop.exe` as a copy of `Crimson.exe` and no loose credential file.
+
 ## Store display name
 
 The reserved Partner Center name is **Crimson Launcher**. Both `Package/Properties/DisplayName` and the application's `uap:VisualElements/@DisplayName` must use that exact name. Windows may show it in Start and installed-app listings. The title bar, tray, and in-app UI keep the **Crimson** branding.
@@ -102,7 +111,7 @@ Bump the version in `Directory.Build.props` and `Package.appxmanifest` on `main`
 
 Release notes come only from the matching `## [X.Y.Z]` entry in `CHANGELOG.md`, like RaceDock. Missing or empty entries stop the release. GitHub-generated contributor mentions and commit-history dumps are not used.
 
-No signing secret is required. The workflow calls `./scripts/build-release.ps1 -Unsigned`, which skips the certificate import, signature verification, and `.cer` export.
+No signing secret is required. The workflow calls `./scripts/build-release.ps1 -Unsigned`, which skips the certificate import, signature verification, and `.cer` export. The `EA_CLIENT_CREDENTIALS_JSON` secret is still required to build.
 
 Protect the `release` environment with required reviewers. Protect release tags and do not allow tags to be moved or reused.
 

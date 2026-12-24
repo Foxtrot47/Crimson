@@ -5,9 +5,9 @@ search, installed-games navigation and downloads view. There is no global active
 store or launcher switch. A game or store result carries its provider identity;
 that identity determines which implementation handles it.
 
-Epic and Ubisoft Connect are production providers. EA is an integration target,
-not advertised as implemented. Its protocol code can land in a separate provider
-without changes to the shared game pages.
+Epic and Ubisoft Connect are production providers. [EA app](EA_INTEGRATION.md) is an
+experimental native provider with title-limited standalone launch support. All three
+use the same shared game pages and provider registry.
 
 ## Boundaries
 
@@ -133,19 +133,19 @@ qualified provider IDs fail instead of falling back to Epic.
 The design was checked against the public proof-of-concepts:
 
 - [EA-Desktop-RE](https://github.com/Foxtrot47/EA-Desktop-RE), inspected at
-  `72442d23c091d43991665c463203b8320e28111b`: EA sign-in, entitlement/offer IDs,
+  `48af44054fcecc4afd1ccccc70beded1c9784041`: EA sign-in, entitlement/offer IDs,
   package/DiP installation, EA-issued licenses and managed LSX/helper supervision
-  belong in the EA provider. Its Python/native dependencies and locally supplied
-  EA runtime files are provider prerequisites, not prerequisites of Crimson's
-  other accounts.
+  belong in the EA provider. Crimson ports these paths to C# rather than invoking
+  Python. Application credentials are provisioned at build time and embedded in
+  Crimson; signing in never requires an EA Desktop installation or executable.
 - [Ubisoft-Connect-RE](https://github.com/Foxtrot47/Ubisoft-Connect-RE), inspected at
   `baebae37e9a7e981ddf7c99ed5fd5a6975ba9699`: password/2FA/remember-me sessions,
   product IDs, Demux ownership/download/cloud-save services, manifests/slices,
   named pipes and runtime supervision belong in the Ubisoft provider.
 
 Neither prototype's protocol formats, runtime supervision or sign-in requirements
-are approximated by fake Epic models. Registering both real implementations will
-add their games to the existing combined library automatically.
+are approximated by fake Epic models. Both registered implementations contribute
+games to the existing combined library automatically.
 
 ## Validation
 
@@ -166,3 +166,10 @@ publishes no public store search API, so only product links and free browsing ar
 cross-store search results.
 Frontends can implement `ILauncherConfigurationFrontend` when a provider genuinely needs
 user-supplied settings; Ubisoft does not.
+
+The EA provider registers `EaAuthentication`, `EaCatalog`, `EaLibrary`, `EaInstallManager`,
+`EaContentPolicy` and `EaFrontend`; `EaLauncherProvider` exposes its `EaStore`. Its Windows
+adapter provides machine identity, signed Touchup execution, WebView2 and the independent
+`EADesktop.exe` session host. `Crimson.Core.Tests/Ea` uses synthetic accounts/packages and
+loopback SDK connections; it does not require EA credentials, proprietary executables or
+installed games.

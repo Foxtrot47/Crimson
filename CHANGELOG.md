@@ -4,6 +4,12 @@ Release notes are taken from the matching entry here, so every release needs one
 
 ## [Unreleased]
 
+- Connect an EA account on EA's own sign-in page; EA Desktop is not required. Owned base games join the combined library with EA's covers, descriptions and screenshots.
+- Install, update, verify, repair, import, move and uninstall downloadable EA games, with language selection, pause, resume and cancel.
+- Plants vs. Zombies: Battle for Neighborville and Medal of Honor: Pacific Assault start from Crimson. Other EA games can be installed but not played yet.
+- The embedded EA store opens alongside the Epic and Ubisoft stores.
+- Cover art keeps its proportions instead of being stretched. Portrait covers fill the card; square and wide ones sit on a blurred background.
+
 ## [1.1.1] - 2026-12-23
 
 - Ubisoft sign-in is Crimson's own email, password and authenticator form again, because signing in through Ubisoft's web page stopped working. The embedded Ubisoft Store no longer opens signed in; sign in on the store page itself.
