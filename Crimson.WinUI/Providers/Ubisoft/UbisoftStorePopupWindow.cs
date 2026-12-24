@@ -15,7 +15,7 @@ namespace Crimson.Providers.Ubisoft;
 /// <summary>A popup the store page opens (checkout, sign-in redirects); shares the store's own profile.</summary>
 internal sealed partial class UbisoftStorePopupWindow : Window
 {
-    private static readonly HashSet<UbisoftStorePopupWindow> OpenWindows = [];
+    private static readonly HashSet<UbisoftStorePopupWindow> s_openWindows = [];
 
     private readonly CoreWebView2Environment _environment;
     private readonly ILogger _log;
@@ -37,18 +37,18 @@ internal sealed partial class UbisoftStorePopupWindow : Window
 
     public static void CloseAll()
     {
-        foreach (var window in new List<UbisoftStorePopupWindow>(OpenWindows))
+        foreach (var window in new List<UbisoftStorePopupWindow>(s_openWindows))
             window.Close();
     }
 
     /// <summary>A reasonable size for a checkout/sign-in popup that doesn't specify its own dimensions.</summary>
-    private static readonly SizeInt32 DefaultSize = new(480, 760);
+    private static readonly SizeInt32 s_defaultSize = new(480, 760);
 
     public static async Task<UbisoftStorePopupWindow> CreateAsync(
         CoreWebView2Environment environment, ILogger log, CoreWebView2WindowFeatures? features = null)
     {
         var window = new UbisoftStorePopupWindow(environment, log);
-        OpenWindows.Add(window);
+        s_openWindows.Add(window);
         window.Resize(features);
         window.Activate();
 
@@ -75,7 +75,7 @@ internal sealed partial class UbisoftStorePopupWindow : Window
         var appWindow = AppWindow;
         appWindow.Resize(features is { HasSize: true } f
             ? new SizeInt32((int)f.Width, (int)f.Height)
-            : DefaultSize);
+            : s_defaultSize);
         if (features is { HasPosition: true } p)
             appWindow.Move(new PointInt32((int)p.Left, (int)p.Top));
     }
@@ -112,6 +112,6 @@ internal sealed partial class UbisoftStorePopupWindow : Window
         }
 
         _webView.Close();
-        OpenWindows.Remove(this);
+        s_openWindows.Remove(this);
     }
 }
