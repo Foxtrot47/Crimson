@@ -18,6 +18,7 @@ using Crimson.Core;
 using Crimson.Interfaces;
 using Crimson.Models;
 using Crimson.Providers;
+using Crimson.Providers.Epic;
 using Crimson.Resources;
 using Crimson.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,6 +47,7 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
     private readonly SemaphoreSlim _modalGate = new(1, 1);
     private TaskCompletionSource<object?>? _modalCompletion;
     private (string ProviderId, Control View)? _signIn;
+    private (string ProviderId, Control View)? _import;
 
     public MainWindow()
     {
@@ -126,7 +128,10 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
             if (status == AuthenticationStatus.LoggedIn && _signIn?.ProviderId == providerId)
                 CloseModal(_signIn.Value.View);
             if (status == AuthenticationStatus.LoggedOut)
+            {
                 CrimsonServices.Get<NotificationService>().Dismiss();
+                if (_import?.ProviderId == providerId) CloseModal(_import.Value.View);
+            }
             if (status is not (AuthenticationStatus.LoggedIn or AuthenticationStatus.LoggedOut
                 or AuthenticationStatus.LoginFailed))
                 return;
@@ -174,13 +179,23 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
 
     internal async Task ShowEpicImportAsync()
     {
-        if (await TryShowAsync(() => new EpicImportDialog().ShowAsync(this))) return;
+        if (await TryShowAsync(() =>
+            {
+                var dialog = new EpicImportDialog(this);
+                _import = (EpicLauncherProvider.ProviderId, dialog);
+                return dialog.ShowAsync();
+            })) return;
         ReportImportFailure("epic_import_dialog_failed", UiStrings.TheEpicImportWindowCouldNotBeOpened);
     }
 
     internal async Task ShowGameImportAsync(string providerId)
     {
-        if (await TryShowAsync(() => new GameImportDialog(this).ShowAsync(providerId))) return;
+        if (await TryShowAsync(() =>
+            {
+                var dialog = new GameImportDialog(this);
+                _import = (providerId, dialog);
+                return dialog.ShowAsync(providerId);
+            })) return;
         ReportImportFailure("import_dialog_failed", UiStrings.TheImportWindowCouldNotBeOpened);
     }
 
@@ -195,6 +210,10 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
         {
             _log.Error(exception, "MainWindow: an import dialog failed");
             return false;
+        }
+        finally
+        {
+            _import = null;
         }
     }
 

@@ -29,7 +29,8 @@
                  TextTrimming="CharacterEllipsis"
                  TextWrapping="Wrap" />
       <Panel Grid.Row="3" Margin="0,16,0,0">
-        <arc:Button HorizontalAlignment="Stretch"
+        <arc:Button x:Name="SignInButton"
+                    HorizontalAlignment="Stretch"
                     Click="ActionButton_Click"
                     Content="{loc:Loc SignIn}"
                     IsEnabled="{Binding Account.CanConnect}"

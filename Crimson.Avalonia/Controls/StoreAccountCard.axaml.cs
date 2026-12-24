@@ -2,6 +2,7 @@ using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using TKCode.Arc;
 
 namespace Crimson.Avalonia.Controls;
 
@@ -24,6 +25,14 @@ public partial class StoreAccountCard : UserControl
     }
 
     public event EventHandler? ActionRequested;
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        // Where stores can import, importing is the main action and signing in only leads to it.
+        if (change.Property == CanImportProperty)
+            SignInButton.Variant = CanImport ? ButtonVariant.Secondary : ButtonVariant.Primary;
+    }
 
     private void ActionButton_Click(object? sender, RoutedEventArgs e) => ActionRequested?.Invoke(this, EventArgs.Empty);
 }

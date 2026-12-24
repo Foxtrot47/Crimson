@@ -1,92 +1,54 @@
-using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Crimson.Avalonia.Services;
 using Crimson.Avalonia.Views;
+using Crimson.Core;
 using Crimson.Resources;
 using Crimson.ViewModels;
-using Serilog;
 
 namespace Crimson.Avalonia.Controls;
 
+/// <summary>Imports games the Epic Games Launcher has installed.</summary>
 public partial class EpicImportDialog : UserControl
 {
-    private readonly ILogger _log = CrimsonServices.Get<ILogger>();
-    private CancellationTokenSource? _cancellation;
-    private MainWindow? _owner;
+    private readonly MainWindow _owner;
+    private readonly CancellationTokenSource _cancellation = new();
 
-    public EpicImportViewModel ViewModel { get; }
+    public EpicImportViewModel ViewModel { get; } = CrimsonServices.Get<EpicImportViewModel>();
 
-    public EpicImportDialog()
+    public EpicImportDialog(MainWindow owner)
     {
         InitializeComponent();
-        ViewModel = CrimsonServices.Get<EpicImportViewModel>();
+        _owner = owner;
         DataContext = ViewModel;
     }
 
-    public async Task ShowAsync(Window owner)
+    public async Task ShowAsync()
     {
-        if (owner is not MainWindow mainWindow)
-            return;
-
-        _cancellation?.Cancel();
-        _cancellation?.Dispose();
-        _cancellation = new CancellationTokenSource();
-        _owner = mainWindow;
-
-        var showTask = mainWindow.ShowModalAsync(UiStrings.Import, this);
+        var loading = Task.CompletedTask;
         try
         {
-            try
+            await CrimsonServices.Get<DialogCoordinator>().ShowAsync(() =>
             {
-                await ViewModel.LoadAsync(_cancellation.Token);
-            }
-            catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
-            {
-            }
-            catch (Exception exception)
-            {
-                _log.Error(exception, "EpicImportDialog: failed to load");
-            }
-
-            await showTask;
+                loading = ViewModel.LoadAsync(_cancellation.Token);
+                return _owner.ShowModalAsync(UiStrings.ImportFromEpic, this);
+            });
         }
         finally
         {
-            _owner = null;
-            OnDialogClosed();
+            _cancellation.Cancel();
+            await loading;
+            ViewModel.Close();
         }
     }
+
+    private void CancelButton_Click(object? sender, RoutedEventArgs e) => _owner.CloseModal(this);
 
     private async void ImportButton_Click(object? sender, RoutedEventArgs e)
     {
-        var cancellation = _cancellation;
-        if (cancellation is null)
-            return;
-
-        try
-        {
-            if (await ViewModel.ImportSelectedAsync(cancellation.Token))
-                _owner?.CloseModal(true);
-        }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-        {
-        }
-        catch (Exception exception)
-        {
-            _log.Error(exception, "EpicImportDialog: import failed");
-        }
-    }
-
-    private void CancelButton_Click(object? sender, RoutedEventArgs e) => _owner?.CloseModal(false);
-
-    private void OnDialogClosed()
-    {
-        _cancellation?.Cancel();
-        _cancellation?.Dispose();
-        _cancellation = null;
-        ViewModel.Close();
+        // The view model reports its own failures and keeps the dialog open for another try.
+        if (await ViewModel.ImportSelectedAsync(_cancellation.Token)) _owner.CloseModal(this);
     }
 }

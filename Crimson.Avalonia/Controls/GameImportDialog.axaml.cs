@@ -75,6 +75,7 @@ public partial class GameImportDialog : UserControl
             Width = 36,
             Height = 48,
             DecodeWidth = 96,
+            PlaceholderSize = 18,
             CornerRadius = new CornerRadius(4),
             Source = choice.ImageUrl
         };
