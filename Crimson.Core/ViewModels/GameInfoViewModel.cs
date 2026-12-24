@@ -95,6 +95,9 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
     private string? _coverImageUrl;
 
     [ObservableProperty]
+    private string? _coverLogoUrl;
+
+    [ObservableProperty]
     private bool _hasCoverImage;
 
     [ObservableProperty]
@@ -216,18 +219,21 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
         if (_artworkCache is null) return;
         var coverUrl = CoverImageUrl;
         var heroUrl = HeroImageUrl;
+        var logoUrl = CoverLogoUrl;
 
         try
         {
             var images = await Task.WhenAll(
                 _artworkCache.GetImageUriAsync(coverUrl),
-                _artworkCache.GetImageUriAsync(heroUrl));
+                _artworkCache.GetImageUriAsync(heroUrl),
+                _artworkCache.GetImageUriAsync(logoUrl));
             _uiDispatcher.TryEnqueue(() =>
             {
                 if (generation != Volatile.Read(ref _navigationGeneration) ||
                     accountGeneration != _libraryManager.AccountGeneration || !ReferenceEquals(Game, game)) return;
                 CoverImageUrl = images[0];
                 HeroImageUrl = images[1];
+                CoverLogoUrl = images[2];
             });
         }
         catch (Exception ex)
@@ -542,6 +548,7 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
         var details = _details?.GetGameDetails(game.AppName);
         CoverImageUrl = details?.CoverImageUrl ?? game.CoverImageUrl;
         HasCoverImage = !string.IsNullOrWhiteSpace(CoverImageUrl);
+        CoverLogoUrl = details?.LogoImageUrl ?? game.LogoImageUrl;
         HeroImageUrl = details?.LandscapeImageUrl ?? game.LandscapeImageUrl;
         HasHeroImage = !string.IsNullOrWhiteSpace(HeroImageUrl);
         Screenshots = [];

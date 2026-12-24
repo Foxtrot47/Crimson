@@ -10,6 +10,9 @@ public sealed class LauncherGame
     public required string AppTitle { get; init; }
     public string? CoverImageUrl { get; init; }
     public string? LandscapeImageUrl { get; init; }
+
+    /// <summary>Transparent title logo drawn over cover art that has no title of its own.</summary>
+    public string? LogoImageUrl { get; init; }
     public bool IsDownloadableContent { get; init; }
     public bool CanLaunch { get; init; } = true;
 

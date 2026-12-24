@@ -134,8 +134,19 @@
                                         Height="28"
                                         IsActive="True"
                                         Visibility="{x:Bind ViewModel.HasCoverImage, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    <!-- Blurred copy behind cover art that is not portrait. -->
+                                    <Grid x:Name="CoverImageBackdrop" Visibility="Collapsed">
+                                        <Image
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            Source="{x:Bind CoverImage.Source, Mode=OneWay}"
+                                            Stretch="UniformToFill" />
+                                        <Border Background="{StaticResource CoverBlurBrush}" />
+                                    </Grid>
                                     <Image
                                         x:Name="CoverImage"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
                                         AutomationProperties.Name="{x:Bind strings:UiStrings.GameCoverArtwork}"
                                         ImageFailed="CoverImageFailed"
                                         ImageOpened="CoverImageOpened"
@@ -146,6 +157,15 @@
                                             <ScalarTransition Duration="0:0:0.25" />
                                         </Image.OpacityTransition>
                                     </Image>
+                                    <!-- Title logo that EA draws, over a tint, on cover art which has no title of its own. -->
+                                    <Border Background="{StaticResource CoverTitleTintBrush}" IsHitTestVisible="False" Visibility="{x:Bind utils:CoverArtwork.VisibleWhenSet(ViewModel.CoverLogoUrl), Mode=OneWay}" />
+                                    <Image
+                                        Margin="16"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        IsHitTestVisible="False"
+                                        Source="{x:Bind ViewModel.CoverLogoUrl, Mode=OneWay, Converter={StaticResource ImageUrlConverter}}"
+                                        Stretch="Uniform" />
                                 </Grid>
                             </Border>
 

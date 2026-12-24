@@ -91,6 +91,7 @@ public sealed partial class GameInfoPage : Page
     private void CoverImageOpened(object sender, RoutedEventArgs e)
     {
         CoverImageLoadingRing.Visibility = Visibility.Collapsed;
+        Utils.CoverArtwork.Frame(CoverImage, CoverImageBackdrop);
         CoverImage.Opacity = 1;
     }
 

@@ -3,6 +3,7 @@ using Crimson.Providers;
 using Crimson.Resources;
 using Crimson.ViewModels;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -68,6 +69,17 @@ public sealed partial class LibraryPage : Page
             ViewModel.ActionErrorMessage = UiStrings.Format(UiStrings.MessageSuggestionFormat,
                 UiStrings.TheImportWindowCouldNotBeOpened, UiStrings.TryAgainOrRestartCrimson);
         }
+    }
+
+    private void CardArtwork_ImageOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Image { Parent: Panel panel } image) return;
+        var backdrop = panel.Children.OfType<Grid>().First(child => child.Tag is "Backdrop");
+        var copy = backdrop.Children.OfType<Image>().First();
+        // Bound to the artwork itself so a recycled card never shows another game. x:Bind cannot name an element inside a template.
+        if (copy.GetBindingExpression(Image.SourceProperty) is null)
+            copy.SetBinding(Image.SourceProperty, new Binding { Source = image, Path = new PropertyPath(nameof(Image.Source)) });
+        Utils.CoverArtwork.Frame(image, backdrop);
     }
 
     private void GameButton_Click(object sender, RoutedEventArgs e)

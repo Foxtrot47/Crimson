@@ -96,15 +96,33 @@
                     <Grid Width="226" Height="300">
                         <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="10">
                             <Grid>
+                                <!-- Blurred copy behind artwork that is not portrait. CardArtwork_ImageOpened gives it its source. -->
+                                <Grid Tag="Backdrop" Visibility="Collapsed">
+                                    <Image
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Stretch="UniformToFill" />
+                                    <Border Background="{StaticResource CoverBlurBrush}" Visibility="{x:Bind utils:CoverArtwork.VisibleWhenSet(ImageUrl), Mode=OneWay}" />
+                                </Grid>
                                 <FontIcon
                                     FontSize="40"
                                     Glyph="&#xE7FC;"
                                     Opacity="0.35" />
                                 <Image
+                                    x:Name="CardArtwork"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
+                                    ImageOpened="CardArtwork_ImageOpened"
                                     Source="{x:Bind ImageUrl, Converter={StaticResource ImageUrlConverter}, Mode=OneWay}"
-                                    Stretch="Fill" />
+                                    Stretch="UniformToFill" />
+                                <Border Background="{StaticResource CoverTitleTintBrush}" IsHitTestVisible="False" Visibility="{x:Bind utils:CoverArtwork.VisibleWhenSet(LogoUrl), Mode=OneWay}" />
+                                <Image
+                                    Margin="16"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    IsHitTestVisible="False"
+                                    Source="{x:Bind LogoUrl, Converter={StaticResource ImageUrlConverter}, Mode=OneWay}"
+                                    Stretch="Uniform" />
                                 <Grid x:Name="CardOverlay" Visibility="Collapsed">
                                     <Grid.Background>
                                         <LinearGradientBrush StartPoint="0,0.35" EndPoint="0,1">
@@ -209,7 +227,7 @@
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
                                     Source="{x:Bind ImageUrl, Converter={StaticResource ImageUrlConverter}}"
-                                    Stretch="Fill" />
+                                    Stretch="UniformToFill" />
                             </Grid>
                         </Border>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">

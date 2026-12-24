@@ -137,9 +137,11 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware
     private async Task LoadArtworkAsync(LibraryItem item, int generation)
     {
         string? uri = null;
+        string? logoUri = null;
         try
         {
             uri = await _artworkCache!.GetImageUriAsync(item.SourceImageUrl);
+            logoUri = await _artworkCache.GetImageUriAsync(item.SourceLogoUrl);
             if (uri is null && Interlocked.Increment(ref _artworkFailures) <= 3)
                 _log.Warning("Library artwork was not cached for {Url}", item.SourceImageUrl);
         }
@@ -154,7 +156,10 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware
             item.ArtworkLoading = false;
             if (generation == Volatile.Read(ref _navigationGeneration) &&
                 _accountGeneration == _libraryManager.AccountGeneration)
-                item.ImageUrl = uri;
+            {
+                item.ImageUrl = uri ?? item.ImageUrl;
+                item.LogoUrl = logoUri ?? item.LogoUrl;
+            }
         });
     }
 
@@ -277,7 +282,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware
     private LibraryItem RebuildItemIfStale(LibraryItem? item, LauncherGame game, string? imageUrl, int artworkGeneration)
     {
         if (item is not null && item.Title == game.AppTitle && item.SourceImageUrl == imageUrl &&
-            item.ArtworkGeneration == artworkGeneration)
+            item.SourceLogoUrl == game.LogoImageUrl && item.ArtworkGeneration == artworkGeneration)
             return item;
 
         return new LibraryItem
@@ -286,14 +291,17 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware
             Title = game.AppTitle,
             ProviderName = _launchers.Get(game.Id.ProviderId).DisplayName,
             SourceImageUrl = imageUrl,
+            SourceLogoUrl = game.LogoImageUrl,
             ArtworkGeneration = artworkGeneration,
-            ImageUrl = _artworkCache is null ? imageUrl : null
+            ImageUrl = _artworkCache is null ? imageUrl : null,
+            LogoUrl = _artworkCache is null ? game.LogoImageUrl : null
         };
     }
 
     private void RequestArtwork(LibraryItem item, string? imageUrl, int generation, bool retryArtwork)
     {
-        if (_artworkCache is null || item.ImageUrl is not null || imageUrl is null) return;
+        var hasLogo = item.LogoUrl is not null || item.SourceLogoUrl is null;
+        if (_artworkCache is null || imageUrl is null || item.ImageUrl is not null && hasLogo) return;
         if (item.ArtworkLoading || (item.ArtworkAttempted && !retryArtwork)) return;
 
         item.ArtworkLoading = true;

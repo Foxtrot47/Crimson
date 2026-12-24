@@ -13,7 +13,8 @@ public sealed record LauncherGameDetails(
     string? DeveloperName = null,
     string? Description = null,
     string? InstalledVersion = null,
-    DateTimeOffset? LastUpdatedAt = null);
+    DateTimeOffset? LastUpdatedAt = null,
+    string? LogoImageUrl = null);
 
 /// <summary>
 /// Optional provider capability: playtime, running state, catalog details and public store

@@ -9,6 +9,7 @@ public sealed partial class LibraryItem : ObservableObject
     public string Title { get; init; } = string.Empty;
     public string ProviderName { get; init; } = string.Empty;
     public string? SourceImageUrl { get; init; }
+    public string? SourceLogoUrl { get; init; }
 
     // The artwork cache generation ImageUrl was resolved against; clearing the cache invalidates it.
     internal int ArtworkGeneration { get; init; }
@@ -21,6 +22,9 @@ public sealed partial class LibraryItem : ObservableObject
 
     [ObservableProperty]
     private string? _imageUrl;
+
+    [ObservableProperty]
+    private string? _logoUrl;
 
     [ObservableProperty]
     private string _operationStatus = string.Empty;

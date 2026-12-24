@@ -59,8 +59,9 @@ public sealed class LibraryViewLayoutTests
         var card = Assert.Single(document.Descendants(), element => (string?)element.Attribute(Xaml + "Name") == "GameCardTemplate" ||
             (string?)element.Attribute(Xaml + "Key") == "GameCardTemplate");
         var image = Assert.Single(card.Descendants(), element => element.Name.LocalName == "Image" &&
-            ((string?)element.Attribute("Source"))?.Contains("ImageUrl") == true);
-        Assert.Equal("Fill", (string?)image.Attribute("Stretch"));
+            ((string?)element.Attribute("Source"))?.Contains("x:Bind ImageUrl") == true);
+        // Artwork of any aspect ratio keeps its proportions and is cropped to the card, never squeezed.
+        Assert.Equal("UniformToFill", (string?)image.Attribute("Stretch"));
         Assert.Equal("Center", (string?)image.Attribute("HorizontalAlignment"));
         Assert.Equal("Center", (string?)image.Attribute("VerticalAlignment"));
         // Missing artwork keeps a placeholder behind the image instead of an empty card.
