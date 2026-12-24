@@ -134,6 +134,7 @@
                   <arc:Button Padding="12,8"
                               Click="PropertiesButton_Click"
                               IsEnabled="{Binding IsManageEnabled}"
+                              IsVisible="{Binding IsInstalled}"
                               Variant="Secondary">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <lucide:LucideIcon Kind="Settings2" Size="14" />
