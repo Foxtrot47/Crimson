@@ -1,10 +1,8 @@
 using System;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Crimson.Avalonia.Services;
-using Crimson.Core;
 using Crimson.ViewModels;
 using Serilog;
 
@@ -59,27 +57,13 @@ public partial class DownloadsPage : UserControl, IDisposable
 
     private async void ReportProblem_Click(object? sender, RoutedEventArgs args)
     {
-        if (sender is not Control { DataContext: DownloadManagerItem { Operation: { } operation } })
-            return;
-        if (TopLevel.GetTopLevel(this) is not { } topLevel)
-            return;
-
-        await OperationDiagnosticActions.TryReportAsync(
-            operation,
-            uri => topLevel.Launcher.LaunchUriAsync(uri),
-            _log);
+        if (sender is Button { DataContext: DownloadManagerItem { Operation: { } operation } } button)
+            await OperationDiagnosticButtons.ReportAsync(button, operation, _log);
     }
 
-    private void CopyDiagnostics_Click(object? sender, RoutedEventArgs args)
+    private async void CopyDiagnostics_Click(object? sender, RoutedEventArgs args)
     {
-        if (sender is not Control { DataContext: DownloadManagerItem { Operation: { } operation } })
-            return;
-        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard)
-            return;
-
-        OperationDiagnosticActions.TryCopy(
-            operation,
-            text => clipboard.SetTextAsync(text).GetAwaiter().GetResult(),
-            _log);
+        if (sender is Button { DataContext: DownloadManagerItem { Operation: { } operation } } button)
+            await OperationDiagnosticButtons.CopyAsync(button, operation, _log);
     }
 }

@@ -86,6 +86,7 @@
             Background="{arc:ArcDesignTokenResource SurfaceRaised}"
             BorderBrush="{arc:ArcDesignTokenResource Border}"
             BorderThickness="0,1,0,0"
+            Cursor="Hand"
             IsVisible="{Binding ShowCurrentDownload}"
             PointerPressed="DownloadBar_PointerPressed">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">

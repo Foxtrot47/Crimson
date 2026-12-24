@@ -85,7 +85,6 @@ public sealed class CloudSaveConflictPresenter : IDisposable
         var body = new StackPanel
         {
             Spacing = 12,
-            MaxWidth = 480,
             Children =
             {
                 CreateText(UiStrings.CloudSaveConflictMessage),

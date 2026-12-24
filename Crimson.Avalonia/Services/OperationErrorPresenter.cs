@@ -1,7 +1,6 @@
 using System;
 using System.Threading.Tasks;
 using Avalonia.Controls;
-using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Crimson.Core;
 using Crimson.Models;
@@ -21,14 +20,17 @@ public sealed class OperationErrorPresenter : IDisposable
 {
     private readonly Window _owner;
     private readonly LauncherInstaller _installManager;
+    private readonly LauncherLibrary _library;
     private readonly DialogCoordinator _dialogs;
     private readonly ILogger _log;
     private bool _disposed;
 
-    public OperationErrorPresenter(Window owner, LauncherInstaller installManager, DialogCoordinator dialogs, ILogger log)
+    public OperationErrorPresenter(Window owner, LauncherInstaller installManager, LauncherLibrary library,
+        DialogCoordinator dialogs, ILogger log)
     {
         _owner = owner;
         _installManager = installManager;
+        _library = library;
         _dialogs = dialogs;
         _log = log;
         _installManager.OperationError += OnOperationError;
@@ -48,34 +50,26 @@ public sealed class OperationErrorPresenter : IDisposable
         if (_owner is not Crimson.Avalonia.Views.MainWindow mainWindow)
             return;
 
-        var status = new TextBlock
-        {
-            Text = UiStrings.Copied,
-            IsVisible = false
-        };
-
         var copy = new ArcButton
         {
             Content = UiStrings.CopyDiagnostics,
             Variant = ArcButtonVariant.Secondary
         };
-        copy.Click += (_, _) =>
-        {
-            status.IsVisible = OperationDiagnosticActions.TryCopy(
-                operation,
-                text => _owner.Clipboard?.SetTextAsync(text).GetAwaiter().GetResult(),
-                _log);
-        };
+        copy.Click += async (_, _) => await OperationDiagnosticButtons.CopyAsync(copy, operation, _log);
 
+        var reportFailure = new TextBlock
+        {
+            Text = UiStrings.TheReportPageCouldNotBeOpenedErrorCodeReportOpenFailed,
+            TextWrapping = global::Avalonia.Media.TextWrapping.Wrap,
+            IsVisible = false
+        };
         var report = new ArcButton
         {
             Content = UiStrings.ReportProblem,
             Variant = ArcButtonVariant.Secondary
         };
-        report.Click += (_, _) => _ = OperationDiagnosticActions.TryReportAsync(
-            operation,
-            uri => _owner.Launcher.LaunchUriAsync(uri),
-            _log);
+        report.Click += async (_, _) =>
+            reportFailure.IsVisible = !await OperationDiagnosticButtons.ReportAsync(report, operation, _log);
 
         var close = new ArcButton
         {
@@ -95,7 +89,6 @@ public sealed class OperationErrorPresenter : IDisposable
         var body = new StackPanel
         {
             Spacing = 12,
-            MaxWidth = 420,
             Children =
             {
                 new TextBlock
@@ -106,18 +99,25 @@ public sealed class OperationErrorPresenter : IDisposable
                         failure.SuggestedAction),
                     TextWrapping = global::Avalonia.Media.TextWrapping.Wrap
                 },
-                status,
+                new SelectableTextBlock
+                {
+                    Text = UiStrings.Format(UiStrings.ErrorCodeFormat, failure.Code),
+                    FontSize = 12,
+                    Opacity = 0.75,
+                    TextWrapping = global::Avalonia.Media.TextWrapping.Wrap
+                },
+                reportFailure,
                 actions
             }
         };
 
+        var title = UiStrings.Format(UiStrings.OperationErrorFormat, OperationPresenter.GetActionLabel(operation.Action));
+        if (_library.GetGameInfo(operation.AppName)?.AppTitle is { Length: > 0 } gameTitle)
+            title = UiStrings.Format(UiStrings.TitleDetailFormat, gameTitle, title);
+
         try
         {
-            await _dialogs.ShowAsync(() => mainWindow.ShowModalAsync(
-                UiStrings.Format(
-                    UiStrings.OperationErrorFormat,
-                    OperationPresenter.GetActionLabel(operation.Action)),
-                body));
+            await _dialogs.ShowAsync(() => mainWindow.ShowModalAsync(title, body));
         }
         catch (Exception exception)
         {

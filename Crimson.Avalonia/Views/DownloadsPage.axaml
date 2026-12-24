@@ -36,7 +36,11 @@
                                   IsHitTestVisible="False"
                                   Opacity="0.12"
                                   Source="{Binding CurrentInstallItemBannerUrl}" />
-            <controls:TransferRateGraph Margin="12,12,12,0" Samples="{Binding TransferHistory}" />
+            <controls:TransferRateGraph Margin="12,12,12,0"
+                                        AutomationProperties.Name="{loc:Loc DownloadAndInstallerDiskWriteRatesOverTheLast60Seconds}"
+                                        DownloadBrush="{arc:ArcDesignTokenResource Accent}"
+                                        Samples="{Binding TransferHistory}"
+                                        WriteBrush="{arc:ArcDesignTokenResource Success}" />
             <TextBlock HorizontalAlignment="Center"
                        VerticalAlignment="Center"
                        Foreground="{arc:ArcDesignTokenResource TextSecondary}"
@@ -49,6 +53,7 @@
                     Grid.Row="1"
                     Grid.ColumnSpan="2"
                     Margin="0,12,0,0"
+                    VerticalAlignment="Center"
                     Spacing="10">
           <TextBlock FontSize="17"
                      FontWeight="SemiBold"
@@ -68,7 +73,7 @@
             <StackPanel Grid.Column="1" Spacing="3">
               <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding CurrentDiskWriteSpeed}" />
               <StackPanel Orientation="Horizontal" Spacing="6">
-                <Border Width="16" Height="2" Background="#6CCB5F" />
+                <Border Width="16" Height="2" Background="{arc:ArcDesignTokenResource Success}" />
                 <TextBlock FontSize="12"
                            Foreground="{arc:ArcDesignTokenResource TextSecondary}"
                            Text="{loc:Loc DiskWriteRate}" />

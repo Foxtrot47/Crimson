@@ -78,6 +78,7 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
         _operationErrors = new OperationErrorPresenter(
             this,
             _installManager,
+            _libraryManager,
             CrimsonServices.Get<DialogCoordinator>(),
             _log);
         _cloudSaveConflicts = new CloudSaveConflictPresenter(
@@ -403,7 +404,6 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
             var body = new StackPanel
             {
                 Spacing = 12,
-                MaxWidth = 420,
                 Children =
                 {
                     new TextBlock { Text = reason, TextWrapping = global::Avalonia.Media.TextWrapping.Wrap },
