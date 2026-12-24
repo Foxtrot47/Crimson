@@ -33,7 +33,7 @@
     <PackageReference Include="TKCode.Arc.Fonts" Version="0.3.1-preview.2" />
     <PackageReference Include="TKCode.Arc.Icons.Lucide" Version="0.3.1-preview.2" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3719.77" />
     <PackageReference Include="Serilog" Version="4.4.0" />
     <PackageReference Include="Serilog.Extensions.Logging" Version="11.0.0" />
@@ -45,4 +45,12 @@
     <ProjectReference Include="..\Crimson.Core\Crimson.Core.csproj" />
     <ProjectReference Include="..\Crimson.Platform.Windows\Crimson.Platform.Windows.csproj" />
   </ItemGroup>
+
+  <!-- WebView2 always references its WPF and WinForms controls; only its Core assembly is used here. -->
+  <Target Name="RemoveWebView2UiFrameworks" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)"
+                 Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' Or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
+    </ItemGroup>
+  </Target>
 </Project>
