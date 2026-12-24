@@ -1,0 +1,31 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:loc="using:Crimson.Avalonia.Localization"
+             x:Class="Crimson.Avalonia.Stores.StoreBrowser">
+  <Grid>
+    <NativeWebView x:Name="Browser" />
+    <StackPanel x:Name="ErrorPanel"
+                MaxWidth="420"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                IsVisible="False"
+                Spacing="12">
+      <TextBlock x:Name="ErrorTitle"
+                 HorizontalAlignment="Center"
+                 FontSize="20"
+                 FontWeight="SemiBold"
+                 TextAlignment="Center"
+                 TextWrapping="Wrap" />
+      <TextBlock x:Name="ErrorMessage"
+                 HorizontalAlignment="Center"
+                 Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                 TextAlignment="Center"
+                 TextWrapping="Wrap" />
+      <arc:Button HorizontalAlignment="Center"
+                  Click="RetryButton_Click"
+                  Content="{loc:Loc TryAgain}"
+                  Variant="Secondary" />
+    </StackPanel>
+  </Grid>
+</UserControl>

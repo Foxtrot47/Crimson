@@ -1,0 +1,53 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:controls="using:Crimson.Avalonia.Controls"
+             xmlns:loc="using:Crimson.Avalonia.Localization"
+             xmlns:stores="using:Crimson.Avalonia.Stores"
+             x:Class="Crimson.Avalonia.Controls.StoreAccountCard"
+             x:Name="Root"
+             x:DataType="stores:StoreAccountItem">
+  <Border Width="220"
+          Padding="20,24"
+          Background="{arc:ArcDesignTokenResource SurfaceRaised}"
+          BorderBrush="{arc:ArcDesignTokenResource Border}"
+          BorderThickness="1"
+          CornerRadius="8">
+    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="4">
+      <controls:StoreLogo Width="52"
+                          Height="52"
+                          Margin="0,0,0,12"
+                          HorizontalAlignment="Center"
+                          Store="{Binding Store}" />
+      <TextBlock Grid.Row="1" HorizontalAlignment="Center" FontWeight="SemiBold" Text="{Binding Account.DisplayName}" />
+      <TextBlock Grid.Row="2"
+                 HorizontalAlignment="Center"
+                 Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                 MaxLines="2"
+                 Text="{Binding Account.Summary}"
+                 TextAlignment="Center"
+                 TextTrimming="CharacterEllipsis"
+                 TextWrapping="Wrap" />
+      <Panel Grid.Row="3" Margin="0,16,0,0">
+        <arc:Button x:Name="SignInButton"
+                    HorizontalAlignment="Stretch"
+                    Click="ActionButton_Click"
+                    Content="{loc:Loc SignIn}"
+                    IsEnabled="{Binding Account.CanConnect}"
+                    IsVisible="{Binding !Account.IsConnected}"
+                    Variant="Primary" />
+        <arc:Button HorizontalAlignment="Stretch"
+                    Click="ActionButton_Click"
+                    Content="{loc:Loc Import}"
+                    Variant="Primary">
+          <arc:Button.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="Account.IsConnected" />
+              <Binding ElementName="Root" Path="CanImport" />
+            </MultiBinding>
+          </arc:Button.IsVisible>
+        </arc:Button>
+      </Panel>
+    </Grid>
+  </Border>
+</UserControl>

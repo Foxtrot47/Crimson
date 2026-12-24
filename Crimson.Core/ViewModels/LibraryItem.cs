@@ -35,7 +35,10 @@ public sealed partial class LibraryItem : ObservableObject
     private int _operationProgress;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPlayAction))]
     private GamePrimaryAction _primaryAction;
+
+    public bool IsPlayAction => PrimaryAction == GamePrimaryAction.Play;
 
     [ObservableProperty]
     private string _primaryActionText = string.Empty;

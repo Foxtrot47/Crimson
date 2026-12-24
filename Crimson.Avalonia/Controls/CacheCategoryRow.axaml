@@ -1,0 +1,29 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:controls="using:Crimson.Avalonia.Controls"
+             xmlns:loc="using:Crimson.Avalonia.Localization"
+             xmlns:vm="using:Crimson.ViewModels"
+             x:Class="Crimson.Avalonia.Controls.CacheCategoryRow"
+             x:Name="Root"
+             x:DataType="vm:CacheCategory">
+  <Grid MinHeight="36" ColumnDefinitions="Auto,*,Auto,72" ColumnSpacing="12">
+    <Border Width="12"
+            Height="12"
+            VerticalAlignment="Center"
+            Background="{Binding #Root.Swatch}"
+            CornerRadius="3" />
+    <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding Name}" />
+    <TextBlock Grid.Column="2"
+               VerticalAlignment="Center"
+               Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+               Text="{Binding SizeText}" />
+    <arc:Button Grid.Column="3"
+                Command="{Binding #Root.ClearCommand}"
+                CommandParameter="{Binding}"
+                HorizontalAlignment="Right"
+                Content="{loc:Loc ClearCache}"
+                IsVisible="{Binding CanClear}"
+                Variant="Secondary" />
+  </Grid>
+</UserControl>

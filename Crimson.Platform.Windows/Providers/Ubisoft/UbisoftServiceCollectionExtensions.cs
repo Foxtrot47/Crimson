@@ -62,7 +62,6 @@ public static class UbisoftServiceCollectionExtensions
         services.AddSingleton<ILauncherProvider>(provider => new UbisoftLauncherProvider(
             provider.GetRequiredService<UbisoftAuthentication>(), provider.GetRequiredService<UbisoftLibrary>(),
             provider.GetRequiredService<UbisoftInstallManager>(), provider.GetRequiredService<UbisoftGameCatalog>()));
-        services.AddSingleton<ILauncherFrontend, UbisoftFrontend>();
         services.AddSingleton<IProviderContentPolicy, UbisoftContentPolicy>();
         return services;
     }

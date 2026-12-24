@@ -1,0 +1,124 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:core="using:Crimson.Core"
+             xmlns:loc="using:Crimson.Avalonia.Localization"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             xmlns:controls="using:Crimson.Avalonia.Controls"
+             xmlns:stores="using:Crimson.Avalonia.Stores"
+             xmlns:vm="using:Crimson.ViewModels"
+             x:Class="Crimson.Avalonia.Views.SettingsPage"
+             x:DataType="vm:SettingsViewModel">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="36,24,36,32" Spacing="16">
+      <TextBlock FontSize="32" FontWeight="SemiBold" Text="{loc:Loc Settings}" />
+
+      <arc:Card Title="{loc:Loc Appearance}">
+        <StackPanel Spacing="12">
+          <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}" Text="{loc:Loc Theme}" />
+          <arc:SegmentedControl x:Name="ThemeModeControl"
+                                HorizontalAlignment="Left"
+                                SelectionChanged="ThemeMode_SelectionChanged" />
+          <arc:Alert IsOpen="{Binding HasThemeError}"
+                     Title="{Binding ThemeErrorMessage}"
+                     Tone="Danger" />
+        </StackPanel>
+      </arc:Card>
+
+      <arc:Card Title="{loc:Loc Language}">
+        <StackPanel Margin="0,8,0,0" Spacing="12">
+          <arc:Combobox x:Name="LanguageBox"
+                        ItemsSource="{Binding Languages}"
+                        SelectedItem="{Binding SelectedLanguage, Mode=OneWay}"
+                        SelectionChanged="LanguageBox_SelectionChanged">
+            <arc:Combobox.ItemTemplate>
+              <DataTemplate x:DataType="core:LanguageOption">
+                <TextBlock Text="{Binding DisplayName}" />
+              </DataTemplate>
+            </arc:Combobox.ItemTemplate>
+          </arc:Combobox>
+          <arc:Alert IsOpen="{Binding HasLanguageError}"
+                     Title="{Binding LanguageErrorMessage}"
+                     Tone="Danger" />
+          <StackPanel IsVisible="{Binding IsLanguageRestartRequired}" Spacing="8">
+            <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                       Text="{loc:Loc LanguageRestartRequired}"
+                       TextWrapping="Wrap" />
+            <arc:Button HorizontalAlignment="Left"
+                        Click="RestartButton_Click"
+                        Content="{loc:Loc RestartCrimson}"
+                        Variant="Secondary" />
+          </StackPanel>
+        </StackPanel>
+      </arc:Card>
+
+      <arc:Card Title="{loc:Loc Accounts}">
+        <ItemsControl x:Name="StoreAccounts" Margin="0,8,0,0">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="12" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="stores:StoreAccountItem">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                <controls:StoreLogo Width="32" Height="32" VerticalAlignment="Center" Store="{Binding Store}" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock FontWeight="SemiBold" Text="{Binding Account.DisplayName}" />
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <lucide:LucideIcon VerticalAlignment="Center"
+                                       Foreground="{arc:ArcDesignTokenResource Success}"
+                                       IsVisible="{Binding Account.IsConnected}"
+                                       Kind="CircleCheck"
+                                       Size="14" />
+                    <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                               Text="{Binding Account.Summary}" />
+                  </StackPanel>
+                </StackPanel>
+                <arc:Button Grid.Column="2"
+                            VerticalAlignment="Center"
+                            Command="{Binding Account.ConnectCommand}"
+                            MinWidth="96"
+                            Content="{loc:Loc SignIn}"
+                            IsEnabled="{Binding Account.CanConnect}"
+                            IsVisible="{Binding !Account.IsConnected}"
+                            Variant="Primary" />
+                <arc:Button Grid.Column="2"
+                            VerticalAlignment="Center"
+                            Command="{Binding Account.DisconnectCommand}"
+                            MinWidth="96"
+                            Content="{loc:Loc SignOut}"
+                            IsVisible="{Binding Account.IsConnected}"
+                            Variant="Secondary" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </arc:Card>
+
+      <arc:Card Title="{loc:Loc StorageSection}">
+        <arc:Button Margin="0,8,0,0"
+                    HorizontalAlignment="Left"
+                    Click="StorageButton_Click"
+                    Variant="Secondary">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <lucide:LucideIcon Kind="HardDrive" Size="16" />
+            <TextBlock Text="{loc:Loc CacheUsage}" />
+          </StackPanel>
+        </arc:Button>
+      </arc:Card>
+
+      <arc:Card Title="{loc:Loc AdvancedSettings}">
+        <StackPanel Spacing="8">
+          <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                     Text="{Binding LogsDirectory}"
+                     TextWrapping="Wrap" />
+          <arc:Button HorizontalAlignment="Left"
+                      Command="{Binding OpenLogsDirectoryCommand}"
+                      Content="{loc:Loc OpenLogsDirectory}"
+                      Variant="Secondary" />
+        </StackPanel>
+      </arc:Card>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

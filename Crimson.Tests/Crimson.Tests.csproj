@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Crimson.Core\Crimson.Core.csproj" />
+    <ProjectReference Include="..\Crimson.Platform.Windows\Crimson.Platform.Windows.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -36,16 +37,7 @@
 
   <!-- Platform implementations remain linked until they have portable substitutes. -->
   <ItemGroup>
-    <Compile Include="..\Crimson.WinUI\Providers\Ubisoft\UbisoftRuntime.cs" Link="Production\Providers\Ubisoft\UbisoftRuntime.cs" />
-    <Compile Include="..\Crimson.WinUI\Providers\Ubisoft\UbisoftProcess.cs" Link="Production\Providers\Ubisoft\UbisoftProcess.cs" />
-    <Compile Include="..\Crimson.WinUI\Core\GameShortcutManager.cs" Link="Production\Core\GameShortcutManager.cs" />
-    <Compile Include="..\Crimson.WinUI\Core\ShellLinkInterop.cs" Link="Production\Core\ShellLinkInterop.cs" />
-    <Compile Include="..\Crimson.WinUI\Core\GameShortcutNaming.cs" Link="Production\Core\GameShortcutNaming.cs" />
-    <Compile Include="..\Crimson.WinUI\Core\OperationDiagnosticActions.cs" Link="Production\Core\OperationDiagnosticActions.cs" />
-    <Compile Include="..\Crimson.WinUI\Core\TrayMenuPresenter.cs" Link="Production\Core\TrayMenuPresenter.cs" />
     <Compile Include="..\Crimson.WinUI\Core\WindowSizeConstraints.cs" Link="Production\Core\WindowSizeConstraints.cs" />
-    <Compile Include="..\Crimson.WinUI\Core\WindowsGameProcessLauncher.cs" Link="Production\Core\WindowsGameProcessLauncher.cs" />
-    <Compile Include="..\Crimson.WinUI\Utils\Encryption.cs" Link="Production\Utils\Encryption.cs" />
   </ItemGroup>
 
 </Project>

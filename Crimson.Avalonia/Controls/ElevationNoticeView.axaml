@@ -1,0 +1,62 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:loc="using:Crimson.Avalonia.Localization"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             x:Class="Crimson.Avalonia.Controls.ElevationNoticeView">
+  <StackPanel Spacing="16">
+    <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+               Text="{loc:Loc ElevationNoticeIntro}"
+               TextWrapping="Wrap" />
+    <Border Padding="14,12"
+            Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+            CornerRadius="6">
+      <ItemsControl x:Name="Reasons">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Spacing="10" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="x:String">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+              <lucide:LucideIcon Margin="0,2,0,0" VerticalAlignment="Top" Kind="Check" Size="14" />
+              <TextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </Border>
+    <arc:Alert x:Name="Status" IsOpen="False">
+      <TextBlock Text="{loc:Loc ElevationNoticeNothingChanged}" TextWrapping="Wrap" />
+    </arc:Alert>
+    <StackPanel x:Name="Countdown" Spacing="6">
+      <TextBlock x:Name="CountdownText"
+                 FontSize="12"
+                 Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+      <arc:Progress x:Name="CountdownBar" Maximum="1" />
+    </StackPanel>
+    <StackPanel x:Name="Waiting"
+                IsVisible="False"
+                Orientation="Horizontal"
+                Spacing="10">
+      <arc:ArcSpinner Width="16" Height="16" />
+      <TextBlock VerticalAlignment="Center"
+                 FontSize="12"
+                 Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                 Text="{loc:Loc ElevationNoticeWaiting}" />
+    </StackPanel>
+    <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+      <arc:Button x:Name="CancelButton"
+                  Click="CancelButton_Click"
+                  Content="{loc:Loc Cancel}"
+                  Variant="Secondary" />
+      <arc:Button x:Name="ContinueButton" Click="ContinueButton_Click" Variant="Primary">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <lucide:LucideIcon Kind="ShieldCheck" Size="14" />
+          <TextBlock x:Name="ContinueText" Text="{loc:Loc ElevationNoticeContinue}" />
+        </StackPanel>
+      </arc:Button>
+    </StackPanel>
+  </StackPanel>
+</UserControl>

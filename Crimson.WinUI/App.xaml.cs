@@ -14,7 +14,6 @@ using Crimson.Updates;
 using Crimson.Utils;
 using Crimson.ViewModels;
 using Crimson.Views;
-using Crimson.WinUI.Core;
 using H.NotifyIcon;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -161,7 +160,9 @@ namespace Crimson
                     provider.GetRequiredService<SettingsManager>(),
                     provider.GetRequiredService<UpdateGate>().GetBlock));
                 services.AddEpicLauncher();
+                services.AddSingleton<ILauncherFrontend, EpicFrontend>();
                 services.AddUbisoftLauncher(GetAppDataPath());
+                services.AddSingleton<ILauncherFrontend, UbisoftFrontend>();
                 services.AddSingleton<LauncherRegistry>(provider => new LauncherRegistry(
                     provider.GetServices<ILauncherProvider>()));
                 services.AddSingleton<LauncherFrontendRegistry>();

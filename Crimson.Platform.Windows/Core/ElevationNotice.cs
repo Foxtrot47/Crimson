@@ -14,7 +14,7 @@ public enum ElevationOutcome
 
 /// <summary>
 /// Lets background work explain a Windows administrator prompt and open it from a notice. The main window registers
-/// the presenter (<see cref="ElevationNoticePresenter"/>); before it exists, the prompt opens once, directly.
+/// the presenter (<c>ElevationNoticePresenter</c>); before it exists, the prompt opens once, directly.
 /// </summary>
 public sealed class ElevationNotice
 {

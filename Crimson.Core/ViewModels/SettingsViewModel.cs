@@ -106,6 +106,42 @@ namespace Crimson.ViewModels
 
         public bool IsLanguageRestartRequired => _settingsManager.Language != _settingsManager.StartupLanguage;
 
+        public IReadOnlyList<ThemeOption> ThemeModes { get; } =
+        [
+            new(SettingsManager.ThemeModeSystem, UiStrings.ThemeSystem),
+            new(SettingsManager.ThemeModeLight, UiStrings.ThemeLight),
+            new(SettingsManager.ThemeModeDark, UiStrings.ThemeDark)
+        ];
+
+        public ThemeOption SelectedThemeMode => ThemeModes.First(option =>
+            option.Code == _settingsManager.ThemeMode);
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasThemeError))]
+        private string _themeErrorMessage = string.Empty;
+
+        public bool HasThemeError => !string.IsNullOrEmpty(ThemeErrorMessage);
+
+        [RelayCommand]
+        private async Task ChangeTheme(ThemeOption? option)
+        {
+            if (option is null || !ThemeModes.Contains(option) || option == SelectedThemeMode) return;
+            var previous = _settingsManager.ThemeMode;
+            _settingsManager.ThemeMode = option.Code;
+            ThemeErrorMessage = string.Empty;
+            OnPropertyChanged(nameof(SelectedThemeMode));
+            try
+            {
+                await _settingsManager.SaveSettings();
+            }
+            catch (Exception)
+            {
+                _settingsManager.ThemeMode = previous;
+                ThemeErrorMessage = UiStrings.ThemeSaveFailed;
+            }
+            OnPropertyChanged(nameof(SelectedThemeMode));
+        }
+
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(HasLanguageError))]
         private string _languageErrorMessage = string.Empty;
@@ -269,4 +305,6 @@ namespace Crimson.ViewModels
             _folderLauncher.Open(_settingsManager.LogsDirectory);
         }
     }
+
+    public sealed record ThemeOption(string Code, string DisplayName);
 }

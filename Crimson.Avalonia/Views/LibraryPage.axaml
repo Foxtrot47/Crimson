@@ -1,0 +1,453 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:controls="using:Crimson.Avalonia.Controls"
+             xmlns:converters="using:Crimson.Avalonia.Converters"
+             xmlns:loc="using:Crimson.Avalonia.Localization"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             xmlns:stores="using:Crimson.Avalonia.Stores"
+             xmlns:views="using:Crimson.Avalonia.Views"
+             xmlns:vm="using:Crimson.ViewModels"
+             x:Class="Crimson.Avalonia.Views.LibraryPage"
+             x:DataType="vm:LibraryViewModel">
+  <UserControl.Resources>
+    <converters:GamePrimaryActionIconConverter x:Key="PrimaryActionIcon" />
+    <converters:ProviderLogoConverter x:Key="ProviderLogo" />
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <Style Selector="Button.cardAction">
+      <Setter Property="Width" Value="40" />
+      <Setter Property="Height" Value="40" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Background" Value="#C42B1C" />
+      <Setter Property="RenderTransform" Value="scale(1)" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.1" />
+        </Transitions>
+      </Setter>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}"
+                  BoxShadow="0 2 8 0 #66000000"
+                  CornerRadius="20">
+            <ContentPresenter HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              Content="{TemplateBinding Content}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.cardAction:pointerover">
+      <Setter Property="Background" Value="#D9372A" />
+      <Setter Property="RenderTransform" Value="scale(1.08)" />
+    </Style>
+    <Style Selector="Button.cardAction:pressed">
+      <Setter Property="Background" Value="#A82418" />
+      <Setter Property="RenderTransform" Value="scale(0.95)" />
+    </Style>
+    <Style Selector="Button.cardAction:disabled">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+    <!-- The play triangle's visual centre sits left of its box. -->
+    <Style Selector="lucide|LucideIcon.play">
+      <Setter Property="Margin" Value="2,0,0,0" />
+    </Style>
+    <Style Selector="Border.cardFrame">
+      <Setter Property="RenderTransform" Value="scale(1)" />
+      <Setter Property="BoxShadow" Value="0 2 6 0 #20000000" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" />
+          <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.15" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <!-- Cards and rows show their own states, so their templates are bare. -->
+    <Style Selector="Button.gameCard, Button.gameRow">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Padding="{TemplateBinding Padding}"
+                  Background="{TemplateBinding Background}"
+                  CornerRadius="6">
+            <ContentPresenter HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.gameRow:pointerover, Button.gameRow:focus-visible">
+      <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceMuted}" />
+    </Style>
+    <Style Selector="Button.gameCard:pointerover Border.cardFrame, Button.gameCard:focus-within Border.cardFrame">
+      <Setter Property="RenderTransform" Value="scale(1.04)" />
+      <Setter Property="BoxShadow" Value="0 10 24 0 #55000000" />
+    </Style>
+    <Style Selector="Grid.actionOverlay">
+      <Setter Property="IsHitTestVisible" Value="False" />
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.gameCard:pointerover Grid.actionOverlay, Button.gameCard:focus-within Grid.actionOverlay">
+      <Setter Property="IsHitTestVisible" Value="True" />
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,*">
+    <Grid Margin="16,20,16,0"
+          ColumnDefinitions="*,Auto"
+          ColumnSpacing="16">
+      <Grid Width="380" HorizontalAlignment="Left" VerticalAlignment="Center">
+        <arc:SearchField x:Name="SearchField"
+                         KeyDown="SearchField_KeyDown"
+                         PlaceholderText="{loc:Loc SearchYourLibrary}"
+                         SearchSubmitted="SearchField_SearchSubmitted"
+                         TextChanged="SearchField_TextChanged" />
+      </Grid>
+
+      <StackPanel Grid.Column="1"
+                  VerticalAlignment="Center"
+                  IsVisible="{Binding !ShowSignInPrompt}"
+                  Orientation="Horizontal"
+                  Spacing="12">
+        <arc:Switch VerticalAlignment="Center"
+                    Content="{loc:Loc InstalledOnly}"
+                    IsChecked="{Binding InstalledOnly}"
+                    ToolTip.Tip="{loc:Loc ShowGamesInstalledOrBeingManagedByCrimson}" />
+
+        <arc:SegmentedControl x:Name="ViewMode"
+                              SelectionChanged="ViewMode_SelectionChanged"
+                              VerticalAlignment="Center" />
+
+        <arc:Button VerticalAlignment="Center"
+                    Click="ImportButton_Click"
+                    Variant="Secondary">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <lucide:LucideIcon Kind="Import" Size="16" />
+            <TextBlock Text="{loc:Loc Import}" />
+          </StackPanel>
+        </arc:Button>
+      </StackPanel>
+    </Grid>
+
+    <arc:Alert Grid.Row="1"
+               Margin="16,12,16,0"
+               IsOpen="{Binding HasActionError}"
+               Title="{Binding ActionErrorMessage}"
+               Tone="Danger" />
+
+    <Grid Grid.Row="2">
+      <StackPanel HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  IsVisible="{Binding ShowLoadingScreen}"
+                  Spacing="12">
+        <arc:ArcSpinner Width="32" Height="32" HorizontalAlignment="Center" />
+        <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                   Text="{loc:Loc LoadingThreeDots}" />
+      </StackPanel>
+
+      <arc:EmptyState HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      IsVisible="{Binding HasNoInstalledGames}"
+                      Title="{loc:Loc NoInstalledGamesMessage}" />
+
+      <StackPanel HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  IsVisible="{Binding ShowEmptyLibrary}"
+                  Spacing="12">
+        <TextBlock HorizontalAlignment="Center"
+                   Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                   Text="{loc:Loc NoConnectedStoreGamesMessage}" />
+        <arc:Button HorizontalAlignment="Center"
+                    Click="ManageAccountsButton_Click"
+                    Content="{loc:Loc ManageConnectedAccounts}"
+                    Variant="Secondary" />
+      </StackPanel>
+
+      <StackPanel HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  IsVisible="{Binding ShowSignInPrompt}"
+                  Spacing="28">
+        <StackPanel HorizontalAlignment="Center" Spacing="8">
+          <TextBlock HorizontalAlignment="Center"
+                     FontSize="28"
+                     FontWeight="SemiBold"
+                     Text="{loc:Loc ConnectYourStores}" />
+          <TextBlock MaxWidth="440"
+                     HorizontalAlignment="Center"
+                     Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                     Text="{loc:Loc ConnectYourStoresDescription}"
+                     TextAlignment="Center"
+                     TextWrapping="Wrap" />
+        </StackPanel>
+        <ItemsControl x:Name="StoreAccounts" HorizontalAlignment="Center">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Horizontal" Spacing="16" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="stores:StoreAccountItem">
+              <controls:StoreAccountCard ActionRequested="StoreAccount_ActionRequested" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+
+      <ScrollViewer Margin="0,20,0,0"
+                    HorizontalScrollBarVisibility="Disabled"
+                    IsVisible="{Binding ShowAppGrid}"
+                    VerticalScrollBarVisibility="Auto">
+        <Grid SizeChanged="Items_SizeChanged">
+          <ItemsControl x:Name="GridItems"
+                        Margin="16,0,16,20"
+                        HorizontalAlignment="Center"
+                        IsVisible="{Binding IsGridView}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel HorizontalAlignment="Left" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:LibraryItem">
+                <Button Classes="gameCard"
+                        Margin="6,6,10,16"
+                        AutomationProperties.Name="{Binding Title}"
+                        Click="Game_Click">
+                  <Border Classes="cardFrame" CornerRadius="6">
+                  <Border Width="180"
+                          Height="240"
+                          Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                          ClipToBounds="True"
+                          CornerRadius="6">
+                    <Grid>
+                      <controls:RemoteImage DecodeWidth="360" PlaceholderSize="40" Source="{Binding ImageUrl}" />
+
+                      <Grid Classes="actionOverlay" RowDefinitions="*,Auto">
+                        <Border Grid.RowSpan="2">
+                          <Border.Background>
+                            <LinearGradientBrush StartPoint="0%,35%" EndPoint="0%,100%">
+                              <GradientStop Offset="0" Color="#00000000" />
+                              <GradientStop Offset="0.55" Color="#B0000000" />
+                              <GradientStop Offset="1" Color="#F0000000" />
+                            </LinearGradientBrush>
+                          </Border.Background>
+                        </Border>
+                        <StackPanel Grid.Row="1" Margin="12" Spacing="10">
+                          <!-- Auto columns keep the mark beside the title; MaxWidth bounds a wrapped title. -->
+                          <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="6">
+                            <TextBlock MaxWidth="134"
+                                       FontSize="15"
+                                       FontWeight="SemiBold"
+                                       Foreground="White"
+                                       MaxLines="2"
+                                       Text="{Binding Title}"
+                                       TextTrimming="CharacterEllipsis"
+                                       TextWrapping="Wrap" />
+                            <controls:StoreLogo Grid.Column="1"
+                                                Width="16"
+                                                Height="16"
+                                                Margin="0,2,0,0"
+                                                VerticalAlignment="Top"
+                                                Foreground="White"
+                                                Store="{Binding Name, Converter={StaticResource ProviderLogo}}"
+                                                ToolTip.Tip="{Binding ProviderName}" />
+                          </Grid>
+                          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                            <Button Classes="cardAction"
+                                    Command="{Binding PrimaryActionCommand}"
+                                    IsEnabled="{Binding IsPrimaryActionEnabled}"
+                                    IsVisible="{Binding HasPrimaryAction}"
+                                    AutomationProperties.Name="{Binding PrimaryActionText}"
+                                    ToolTip.Tip="{Binding PrimaryActionText}">
+                              <lucide:LucideIcon Classes.play="{Binding IsPlayAction}"
+                                                 Foreground="White"
+                                                 Kind="{Binding PrimaryAction, Converter={StaticResource PrimaryActionIcon}}"
+                                                 Size="18" />
+                            </Button>
+                            <StackPanel Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        IsVisible="{Binding HasActiveOperation}"
+                                        Spacing="4">
+                              <arc:Progress Height="4"
+                                            HorizontalAlignment="Stretch"
+                                            IsVisible="{Binding !IsOperationIndeterminate}"
+                                            Maximum="100"
+                                            Value="{Binding OperationProgress}" />
+                              <arc:ArcSpinner Width="14"
+                                              Height="14"
+                                              HorizontalAlignment="Left"
+                                              Foreground="White"
+                                              IsVisible="{Binding IsOperationIndeterminate}" />
+                              <TextBlock FontSize="10"
+                                         Foreground="#D0FFFFFF"
+                                         Text="{Binding OperationStatus}"
+                                         TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                          </Grid>
+                        </StackPanel>
+                      </Grid>
+                    </Grid>
+                  </Border>
+                  </Border>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <ItemsControl x:Name="ListItems"
+                        Margin="16,0,16,20"
+                        IsVisible="{Binding IsListView}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:LibraryItem">
+                <Button Classes="gameRow"
+                        Margin="0,0,0,4"
+                        Padding="12"
+                        HorizontalAlignment="Stretch"
+                        AutomationProperties.Name="{Binding Title}"
+                        Click="Game_Click">
+                  <Grid ColumnDefinitions="42,*" ColumnSpacing="16">
+                    <Border Width="42"
+                            Height="56"
+                            VerticalAlignment="Center"
+                            Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                            ClipToBounds="True"
+                            CornerRadius="3">
+                      <controls:RemoteImage DecodeWidth="96" PlaceholderSize="20" Source="{Binding ImageUrl}" />
+                    </Border>
+                    <StackPanel Grid.Column="1"
+                                VerticalAlignment="Center"
+                                Spacing="6">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock FontSize="16" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                        <controls:StoreLogo Width="16"
+                                            Height="16"
+                                            VerticalAlignment="Center"
+                                            Store="{Binding Name, Converter={StaticResource ProviderLogo}}"
+                                            ToolTip.Tip="{Binding ProviderName}" />
+                      </StackPanel>
+                      <StackPanel MinWidth="160"
+                                  MaxWidth="240"
+                                  HorizontalAlignment="Left"
+                                  IsVisible="{Binding HasActiveOperation}"
+                                  Spacing="4">
+                        <TextBlock FontSize="12"
+                                   Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                                   Text="{Binding OperationStatus}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <arc:Progress Height="4"
+                                      IsVisible="{Binding !IsOperationIndeterminate}"
+                                      Maximum="100"
+                                      Value="{Binding OperationProgress}" />
+                        <arc:ArcSpinner Width="14"
+                                        Height="14"
+                                        HorizontalAlignment="Left"
+                                        IsVisible="{Binding IsOperationIndeterminate}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Grid>
+      </ScrollViewer>
+    </Grid>
+
+    <Border x:Name="SearchDismissLayer"
+            Grid.RowSpan="3"
+            Background="Transparent"
+            IsVisible="False"
+            PointerPressed="SearchDismissLayer_PointerPressed"
+            ZIndex="80" />
+    <Border x:Name="SearchSuggestionsPanel"
+            Grid.RowSpan="3"
+            Width="420"
+            MaxHeight="420"
+            Margin="16,64,0,0"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Top"
+            Background="{arc:ArcDesignTokenResource SurfaceRaised}"
+            BorderBrush="{arc:ArcDesignTokenResource Border}"
+            BorderThickness="1"
+            ClipToBounds="True"
+            CornerRadius="8"
+            IsVisible="False"
+            ZIndex="81">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl x:Name="SearchSuggestionsList" KeyDown="SearchSuggestionsList_KeyDown">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="views:SearchSuggestion">
+              <Button Classes="gameRow"
+                      Margin="4,2"
+                      Padding="8,6"
+                      HorizontalAlignment="Stretch"
+                      AutomationProperties.Name="{Binding DisplayText}"
+                      Click="Suggestion_Click">
+                <Grid ColumnDefinitions="40,*" ColumnSpacing="10">
+                  <Border Width="32"
+                          Height="42"
+                          VerticalAlignment="Center"
+                          Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                          ClipToBounds="True"
+                          CornerRadius="4">
+                    <Panel>
+                      <controls:RemoteImage DecodeWidth="72"
+                                            IsVisible="{Binding !IsStoreSearch}"
+                                            PlaceholderSize="16"
+                                            Source="{Binding ThumbnailUrl}" />
+                      <lucide:LucideIcon HorizontalAlignment="Center"
+                                         VerticalAlignment="Center"
+                                         IsVisible="{Binding IsStoreSearch}"
+                                         Kind="Store"
+                                         Size="16" />
+                    </Panel>
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock FontSize="12"
+                               Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                               Text="{Binding Subtitle}"
+                               TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <StackPanel Grid.ColumnSpan="2"
+                              VerticalAlignment="Center"
+                              IsVisible="{Binding IsLoading}"
+                              Orientation="Horizontal"
+                              Spacing="10">
+                    <Border Width="32"
+                            Height="42"
+                            Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                            CornerRadius="4" />
+                    <StackPanel VerticalAlignment="Center" Spacing="7">
+                      <Border Width="180"
+                              Height="12"
+                              HorizontalAlignment="Left"
+                              Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                              CornerRadius="6" />
+                      <Border Width="110"
+                              Height="9"
+                              HorizontalAlignment="Left"
+                              Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                              CornerRadius="5" />
+                    </StackPanel>
+                  </StackPanel>
+                </Grid>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</UserControl>

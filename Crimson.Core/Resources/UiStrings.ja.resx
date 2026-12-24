@@ -172,6 +172,9 @@
   <data name="B" xml:space="preserve">
     <value>B</value>
   </data>
+  <data name="Back" xml:space="preserve">
+    <value>戻る</value>
+  </data>
   <data name="BaseGame" xml:space="preserve">
     <value>ゲーム本編</value>
   </data>
@@ -852,6 +855,21 @@
   </data>
   <data name="ThisWillLogYouOutFromTheCurrentAccountAndReturnToTheSignInScreen" xml:space="preserve">
     <value>現在のアカウントからログアウトし、サインイン画面に戻ります</value>
+  </data>
+  <data name="Theme" xml:space="preserve">
+    <value>テーマ</value>
+  </data>
+  <data name="ThemeSystem" xml:space="preserve">
+    <value>システム</value>
+  </data>
+  <data name="ThemeLight" xml:space="preserve">
+    <value>ライト</value>
+  </data>
+  <data name="ThemeDark" xml:space="preserve">
+    <value>ダーク</value>
+  </data>
+  <data name="ThemeSaveFailed" xml:space="preserve">
+    <value>テーマを保存できませんでした。</value>
   </data>
   <data name="TitleDetailFormat" xml:space="preserve">
     <value>{0}: {1}</value>

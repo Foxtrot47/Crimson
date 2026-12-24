@@ -27,6 +27,7 @@ public static class UiStrings
     public static string ApplyChanges => Get(nameof(ApplyChanges));
     public static string ApplyDLCRemovals => Get(nameof(ApplyDLCRemovals));
     public static string AvailableOf => Get(nameof(AvailableOf));
+    public static string Back => Get(nameof(Back));
     public static string B => Get(nameof(B));
     public static string BaseGame => Get(nameof(BaseGame));
     public static string BrowseFiles => Get(nameof(BrowseFiles));
@@ -314,6 +315,11 @@ public static class UiStrings
     public static string ThisOperationRequiresAnInstalledGame => Get(nameof(ThisOperationRequiresAnInstalledGame));
     public static string ThisRemovesTheManagedInstallationBackUpLocalFilesYouWantToKeep => Get(nameof(ThisRemovesTheManagedInstallationBackUpLocalFilesYouWantToKeep));
     public static string ThisWillLogYouOutFromTheCurrentAccountAndReturnToTheSignInScreen => Get(nameof(ThisWillLogYouOutFromTheCurrentAccountAndReturnToTheSignInScreen));
+    public static string Theme => Get(nameof(Theme));
+    public static string ThemeDark => Get(nameof(ThemeDark));
+    public static string ThemeLight => Get(nameof(ThemeLight));
+    public static string ThemeSaveFailed => Get(nameof(ThemeSaveFailed));
+    public static string ThemeSystem => Get(nameof(ThemeSystem));
     public static string TitleDetailFormat => Get(nameof(TitleDetailFormat));
     public static string TotalPlayTime => Get(nameof(TotalPlayTime));
     public static string TryAgain => Get(nameof(TryAgain));

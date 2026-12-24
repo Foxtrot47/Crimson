@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using Crimson.Core;
-using Crimson.WinUI.Core;
 
 namespace Crimson.Updates;
 

@@ -5,10 +5,9 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Crimson.Core;
 using Serilog;
 
-namespace Crimson.WinUI.Core;
+namespace Crimson.Core;
 
 /// <summary>
 /// Starts game processes inside a Windows job object so process-tree exit is observed, not

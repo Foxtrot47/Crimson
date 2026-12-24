@@ -1,0 +1,217 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:controls="using:Crimson.Avalonia.Controls"
+             xmlns:converters="using:Crimson.Avalonia.Converters"
+             xmlns:loc="using:Crimson.Avalonia.Localization"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             xmlns:vm="using:Crimson.ViewModels"
+             x:Class="Crimson.Avalonia.Views.DownloadsPage"
+             x:DataType="vm:DownloadsViewModel">
+  <UserControl.Resources>
+    <converters:EmptyCollectionToVisibilityConverter x:Key="EmptyToVisible" />
+  </UserControl.Resources>
+
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="32,24,32,32" Spacing="20">
+      <TextBlock FontSize="32" FontWeight="SemiBold" Text="{loc:Loc Downloads}" />
+
+      <Grid x:Name="ActiveDownloadSection"
+            IsVisible="{Binding ShowCurrentDownload}"
+            RowDefinitions="Auto,Auto">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="0" />
+        </Grid.ColumnDefinitions>
+
+        <Border x:Name="ActivityChart"
+                Grid.ColumnSpan="2"
+                Height="204"
+                Background="{arc:ArcDesignTokenResource SurfaceRaised}"
+                ClipToBounds="True"
+                CornerRadius="6">
+          <Grid>
+            <controls:RemoteImage DecodeWidth="1280" HorizontalAlignment="Stretch"
+                                  VerticalAlignment="Stretch"
+                                  IsHitTestVisible="False"
+                                  Opacity="0.12"
+                                  Source="{Binding CurrentInstallItemBannerUrl}" />
+            <controls:TransferRateGraph Margin="12,12,12,0"
+                                        AutomationProperties.Name="{loc:Loc DownloadAndInstallerDiskWriteRatesOverTheLast60Seconds}"
+                                        DownloadBrush="{arc:ArcDesignTokenResource Accent}"
+                                        Samples="{Binding TransferHistory}"
+                                        WriteBrush="{arc:ArcDesignTokenResource Success}" />
+            <TextBlock HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                       IsVisible="{Binding TransferHistory.Count, Converter={StaticResource EmptyToVisible}}"
+                       Text="{loc:Loc NoTransferActivityRecorded}" />
+          </Grid>
+        </Border>
+
+        <StackPanel x:Name="TransferDetails"
+                    Grid.Row="1"
+                    Grid.ColumnSpan="2"
+                    Margin="0,12,0,0"
+                    VerticalAlignment="Center"
+                    Spacing="10">
+          <TextBlock FontSize="17"
+                     FontWeight="SemiBold"
+                     Text="{Binding CurrentInstallItemName}"
+                     TextWrapping="Wrap" />
+
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+            <StackPanel Spacing="3">
+              <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding CurrentDownloadSpeed}" />
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Border Width="3" Height="10" Background="{arc:ArcDesignTokenResource Accent}" />
+                <TextBlock FontSize="12"
+                           Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                           Text="{loc:Loc DownloadRate}" />
+              </StackPanel>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="3">
+              <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding CurrentDiskWriteSpeed}" />
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Border Width="16" Height="2" Background="{arc:ArcDesignTokenResource Success}" />
+                <TextBlock FontSize="12"
+                           Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                           Text="{loc:Loc DiskWriteRate}" />
+              </StackPanel>
+            </StackPanel>
+          </Grid>
+
+          <StackPanel Spacing="6">
+            <TextBlock FontWeight="SemiBold" Text="{Binding CurrentInstallAction}" />
+            <Grid>
+              <arc:Progress IsVisible="{Binding !DownloadProgressBarIndeterminate}"
+                            Maximum="100"
+                            Value="{Binding DownloadProgressBarValue}" />
+              <arc:ArcSpinner Width="18"
+                              Height="18"
+                              HorizontalAlignment="Left"
+                              IsVisible="{Binding DownloadProgressBarIndeterminate}" />
+            </Grid>
+            <TextBlock FontSize="12"
+                       Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                       Text="{Binding CurrentDownloadSize}"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
+          <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+            <arc:Button Width="36"
+                        Height="36"
+                        Padding="6"
+                        Command="{Binding PauseInstallCommand}"
+                        IsEnabled="{Binding EnablePauseButton}"
+                        IsVisible="{Binding ShowPauseButton}"
+                        ToolTip.Tip="{loc:Loc PauseOperation}"
+                        Variant="Ghost">
+              <lucide:LucideIcon Kind="Pause" Size="16" />
+            </arc:Button>
+            <arc:Button Width="36"
+                        Height="36"
+                        Padding="6"
+                        Command="{Binding ResumeInstallCommand}"
+                        IsVisible="{Binding ShowResumeButton}"
+                        ToolTip.Tip="{loc:Loc ResumeOperation}"
+                        Variant="Ghost">
+              <lucide:LucideIcon Kind="Play" Size="16" />
+            </arc:Button>
+            <arc:Button Width="36"
+                        Height="36"
+                        Padding="6"
+                        Command="{Binding CancelInstallCommand}"
+                        IsEnabled="{Binding EnableCancelButton}"
+                        ToolTip.Tip="{loc:Loc CancelOperation}"
+                        Variant="Ghost">
+              <lucide:LucideIcon Kind="X" Size="16" />
+            </arc:Button>
+          </StackPanel>
+        </StackPanel>
+      </Grid>
+
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+        <TextBlock FontSize="20" FontWeight="SemiBold" Text="{loc:Loc Queue}" />
+        <Border Grid.Column="1"
+                Height="1"
+                VerticalAlignment="Center"
+                Background="{arc:ArcDesignTokenResource Border}" />
+      </Grid>
+
+      <ItemsControl ItemsSource="{Binding QueueItems}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:DownloadManagerItem">
+            <Grid Margin="12,10"
+                  HorizontalAlignment="Stretch"
+                  ColumnDefinitions="128,*"
+                  ColumnSpacing="16">
+              <Border Width="128"
+                      Height="72"
+                      Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                      ClipToBounds="True"
+                      CornerRadius="6">
+                <controls:RemoteImage PlaceholderSize="24" Source="{Binding ImageUrl}" />
+              </Border>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
+                <TextBlock FontSize="16" FontWeight="SemiBold" Text="{Binding Title}" TextWrapping="Wrap" />
+                <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                           Text="{Binding StatusText}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+        <TextBlock FontSize="20" FontWeight="SemiBold" Text="{loc:Loc History}" />
+        <Border Grid.Column="1"
+                Height="1"
+                VerticalAlignment="Center"
+                Background="{arc:ArcDesignTokenResource Border}" />
+      </Grid>
+
+      <ItemsControl ItemsSource="{Binding HistoryItems}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:DownloadManagerItem">
+            <Grid Margin="12,10"
+                  HorizontalAlignment="Stretch"
+                  ColumnDefinitions="128,*"
+                  ColumnSpacing="16">
+              <Border Width="128"
+                      Height="72"
+                      VerticalAlignment="Top"
+                      Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                      ClipToBounds="True"
+                      CornerRadius="6">
+                <controls:RemoteImage PlaceholderSize="24" Source="{Binding ImageUrl}" />
+              </Border>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
+                <TextBlock FontSize="16" FontWeight="SemiBold" Text="{Binding Title}" TextWrapping="Wrap" />
+                <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                           Text="{Binding StatusText}"
+                           TextWrapping="Wrap" />
+                <StackPanel IsVisible="{Binding HasFailure}" Spacing="8">
+                  <arc:Alert Title="{Binding FailureText}" Tone="Danger" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <arc:Button Click="RetryOperation_Click"
+                                Content="{loc:Loc Retry}"
+                                IsEnabled="{Binding CanRetry}"
+                                Variant="Secondary" />
+                    <arc:Button Click="ReportProblem_Click"
+                                Content="{loc:Loc ReportProblem}"
+                                Variant="Secondary" />
+                    <arc:Button Click="CopyDiagnostics_Click"
+                                Content="{loc:Loc CopyDiagnostics}"
+                                Variant="Secondary" />
+                  </StackPanel>
+                </StackPanel>
+              </StackPanel>
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

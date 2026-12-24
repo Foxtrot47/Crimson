@@ -1,0 +1,47 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:controls="using:Crimson.Avalonia.Controls"
+             xmlns:loc="using:Crimson.Avalonia.Localization"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             x:Class="Crimson.Avalonia.Controls.ScreenshotViewer"
+             IsVisible="False"
+             KeyboardNavigation.TabNavigation="Cycle">
+  <Panel>
+    <Border Background="#CC000000" PointerPressed="Backdrop_PointerPressed">
+      <!-- The box scales the 16:9 stage to the window, up to its own size. -->
+      <Viewbox Margin="80" StretchDirection="DownOnly">
+        <Border Width="1080"
+                Height="607.5"
+                Background="Black"
+                ClipToBounds="True"
+                CornerRadius="8"
+                PointerPressed="Stage_PointerPressed">
+          <Panel>
+            <controls:RemoteImage x:Name="Picture"
+                                  DecodeWidth="1920"
+                                  SpinnerSize="44"
+                                  Stretch="Uniform" />
+            <TextBlock x:Name="ErrorText"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       FontWeight="SemiBold"
+                       Foreground="White"
+                       IsVisible="False"
+                       Text="{loc:Loc ScreenshotCouldNotBeLoaded}" />
+          </Panel>
+        </Border>
+      </Viewbox>
+    </Border>
+    <arc:Button x:Name="CloseButton"
+                Margin="16"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                AutomationProperties.Name="{loc:Loc CloseScreenshot}"
+                Click="CloseButton_Click"
+                ToolTip.Tip="{loc:Loc CloseScreenshot}"
+                Variant="Secondary">
+      <lucide:LucideIcon Kind="X" Size="18" />
+    </arc:Button>
+  </Panel>
+</UserControl>

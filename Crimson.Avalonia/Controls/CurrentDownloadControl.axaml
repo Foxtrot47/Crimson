@@ -1,0 +1,41 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:conv="using:Avalonia.Data.Converters"
+             xmlns:loc="using:Crimson.Avalonia.Localization"
+             xmlns:vm="using:Crimson.ViewModels"
+             x:Class="Crimson.Avalonia.Controls.CurrentDownloadControl"
+             x:DataType="vm:DownloadsViewModel">
+  <Grid VerticalAlignment="Center">
+    <TextBlock VerticalAlignment="Center"
+               FontSize="12"
+               Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+               IsVisible="{Binding ShowCurrentDownload, Converter={x:Static conv:BoolConverters.Not}}"
+               Text="{loc:Loc NoDownloadsInQueueTitle}"
+               TextTrimming="CharacterEllipsis" />
+
+    <Grid ColumnDefinitions="Auto,*,Auto"
+          ColumnSpacing="12"
+          IsVisible="{Binding ShowCurrentDownload}">
+      <TextBlock MaxWidth="260"
+                 VerticalAlignment="Center"
+                 FontSize="13"
+                 Text="{Binding CurrentInstallItemName}"
+                 TextTrimming="CharacterEllipsis" />
+      <Grid Grid.Column="1" VerticalAlignment="Center">
+        <arc:Progress IsVisible="{Binding !DownloadProgressBarIndeterminate}"
+                      Maximum="100"
+                      Value="{Binding DownloadProgressBarValue}" />
+        <arc:ArcSpinner Width="16"
+                        Height="16"
+                        HorizontalAlignment="Left"
+                        IsVisible="{Binding DownloadProgressBarIndeterminate}" />
+      </Grid>
+      <TextBlock Grid.Column="2"
+                 VerticalAlignment="Center"
+                 FontSize="12"
+                 Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                 Text="{Binding CurrentDownloadSpeed}" />
+    </Grid>
+  </Grid>
+</UserControl>
