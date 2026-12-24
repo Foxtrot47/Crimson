@@ -7,6 +7,9 @@ using Serilog;
 
 namespace Crimson.Avalonia.Services;
 
+/// <summary>A page kept for the session: returning to it restores its view, filter and scroll position.</summary>
+public interface IPersistentPage;
+
 /// <summary>
 /// Hosts pages in a <see cref="ContentControl"/> and owns the back stack. Pages keep their
 /// parameterless constructors and <see cref="INavigationAware"/> contract.
@@ -18,6 +21,7 @@ public sealed class NavigationService
     // Entries are recreated on back navigation so previous pages (and their view models,
     // web views and bitmaps) are released instead of kept alive for the whole session.
     private readonly Stack<(Type PageType, object? Parameter)> _backStack = new();
+    private readonly Dictionary<Type, Control> _persistentPages = [];
     private object? _currentParameter;
 
     public NavigationService(ContentControl host, ILogger log)
@@ -69,8 +73,7 @@ public sealed class NavigationService
         Control page;
         try
         {
-            page = (Control)(Activator.CreateInstance(pageType)
-                ?? throw new InvalidOperationException($"Could not create page {pageType.FullName}."));
+            page = GetOrCreatePage(pageType);
         }
         catch (Exception ex)
         {
@@ -82,6 +85,16 @@ public sealed class NavigationService
             _backStack.Push((current.GetType(), _currentParameter));
 
         Swap(page, parameter);
+    }
+
+    private Control GetOrCreatePage(Type pageType)
+    {
+        if (_persistentPages.TryGetValue(pageType, out var kept)) return kept;
+
+        var page = (Control)(Activator.CreateInstance(pageType)
+            ?? throw new InvalidOperationException($"Could not create page {pageType.FullName}."));
+        if (page is IPersistentPage) _persistentPages.Add(pageType, page);
+        return page;
     }
 
     private void Swap(Control page, object? parameter)

@@ -24,9 +24,10 @@ using ArcSearchSubmittedEventArgs = TKCode.Arc.SearchSubmittedEventArgs;
 
 namespace Crimson.Avalonia.Views;
 
-public partial class LibraryPage : UserControl, INavigationAware
+public partial class LibraryPage : UserControl, INavigationAware, IPersistentPage
 {
     private readonly LauncherStores _stores = CrimsonServices.Get<LauncherStores>();
+    private readonly LauncherLibrary _library = CrimsonServices.Get<LauncherLibrary>();
     private readonly ILogger _log = CrimsonServices.Get<ILogger>();
     private IReadOnlyList<SearchSuggestion> _suggestions = [];
     private CancellationTokenSource? _storeSearchCancellation;
@@ -75,28 +76,7 @@ public partial class LibraryPage : UserControl, INavigationAware
         ViewModel.OnNavigatedFrom();
     }
 
-    private void GameCard_PointerEntered(object? sender, PointerEventArgs e) =>
-        SetActionOverlay(sender, visible: true);
-
-    private void GameCard_PointerExited(object? sender, PointerEventArgs e) =>
-        SetActionOverlay(sender, visible: false);
-
-    private static void SetActionOverlay(object? sender, bool visible)
-    {
-        if (sender is not Grid grid) return;
-
-        grid.Classes.Set("hover", visible);
-
-        foreach (var overlay in grid.GetVisualDescendants()
-                     .OfType<Grid>()
-                     .Where(candidate => candidate.Classes.Contains("actionOverlay")))
-        {
-            overlay.Opacity = visible ? 1 : 0;
-            overlay.IsHitTestVisible = visible;
-        }
-    }
-
-    private void GameCard_Tapped(object? sender, TappedEventArgs e)
+    private void Game_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is not Control { DataContext: LibraryItem item }) return;
         if (TopLevel.GetTopLevel(this) is not MainWindow window) return;
@@ -158,16 +138,44 @@ public partial class LibraryPage : UserControl, INavigationAware
 
     private void SearchField_KeyDown(object? sender, KeyEventArgs args)
     {
-        if (args.Key != Key.Escape)
+        if (args.Key == Key.Down && SearchSuggestionsPanel.IsVisible)
+            MoveSuggestionFocus(1);
+        else if (args.Key == Key.Escape)
+            HideSearchSuggestions();
+        else
             return;
 
-        HideSearchSuggestions();
         args.Handled = true;
+    }
+
+    private void SearchSuggestionsList_KeyDown(object? sender, KeyEventArgs args)
+    {
+        if (args.Key == Key.Escape)
+        {
+            HideSearchSuggestions();
+            SearchField.Focus();
+        }
+        else if (args.Key is Key.Down or Key.Up)
+            MoveSuggestionFocus(args.Key == Key.Down ? 1 : -1);
+        else
+            return;
+
+        args.Handled = true;
+    }
+
+    /// <summary>Moves through the suggestions; moving above the first returns to the search field.</summary>
+    private void MoveSuggestionFocus(int step)
+    {
+        var rows = SearchSuggestionsList.GetVisualDescendants().OfType<global::Avalonia.Controls.Button>().ToList();
+        var next = rows.FindIndex(row => row.IsFocused) + step;
+        if (next < 0) SearchField.Focus();
+        else if (next < rows.Count) rows[next].Focus(NavigationMethod.Directional);
     }
 
     private void SearchField_SearchSubmitted(object? sender, ArcSearchSubmittedEventArgs e)
     {
-        var suggestion = _suggestions.FirstOrDefault(item => !item.IsLoading);
+        // The first library match, or else the store's search; a single store product is only opened when picked.
+        var suggestion = _suggestions.FirstOrDefault(item => item.AppName is not null || item.IsStoreSearch);
         if (suggestion is not null)
             AcceptSuggestion(suggestion);
     }
@@ -305,8 +313,9 @@ public partial class LibraryPage : UserControl, INavigationAware
 
         suggestions.Add(new SearchSuggestion
         {
-            DisplayText = UiStrings.Format(UiStrings.SearchStoreForQueryFormat, query),
+            DisplayText = UiStrings.Format(UiStrings.SearchStoresForQueryFormat, query),
             Subtitle = UiStrings.ViewAllStoreResults,
+            IsStoreSearch = true,
             Store = new StoreDestination(_stores.Providers[0].Id, _stores.Providers[0].Store!.CreateSearchUri(query))
         });
 
@@ -316,29 +325,24 @@ public partial class LibraryPage : UserControl, INavigationAware
             ShowSearchSuggestions();
     }
 
-    private List<SearchSuggestion> GetLocalSearchSuggestions(string query)
-    {
-        return ViewModel.GamesList
-            .Where(item =>
-                item.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-                item.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(item =>
-                item.Title.StartsWith(query, StringComparison.CurrentCultureIgnoreCase) ? 0 : 1)
-            .ThenBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)
-            .Take(5)
-            .Select(item => new SearchSuggestion
-            {
-                DisplayText = string.IsNullOrWhiteSpace(item.Title) ? item.Name : item.Title,
-                Subtitle = item.PrimaryAction is GamePrimaryAction.Play
-                    or GamePrimaryAction.Update
-                    or GamePrimaryAction.Repair
-                    ? UiStrings.Installed
-                    : UiStrings.NotInstalled,
-                AppName = item.Name,
-                ThumbnailUrl = item.ImageUrl
-            })
-            .ToList();
-    }
+    // Searches everything owned, not the page's list, which the installed-only filter shortens.
+    private List<SearchSuggestion> GetLocalSearchSuggestions(string query) => _library.CachedGames
+        .Where(game => !game.IsDlc() && MatchesQuery(game, query))
+        .OrderBy(game => game.AppTitle?.StartsWith(query, StringComparison.CurrentCultureIgnoreCase) == true ? 0 : 1)
+        .ThenBy(game => game.AppTitle, StringComparer.CurrentCultureIgnoreCase)
+        .Take(5)
+        .Select(game => new SearchSuggestion
+        {
+            DisplayText = string.IsNullOrWhiteSpace(game.AppTitle) ? game.AppName : game.AppTitle,
+            Subtitle = $"{UiStrings.InYourLibrary} · {_stores.DisplayName(game.Id.ProviderId)}",
+            AppName = game.AppName,
+            ThumbnailUrl = game.CoverImageUrl ?? game.LandscapeImageUrl
+        })
+        .ToList();
+
+    private static bool MatchesQuery(LauncherGame game, string query) =>
+        game.AppTitle?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true ||
+        game.AppName.Contains(query, StringComparison.OrdinalIgnoreCase);
 
     private static string NormalizeSearchQuery(string value)
     {

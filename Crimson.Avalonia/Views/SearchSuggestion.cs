@@ -2,7 +2,7 @@ using Crimson.Providers;
 
 namespace Crimson.Avalonia.Views;
 
-/// <summary>A library or store item shown in the title-bar search dropdown.</summary>
+/// <summary>A library or store item shown in the library search dropdown.</summary>
 public sealed class SearchSuggestion
 {
     public string DisplayText { get; init; } = string.Empty;
@@ -11,4 +11,7 @@ public sealed class SearchSuggestion
     public StoreDestination? Store { get; init; }
     public string? ThumbnailUrl { get; init; }
     public bool IsLoading { get; init; }
+
+    /// <summary>Opens the store's own search instead of one product.</summary>
+    public bool IsStoreSearch { get; init; }
 }
