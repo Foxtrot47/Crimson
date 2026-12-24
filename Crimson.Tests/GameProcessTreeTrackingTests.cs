@@ -47,6 +47,29 @@ public sealed class GameProcessTreeTrackingTests
     }
 
     [Fact]
+    public async Task PassesProcessLocalEnvironmentWithoutChangingTheParent()
+    {
+        var variable = "CRIMSON_TEST_" + Guid.NewGuid().ToString("N");
+        var output = Path.Combine(Path.GetTempPath(), "crimson-environment-" + Guid.NewGuid().ToString("N") + ".txt");
+        try
+        {
+            var start = new ProcessStartInfo
+            {
+                FileName = CmdPath,
+                Arguments = $"/d /c echo %{variable}%>\"{output}\"",
+                UseShellExecute = false
+            };
+            start.Environment[variable] = "ea-child-only";
+            using var handle = new WindowsGameProcessLauncher().Start(start);
+            Assert.NotNull(handle);
+            await handle.Exited.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal("ea-child-only", (await File.ReadAllTextAsync(output)).Trim());
+            Assert.Null(Environment.GetEnvironmentVariable(variable));
+        }
+        finally { File.Delete(output); }
+    }
+
+    [Fact]
     public void ReturnsNullWhenTheProcessCannotStart()
     {
         var handle = new WindowsGameProcessLauncher().Start(new ProcessStartInfo

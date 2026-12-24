@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -20,7 +21,7 @@ namespace Crimson.WinUI.Core;
 /// The process is created suspended and assigned to the job before it is resumed, so no
 /// child can escape tracking. If job assignment is not allowed (the process is already in
 /// a restrictive job) the launcher falls back to tracking the root process only.
-/// Only FileName, Arguments and WorkingDirectory of the provided ProcessStartInfo are used.
+/// Uses the supplied executable, arguments, working directory and process-local environment.
 /// </summary>
 public sealed class WindowsGameProcessLauncher : IGameProcessLauncher
 {
@@ -34,21 +35,33 @@ public sealed class WindowsGameProcessLauncher : IGameProcessLauncher
         // The command line is reparsed by the child; quote the executable path. CreateProcess
         // may mutate the command line buffer in place, so pass a writable StringBuilder.
         var commandLine = new StringBuilder($"\"{startInfo.FileName}\" {startInfo.Arguments}");
-        if (!NativeMethods.CreateProcess(
+        var environment = string.Join('\0', startInfo.Environment.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Where(pair => pair.Value is not null).Select(pair => pair.Key + "=" + pair.Value)) + "\0\0";
+        var environmentBlock = Marshal.StringToHGlobalUni(environment);
+        bool created;
+        int error;
+        NativeMethods.PROCESS_INFORMATION processInfo;
+        try
+        {
+            created = NativeMethods.CreateProcess(
                 null,
                 commandLine,
                 IntPtr.Zero,
                 IntPtr.Zero,
                 inheritHandles: false,
-                NativeMethods.CREATE_SUSPENDED,
-                IntPtr.Zero,
+                NativeMethods.CREATE_SUSPENDED | NativeMethods.CREATE_UNICODE_ENVIRONMENT,
+                environmentBlock,
                 string.IsNullOrEmpty(startInfo.WorkingDirectory) ? null : startInfo.WorkingDirectory,
                 ref startupInfo,
-                out var processInfo))
+                out processInfo);
+            error = Marshal.GetLastWin32Error();
+        }
+        finally { Marshal.FreeHGlobal(environmentBlock); }
+        if (!created)
         {
             _log?.Warning(
                 "CreateProcess failed for a game launch: {Error}",
-                new Win32Exception(Marshal.GetLastWin32Error()).Message);
+                new Win32Exception(error).Message);
             return null;
         }
 
@@ -299,6 +312,7 @@ public sealed class WindowsGameProcessLauncher : IGameProcessLauncher
     private static class NativeMethods
     {
         public const uint CREATE_SUSPENDED = 0x4;
+        public const uint CREATE_UNICODE_ENVIRONMENT = 0x400;
         public const uint INFINITE = 0xFFFFFFFF;
         public const uint JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO = 4;
         public const int JobObjectAssociateCompletionPortInformation = 7;

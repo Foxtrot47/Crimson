@@ -21,8 +21,7 @@ public interface IGameProcessHandle : IDisposable
 /// <summary>
 /// Starts game processes. The platform default tracks only the spawned process; on Windows
 /// the process is assigned to a job object so the whole process tree is tracked.
-/// Only FileName, Arguments and WorkingDirectory of the provided ProcessStartInfo are
-/// guaranteed to be honored; platform implementations may ignore the rest.
+/// FileName, Arguments, WorkingDirectory and Environment are honored by the default and Windows implementations.
 /// </summary>
 public interface IGameProcessLauncher
 {
