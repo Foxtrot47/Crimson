@@ -14,6 +14,7 @@
         MinWidth="960"
         MinHeight="640"
         Background="{arc:ArcDesignTokenResource Surface}"
+        FontFamily="{arc:ArcDesignTokenResource BodyFontFamily}"
         Icon="/Assets/Crimson.ico"
         WindowStartupLocation="CenterScreen">
   <Grid RowDefinitions="Auto,*,Auto">

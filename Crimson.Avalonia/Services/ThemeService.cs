@@ -22,6 +22,10 @@ public sealed class ThemeService : IDisposable
 {
     private const string CrimsonAccent = "#C42B1C";
 
+    /// <summary>Collection holding the bundled fonts under Assets/Fonts.</summary>
+    public const string FontCollection = "fonts:Crimson";
+    public const string FontFamily = FontCollection + "#IBM Plex Sans";
+
     /// <summary>Arc ships very round corners; surfaces the app draws itself use 8 (panels) and 6 (tiles) to match.</summary>
     private static readonly ArcCornerStyle CornerStyle = ArcCornerStyle.Scale(0.5);
 
@@ -81,6 +85,8 @@ public sealed class ThemeService : IDisposable
                 .WithAlgorithms(dark ? ThemeAlgorithm.Dark : ThemeAlgorithm.Default)
                 .WithArc(arc => arc
                     .Accent(Color.Parse(CrimsonAccent))
+                    .Token("BodyFontFamily", FontFamily + ", $Default")
+                    .Token("DisplayFontFamily", FontFamily + ", $Default")
                     .Corners(CornerStyle, ArcCornerScope.Controls)
                     // The top navigation, the only Tabs in the app, keeps Arc's own rounding.
                     .ControlToken("TKCode.Arc", "Tabs", "PillRadius", "15")

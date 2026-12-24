@@ -3,6 +3,8 @@ using System.Diagnostics;
 using AtomUI;
 using AtomUI.Desktop.Controls;
 using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Fonts;
 using Crimson.Providers.Ubisoft;
 using TKCode.Arc;
 using TKCode.Arc.Fonts;
@@ -37,6 +39,10 @@ internal static class Program
 
             exitCode = AppBuilder.Configure<App>()
                 .UsePlatformDetect()
+                .With(new FontManagerOptions { DefaultFamilyName = Services.ThemeService.FontFamily })
+                .ConfigureFonts(fonts => fonts.AddFontCollection(new EmbeddedFontCollection(
+                    new Uri(Services.ThemeService.FontCollection),
+                    new Uri("avares://Crimson.Avalonia/Assets/Fonts"))))
                 .WithArcFonts()
                 .UseAtomUI(builder =>
                 {
