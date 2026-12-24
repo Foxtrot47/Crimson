@@ -1,111 +1,101 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Crimson.Avalonia.Services;
 using Crimson.Avalonia.Views;
 using Crimson.Core;
+using Crimson.Models;
 using Crimson.Providers;
 using Crimson.Providers.Epic;
 using Crimson.Resources;
+using Microsoft.Web.WebView2.Core;
 using Serilog;
 
 namespace Crimson.Avalonia.Stores;
 
 public sealed class EpicStoreView : UserControl, IStoreView
 {
-    private readonly EpicLibraryManager _libraryManager = CrimsonServices.Get<EpicLibraryManager>();
+    private readonly EpicLibraryManager _library = CrimsonServices.Get<EpicLibraryManager>();
     private readonly ILogger _log = CrimsonServices.Get<ILogger>();
-    private readonly List<EpicStorePopupWindow> _popups = [];
-    private bool _cancelledLauncherNavigation;
+    private readonly StoreLibraryRefreshPolicy _refreshPolicy = new();
+    private readonly StoreWebSession _session;
+    private CoreWebView2? _core;
+    private Uri? _target;
+    private bool _ready;
 
     public EpicStoreView()
     {
-        Browser = new StoreBrowser { Title = UiStrings.TheEpicGamesStoreCouldNotBeOpened };
+        Browser = new StoreBrowser { Title = UiStrings.TheEpicGamesStoreCouldNotBeOpened, IsLoading = true };
         Content = Browser;
+        _session = new StoreWebSession(EpicLauncherProvider.ProviderId, UiStrings.EpicGamesStore, StoreWebScript.Script, _log)
+        {
+            Navigating = _refreshPolicy.ObserveNavigation,
+            IsLauncherLink = EpicStoreLinks.IsLauncherRequest,
+            OpenLauncherLink = OpenRequestedGameAsync
+        };
         EmbeddedWebView.UseProfile(Browser.WebView, EpicLauncherProvider.ProviderId);
-        Browser.WebView.NavigationStarted += OnNavigationStarted;
-        Browser.WebView.NavigationCompleted += OnNavigationCompleted;
-        Browser.WebView.NewWindowRequested += OnNewWindowRequested;
+        Browser.WebView.AdapterCreated += OnAdapterCreated;
     }
 
     public StoreBrowser Browser { get; }
 
     public void Open(Uri uri)
     {
-        if (EpicEndpointPolicy.IsAllowedStoreUri(uri)) Browser.Navigate(uri);
+        if (!EpicEndpointPolicy.IsAllowedStoreUri(uri)) return;
+        _target = uri;
+        if (_ready) Browser.Navigate(uri);
     }
 
     public void Close()
     {
-        foreach (var popup in _popups.ToArray())
-            popup.Close();
-        _popups.Clear();
+        // Only a visit to checkout can have changed what the person owns.
+        if (_refreshPolicy.OwnershipMayHaveChanged) _library.InvalidateCache();
+        _session.ClosePopups();
+        if (_core is null) return;
+        _core.NavigationStarting -= OnNavigationStarting;
+        _core.NavigationCompleted -= OnNavigationCompleted;
+        _session.Detach(_core);
+        _core = null;
     }
 
-    private async void OnNavigationStarted(object? sender, WebViewNavigationStartingEventArgs e)
+    private async void OnAdapterCreated(object? sender, WebViewAdapterEventArgs e)
     {
-        if (e.Request is { } uri && EpicStoreLinks.IsLauncherRequest(uri))
-        {
-            _cancelledLauncherNavigation = true;
-            e.Cancel = true;
-            await HandleLauncherRequestAsync(uri.ToString());
-            return;
-        }
-
-        Browser.IsLoading = true;
-    }
-
-    private async void OnNavigationCompleted(object? sender, WebViewNavigationCompletedEventArgs e)
-    {
-        if (_cancelledLauncherNavigation)
-        {
-            _cancelledLauncherNavigation = false;
-            return;
-        }
-
-        Browser.IsLoading = false;
-
-        if (!e.IsSuccess)
-        {
-            _log.Warning("EpicStoreView: navigation failed");
-            Browser.ShowError(UiStrings.TheEpicGamesStoreDidNotFinishLoadingTryAgain);
-            return;
-        }
-
         try
         {
-            await Browser.WebView.InvokeScript(StoreWebScript.Script);
+            _core = EmbeddedWebView.GetCore(e);
+            _core.NavigationStarting += OnNavigationStarting;
+            _core.NavigationCompleted += OnNavigationCompleted;
+            await _session.AttachAsync(_core);
+            if (_core is null) return;
+            _ready = true;
+            if (_target is not null) Browser.Navigate(_target);
         }
         catch (Exception exception)
         {
-            _log.Warning("EpicStoreView: could not apply store integration: {ErrorType}", exception.GetType().Name);
+            _log.Error(exception, "EpicStoreView: failed to initialise the store page");
+            Browser.ShowError(UiStrings.CheckYourConnectionAndWebView2RuntimeThenTryAgain);
         }
     }
 
-    private async void OnNewWindowRequested(object? sender, WebViewNewWindowRequestedEventArgs e)
+    private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e) => Browser.IsLoading = true;
+
+    private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
-        e.Handled = true;
-        if (e.Request is not { } uri) return;
+        // A launcher link was handed over, or another address replaced this one; whoever did that owns the state.
+        if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
 
-        if (EpicStoreLinks.IsLauncherRequest(uri))
-        {
-            await HandleLauncherRequestAsync(uri.ToString());
-            return;
-        }
+        Browser.IsLoading = false;
+        if (e.IsSuccess) return;
 
-        var popup = new EpicStorePopupWindow(uri, HandleLauncherRequestAsync, _log);
-        popup.Closed += (_, _) => _popups.Remove(popup);
-        _popups.Add(popup);
-        popup.Show();
+        _log.Warning("EpicStoreView: navigation failed with {WebErrorStatus}", e.WebErrorStatus);
+        Browser.ShowError(UiStrings.TheEpicGamesStoreDidNotFinishLoadingTryAgain);
     }
 
-    private async Task<bool> HandleLauncherRequestAsync(string rawUri)
+    /// <summary>The store asked Epic's launcher to open a game: shows it here, or the library when it is not owned.</summary>
+    private async Task OpenRequestedGameAsync(string rawUri)
     {
-        if (!Uri.TryCreate(rawUri, UriKind.Absolute, out var uri) || !EpicStoreLinks.IsLauncherRequest(uri))
-            return false;
-
+        var uri = new Uri(rawUri);
         var catalogItemId = uri.Scheme.Equals("com.epicgames.launcher", StringComparison.OrdinalIgnoreCase)
             ? EpicStoreLinks.GetQueryParameter(uri, "catalogItemId")
             : null;
@@ -115,31 +105,33 @@ public sealed class EpicStoreView : UserControl, IStoreView
         Browser.IsLoading = true;
         try
         {
-            _libraryManager.InvalidateCache();
-            var games = await _libraryManager.GetLibraryData();
+            var revision = _refreshPolicy.Revision;
+            _library.InvalidateCache();
+            var games = await _library.GetLibraryData();
+            _refreshPolicy.MarkOwnershipRefreshed(revision);
             var game = games.FirstOrDefault(candidate =>
-                (catalogItemId is not null &&
-                 string.Equals(candidate.AssetInfos?.Windows?.CatalogItemId, catalogItemId, StringComparison.OrdinalIgnoreCase) &&
-                 (sandboxId is null || string.Equals(candidate.AssetInfos?.Windows?.Namespace, sandboxId, StringComparison.OrdinalIgnoreCase))) ||
-                (productSlug is not null &&
-                 string.Equals(candidate.Metadata?.CustomAttributes?.ComEpicgamesAppProductSlug?.Value, productSlug, StringComparison.OrdinalIgnoreCase)));
+                MatchesCatalogItem(candidate, catalogItemId, sandboxId) || MatchesProductSlug(candidate, productSlug));
 
             Browser.IsLoading = false;
-            if (TopLevel.GetTopLevel(this) is MainWindow window)
-            {
-                if (game is not null)
-                    window.NavigateToGame(new GameId(EpicLauncherProvider.ProviderId, game.AppName).ToString());
-                else
-                    window.NavigateToLibrary();
-            }
+            if (TopLevel.GetTopLevel(this) is not MainWindow window) return;
+            if (game is not null)
+                window.NavigateToGame(new GameId(EpicLauncherProvider.ProviderId, game.AppName).ToString());
+            else
+                window.NavigateToLibrary();
         }
         catch (Exception exception)
         {
-            Browser.IsLoading = false;
             _log.Error(exception, "EpicStoreView: failed to handle an Epic launcher request");
             Browser.ShowError(UiStrings.YourLibraryCouldNotBeRefreshedTryAgain);
         }
-
-        return true;
     }
+
+    private static bool MatchesCatalogItem(Game game, string? catalogItemId, string? sandboxId) =>
+        catalogItemId is not null && game.AssetInfos?.Windows is { } asset &&
+        string.Equals(asset.CatalogItemId, catalogItemId, StringComparison.OrdinalIgnoreCase) &&
+        (sandboxId is null || string.Equals(asset.Namespace, sandboxId, StringComparison.OrdinalIgnoreCase));
+
+    private static bool MatchesProductSlug(Game game, string? productSlug) =>
+        productSlug is not null && string.Equals(
+            game.Metadata?.CustomAttributes?.ComEpicgamesAppProductSlug?.Value, productSlug, StringComparison.OrdinalIgnoreCase);
 }

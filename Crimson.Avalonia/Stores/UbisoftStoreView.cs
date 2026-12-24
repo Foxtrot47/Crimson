@@ -15,6 +15,7 @@ public sealed class UbisoftStoreView : UserControl, IStoreView
 {
     private readonly UbisoftAuthentication _auth = CrimsonServices.Get<UbisoftAuthentication>();
     private readonly ILogger _log = CrimsonServices.Get<ILogger>();
+    private readonly StoreWebSession _session;
     private CoreWebView2? _core;
     private Uri? _target;
     private bool _ready;
@@ -23,6 +24,8 @@ public sealed class UbisoftStoreView : UserControl, IStoreView
     {
         Browser = new StoreBrowser { Title = UiStrings.TheUbisoftStoreCouldNotBeOpened, IsLoading = true };
         Content = Browser;
+        _session = new StoreWebSession(UbisoftLauncherProvider.ProviderId, UiStrings.UbisoftStore,
+            UbisoftStoreWebScript.Script, _log);
         EmbeddedWebView.UseProfile(Browser.WebView, UbisoftLauncherProvider.ProviderId);
         Browser.WebView.AdapterCreated += OnAdapterCreated;
         Browser.WebView.NavigationStarted += (_, _) => Browser.IsLoading = true;
@@ -45,8 +48,8 @@ public sealed class UbisoftStoreView : UserControl, IStoreView
         // A purchase cannot be told apart from other navigation on this storefront; one extra ownership
         // check on the way out beats a stale library.
         CrimsonServices.Get<UbisoftLibrary>().InvalidateCache();
-        UbisoftPopupWindow.CloseAll();
-        if (_core is not null) _core.NewWindowRequested -= UbisoftPopupWindow.OnNewWindowRequested;
+        _session.ClosePopups();
+        if (_core is not null) _session.Detach(_core);
         _core = null;
     }
 
@@ -58,9 +61,8 @@ public sealed class UbisoftStoreView : UserControl, IStoreView
             if (_auth.AuthenticationStatus != AuthenticationStatus.LoggedIn)
                 await ClearSessionDataAsync(_core);
             if (_core is null) return;
-            await _core.AddScriptToExecuteOnDocumentCreatedAsync(UbisoftStoreWebScript.Script);
+            await _session.AttachAsync(_core);
             if (_core is null) return;
-            _core.NewWindowRequested += UbisoftPopupWindow.OnNewWindowRequested;
             _ready = true;
             if (_target is not null) Browser.Navigate(_target);
         }
@@ -101,7 +103,7 @@ public sealed class UbisoftStoreView : UserControl, IStoreView
         Dispatcher.UIThread.Post(async () =>
         {
             if (_core is not { } core) return;
-            UbisoftPopupWindow.CloseAll();
+            _session.ClosePopups();
             await ClearSessionDataAsync(core);
             if (_core is not null) Browser.WebView.Refresh();
         });
