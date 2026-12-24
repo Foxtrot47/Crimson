@@ -12,6 +12,21 @@
   <UserControl.Resources>
     <converters:GamePrimaryActionIconConverter x:Key="PrimaryActionIcon" />
   </UserControl.Resources>
+  <UserControl.Styles>
+    <Style Selector="Button.screenshot">
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent">
+            <ContentPresenter Content="{TemplateBinding Content}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.screenshot:pointerover">
+      <Setter Property="Opacity" Value="0.85" />
+    </Style>
+  </UserControl.Styles>
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
     <StackPanel MaxWidth="1280"
                 Margin="28,24,28,48"
@@ -23,7 +38,9 @@
               ClipToBounds="True"
               CornerRadius="8">
         <Grid>
-          <controls:RemoteImage DecodeWidth="1920" HorizontalAlignment="Stretch"
+          <controls:RemoteImage DecodeWidth="1920"
+                                SpinnerSize="34"
+                                HorizontalAlignment="Stretch"
                                 VerticalAlignment="Stretch"
                                 IsVisible="{Binding HasHeroImage}"
                                 Source="{Binding HeroImageUrl}" />
@@ -48,9 +65,8 @@
                     Height="293"
                     Background="#CC202020"
                     ClipToBounds="True"
-                    CornerRadius="10"
-                    IsVisible="{Binding HasCoverImage}">
-              <controls:RemoteImage Source="{Binding CoverImageUrl}" />
+                    CornerRadius="6">
+              <controls:RemoteImage PlaceholderSize="40" SpinnerSize="28" Source="{Binding CoverImageUrl}" />
             </Border>
 
             <Border x:Name="MainCard"
@@ -87,12 +103,15 @@
                            Text="{Binding TagsText}"
                            TextWrapping="Wrap" />
 
-                <StackPanel x:Name="ActionPanel"
-                            HorizontalAlignment="Left"
-                            Orientation="Horizontal"
-                            Spacing="6">
+                <WrapPanel HorizontalAlignment="Left"
+                           ItemSpacing="6"
+                           LineSpacing="6">
+                  <!-- This panel is dark in both themes, so its controls cannot take their colours from the theme. -->
                   <arc:Button Padding="12,8"
+                              Background="#C42B1C"
+                              BorderBrush="#C42B1C"
                               Command="{Binding PrimaryActionCommand}"
+                              Foreground="White"
                               IsEnabled="{Binding IsPrimaryActionEnabled}"
                               IsLoading="{Binding IsProgressRingVisible}"
                               Variant="Primary">
@@ -114,7 +133,7 @@
                   </arc:Button>
                   <arc:Button Padding="12,8"
                               Click="PropertiesButton_Click"
-                              IsVisible="{Binding IsManageEnabled}"
+                              IsEnabled="{Binding IsManageEnabled}"
                               Variant="Secondary">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <lucide:LucideIcon Kind="Settings2" Size="14" />
@@ -129,19 +148,19 @@
                               IsEnabled="{Binding CanViewStore}"
                               ToolTip.Tip="{loc:Loc ViewInStore}"
                               Variant="Ghost">
-                    <lucide:LucideIcon Kind="ExternalLink" Size="14" />
+                    <lucide:LucideIcon Foreground="White" Kind="ExternalLink" Size="14" />
                   </arc:Button>
-                </StackPanel>
+                </WrapPanel>
 
-                <Grid IsVisible="{Binding IsProgressRingVisible}">
-                  <arc:Progress IsVisible="{Binding !IsProgressRingIndeterminate}"
-                                Maximum="100"
-                                Value="{Binding ProgressValue}" />
-                  <arc:ArcSpinner Width="18"
-                                  Height="18"
-                                  HorizontalAlignment="Left"
-                                  IsVisible="{Binding IsProgressRingIndeterminate}" />
-                </Grid>
+                <!-- Indeterminate work shows on the action button, which is loading then. -->
+                <arc:Progress Maximum="100" Value="{Binding ProgressValue}">
+                  <arc:Progress.IsVisible>
+                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                      <Binding Path="IsProgressRingVisible" />
+                      <Binding Path="!IsProgressRingIndeterminate" />
+                    </MultiBinding>
+                  </arc:Progress.IsVisible>
+                </arc:Progress>
 
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="24">
                   <StackPanel Spacing="4">
@@ -182,8 +201,29 @@
       </Border>
 
       <StackPanel IsVisible="{Binding HasScreenshots}" Spacing="12">
-        <TextBlock FontSize="20" FontWeight="SemiBold" Text="{loc:Loc Screenshots}" />
-        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+          <TextBlock VerticalAlignment="Center"
+                     FontSize="20"
+                     FontWeight="SemiBold"
+                     Text="{loc:Loc Screenshots}" />
+          <arc:Button Grid.Column="1"
+                      AutomationProperties.Name="{loc:Loc PreviousScreenshots}"
+                      Click="PreviousScreenshotsButton_Click"
+                      ToolTip.Tip="{loc:Loc PreviousScreenshots}"
+                      Variant="Secondary">
+            <lucide:LucideIcon Kind="ChevronLeft" Size="16" />
+          </arc:Button>
+          <arc:Button Grid.Column="2"
+                      AutomationProperties.Name="{loc:Loc NextScreenshots}"
+                      Click="NextScreenshotsButton_Click"
+                      ToolTip.Tip="{loc:Loc NextScreenshots}"
+                      Variant="Secondary">
+            <lucide:LucideIcon Kind="ChevronRight" Size="16" />
+          </arc:Button>
+        </Grid>
+        <ScrollViewer x:Name="ScreenshotScroller"
+                      HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollBarVisibility="Disabled">
           <ItemsControl ItemsSource="{Binding Screenshots}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
@@ -192,14 +232,22 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="models:StoreProductImage">
-                <Border Width="400"
-                        Height="225"
+                <Button Classes="screenshot"
                         Margin="0,0,14,0"
-                        Background="{arc:ArcDesignTokenResource SurfaceMuted}"
-                        ClipToBounds="True"
-                        CornerRadius="8">
-                  <controls:RemoteImage DecodeWidth="640" Source="{Binding Url}" />
-                </Border>
+                        AutomationProperties.HelpText="{Binding AltText}"
+                        AutomationProperties.Name="{loc:Loc OpenScreenshot}"
+                        Click="ScreenshotButton_Click">
+                  <Border Width="400"
+                          Height="225"
+                          Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                          ClipToBounds="True"
+                          CornerRadius="6">
+                    <controls:RemoteImage DecodeWidth="640"
+                                          PlaceholderSize="32"
+                                          SpinnerSize="28"
+                                          Source="{Binding Url}" />
+                  </Border>
+                </Button>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
@@ -211,6 +259,7 @@
         <TextBlock MaxWidth="960"
                    HorizontalAlignment="Left"
                    Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                   LineHeight="22"
                    Text="{Binding GameDescription}"
                    TextWrapping="Wrap" />
       </StackPanel>

@@ -1,85 +1,281 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:controls="using:Crimson.Avalonia.Controls"
              xmlns:loc="using:Crimson.Avalonia.Localization"
              xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
              xmlns:vm="using:Crimson.ViewModels"
              x:Class="Crimson.Avalonia.Controls.GameManageDialog"
+             x:Name="Root"
              x:DataType="vm:GameInfoViewModel">
-  <StackPanel Width="480" Spacing="12">
-    <TextBlock FontSize="20" FontWeight="SemiBold" Text="{Binding Game.AppTitle}" TextWrapping="Wrap" />
-    <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}" Text="{Binding GameStatusText}" />
+  <UserControl.Styles>
+    <Style Selector="Border.card">
+      <Setter Property="Padding" Value="16,14" />
+      <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceMuted}" />
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+    <!-- Arc buttons centre their content; these rows spread theirs across the dialog. -->
+    <Style Selector="Button.action">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceMuted}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Padding="16,14"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="6">
+            <ContentPresenter HorizontalContentAlignment="Stretch" Content="{TemplateBinding Content}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.action:pointerover, Button.action:focus-visible">
+      <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource BorderStrong}" />
+    </Style>
+    <Style Selector="TextBlock.secondary">
+      <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+    </Style>
+    <Style Selector="TextBlock.columnHeader">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+    </Style>
+  </UserControl.Styles>
 
-    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="4">
-      <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"
-                 Text="{loc:Loc InstalledBuild}" />
-      <TextBlock Grid.Column="1" Text="{Binding InstalledVersion}" />
-      <TextBlock Grid.Row="1"
-                 Foreground="{arc:ArcDesignTokenResource TextSecondary}"
-                 Text="{loc:Loc InstallLocation}" />
-      <TextBlock Grid.Row="1"
-                 Grid.Column="1"
-                 Text="{Binding Game.LocalAppState.InstallPath}"
-                 TextWrapping="Wrap" />
-    </Grid>
-
-    <StackPanel Orientation="Horizontal" Spacing="8">
-      <arc:Button x:Name="VerifyButton" Click="VerifyButton_Click" Variant="Secondary">
-        <StackPanel Orientation="Horizontal" Spacing="6">
-          <lucide:LucideIcon Kind="Wrench" Size="14" />
-          <TextBlock Text="{loc:Loc Verify}" />
-        </StackPanel>
-      </arc:Button>
-      <arc:Button x:Name="MoveButton" Click="MoveButton_Click" Variant="Secondary">
-        <StackPanel Orientation="Horizontal" Spacing="6">
-          <lucide:LucideIcon Kind="FolderInput" Size="14" />
-          <TextBlock Text="{loc:Loc Move}" />
-        </StackPanel>
-      </arc:Button>
-      <arc:Button x:Name="UninstallButton" Click="UninstallButton_Click" Variant="Danger">
-        <StackPanel Orientation="Horizontal" Spacing="6">
-          <lucide:LucideIcon Kind="Trash2" Size="14" />
-          <TextBlock Text="{loc:Loc Uninstall}" />
-        </StackPanel>
-      </arc:Button>
-    </StackPanel>
-
-    <StackPanel x:Name="LanguageSection" IsVisible="False" Spacing="8">
-      <TextBlock FontWeight="SemiBold" Text="{loc:Loc InstallLanguages}" />
-      <ScrollViewer MaxHeight="200" HorizontalScrollBarVisibility="Disabled">
-        <ItemsControl x:Name="LanguageList">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate>
-              <WrapPanel />
-            </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:InstallLanguageItem">
-              <arc:Checkbox Width="152"
-                            Margin="0,0,0,8"
-                            Content="{Binding DisplayName}"
-                            IsChecked="{Binding IsSelected}" />
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </ScrollViewer>
-      <arc:Button x:Name="ApplyLanguagesButton"
-                  HorizontalAlignment="Right"
-                  Click="ApplyLanguagesButton_Click"
-                  Content="{loc:Loc Apply}"
-                  IsEnabled="False"
-                  Variant="Primary" />
-    </StackPanel>
-
-    <arc:Alert x:Name="LanguageError" IsOpen="False" Tone="Danger" />
-    <arc:Alert IsOpen="{Binding HasActionError}"
-               Title="{Binding ActionErrorMessage}"
+  <Grid RowDefinitions="Auto,Auto,*" RowSpacing="16">
+    <arc:SegmentedControl x:Name="Sections"
+                          HorizontalAlignment="Left"
+                          SelectionChanged="Sections_SelectionChanged" />
+    <arc:Alert x:Name="ActionError"
+               Grid.Row="1"
+               IsOpen="False"
                Tone="Danger" />
 
-    <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
-      <arc:Button Click="CloseButton_Click"
-                  Content="{loc:Loc Close}"
-                  Variant="Secondary" />
-    </StackPanel>
-  </StackPanel>
+    <!-- One height for every section, so switching between them does not resize the dialog. -->
+    <ScrollViewer x:Name="SectionScroller"
+                  Grid.Row="2"
+                  HorizontalScrollBarVisibility="Disabled">
+      <!-- The margin keeps the scroll bar clear of the content. -->
+      <Panel Margin="0,0,16,0">
+        <StackPanel x:Name="GeneralPanel" Spacing="12">
+          <Border Classes="card">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <StackPanel Spacing="4">
+                <TextBlock FontWeight="SemiBold" Text="{loc:Loc GameStatus}" />
+                <TextBlock Classes="secondary" Text="{Binding GameStatusText}" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="4">
+                <TextBlock HorizontalAlignment="Right" FontWeight="SemiBold" Text="{loc:Loc InstalledBuild}" />
+                <TextBlock Classes="secondary"
+                           MaxWidth="260"
+                           HorizontalAlignment="Right"
+                           Text="{Binding InstalledVersion}"
+                           TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+            </Grid>
+          </Border>
+          <Border Classes="card">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{loc:Loc DesktopShortcut}" />
+              <arc:Button x:Name="ShortcutButton"
+                          Grid.Column="1"
+                          AutomationProperties.Name="{loc:Loc CreateDesktopShortcut}"
+                          Click="ShortcutButton_Click"
+                          Variant="Secondary">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <lucide:LucideIcon Kind="ExternalLink" Size="14" />
+                  <TextBlock Text="{loc:Loc CreateShortcut}" />
+                </StackPanel>
+              </arc:Button>
+            </Grid>
+          </Border>
+        </StackPanel>
+
+        <StackPanel x:Name="FilesPanel" IsVisible="False" Spacing="12">
+          <Border Classes="card">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <StackPanel Spacing="4">
+                <TextBlock FontWeight="SemiBold" Text="{loc:Loc SizeOfInstallation}" TextWrapping="Wrap" />
+                <TextBlock x:Name="InstalledSize" Text="{loc:Loc LoadingEllipsis}" />
+                <TextBlock Classes="secondary" Text="{Binding Game.LocalAppState.InstallPath}" TextWrapping="Wrap" />
+              </StackPanel>
+              <arc:Button Grid.Column="1"
+                          VerticalAlignment="Center"
+                          AutomationProperties.Name="{loc:Loc BrowseInstallationFiles}"
+                          Click="BrowseButton_Click"
+                          Variant="Secondary">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <lucide:LucideIcon Kind="FolderOpen" Size="14" />
+                  <TextBlock Text="{loc:Loc BrowseFiles}" />
+                </StackPanel>
+              </arc:Button>
+            </Grid>
+          </Border>
+          <Button x:Name="VerifyButton"
+                  Classes="action"
+                  AutomationProperties.Name="{loc:Loc VerifyAndRepairGameFiles}"
+                  Click="VerifyButton_Click">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+              <lucide:LucideIcon Kind="Wrench" Size="16" />
+              <TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{loc:Loc VerifyAndRepairFiles}" />
+              <lucide:LucideIcon Grid.Column="2" Kind="ChevronRight" Size="16" />
+            </Grid>
+          </Button>
+          <Button x:Name="MoveButton"
+                  Classes="action"
+                  AutomationProperties.Name="{loc:Loc MoveGameInstallation}"
+                  Click="MoveButton_Click">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+              <lucide:LucideIcon Kind="FolderInput" Size="16" />
+              <TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{loc:Loc MoveInstallation}" />
+              <lucide:LucideIcon Grid.Column="2" Kind="ChevronRight" Size="16" />
+            </Grid>
+          </Button>
+          <Border x:Name="UninstallSection"
+                  Padding="16,14"
+                  BorderBrush="{arc:ArcDesignTokenResource DangerSubtle}"
+                  BorderThickness="1"
+                  CornerRadius="6">
+            <Panel>
+              <Grid x:Name="UninstallAction" ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{loc:Loc Uninstall}" />
+                <arc:Button Grid.Column="1"
+                            AutomationProperties.Name="{loc:Loc UninstallGame}"
+                            Click="UninstallButton_Click"
+                            Variant="Danger">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <lucide:LucideIcon Kind="Trash2" Size="14" />
+                    <TextBlock Text="{loc:Loc Uninstall}" />
+                  </StackPanel>
+                </arc:Button>
+              </Grid>
+              <StackPanel x:Name="UninstallConfirmation" IsVisible="False" Spacing="12">
+                <TextBlock FontWeight="SemiBold" Text="{loc:Loc UninstallThisGame}" />
+                <TextBlock Classes="secondary"
+                           Text="{loc:Loc ThisRemovesTheManagedInstallationBackUpLocalFilesYouWantToKeep}"
+                           TextWrapping="Wrap" />
+                <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                  <arc:Button x:Name="CancelUninstallButton"
+                              Click="CancelConfirmationButton_Click"
+                              Content="{loc:Loc Cancel}"
+                              Variant="Secondary" />
+                  <arc:Button AutomationProperties.Name="{loc:Loc ConfirmUninstallGame}"
+                              Click="ConfirmUninstallButton_Click"
+                              Content="{loc:Loc UninstallGame}"
+                              Variant="Danger" />
+                </StackPanel>
+              </StackPanel>
+            </Panel>
+          </Border>
+        </StackPanel>
+
+        <StackPanel x:Name="DlcPanel" IsVisible="False" Spacing="12">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+            <arc:Button Click="StoreButton_Click"
+                        Content="{loc:Loc ViewInStore}"
+                        IsEnabled="{Binding CanViewStore}"
+                        Variant="Secondary" />
+            <arc:Input x:Name="DlcSearch"
+                       Grid.Column="1"
+                       AutomationProperties.Name="{loc:Loc SearchDLC}"
+                       PlaceholderText="{loc:Loc SearchDLC}"
+                       Text="{Binding #Root.Dlcs.SearchText, Mode=TwoWay}" />
+          </Grid>
+          <Grid Margin="12,0" ColumnDefinitions="52,*,72" ColumnSpacing="12">
+            <TextBlock Classes="columnHeader" Text="{loc:Loc Install}" />
+            <TextBlock Grid.Column="1" Classes="columnHeader" Text="{loc:Loc Name}" />
+            <TextBlock Grid.Column="2"
+                       Classes="columnHeader"
+                       HorizontalAlignment="Right"
+                       Text="{loc:Loc Size}" />
+          </Grid>
+          <ItemsControl x:Name="DlcList" ItemsSource="{Binding #Root.Dlcs.Items}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:GameDlcItem">
+                <Grid Margin="12,6" ColumnDefinitions="52,56,*,72" ColumnSpacing="12">
+                  <arc:Checkbox VerticalAlignment="Center"
+                                AutomationProperties.Name="{Binding InstallLabel}"
+                                IsChecked="{Binding IsSelected}"
+                                IsEnabled="{Binding CanEdit}" />
+                  <Border Grid.Column="1"
+                          Height="36"
+                          Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                          ClipToBounds="True"
+                          CornerRadius="3">
+                    <controls:RemoteImage DecodeWidth="112" PlaceholderSize="18" Source="{Binding ImageUrl}" />
+                  </Border>
+                  <TextBlock Grid.Column="2"
+                             VerticalAlignment="Center"
+                             MaxLines="2"
+                             Text="{Binding Title}"
+                             TextTrimming="CharacterEllipsis"
+                             TextWrapping="Wrap" />
+                  <TextBlock Grid.Column="3"
+                             Classes="secondary"
+                             HorizontalAlignment="Right"
+                             VerticalAlignment="Center"
+                             Text="{Binding SizeText}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="secondary"
+                     IsVisible="{Binding #Root.Dlcs.IsEmpty}"
+                     Text="{Binding #Root.Dlcs.EmptyMessage}" />
+          <TextBlock Classes="secondary"
+                     IsVisible="{Binding #Root.Dlcs.IsBlocked}"
+                     Text="{Binding #Root.Dlcs.BlockedMessage}"
+                     TextWrapping="Wrap" />
+          <arc:Button HorizontalAlignment="Right"
+                      Click="ApplyDlcButton_Click"
+                      Content="{loc:Loc Apply}"
+                      IsEnabled="{Binding #Root.Dlcs.CanApply}"
+                      IsVisible="{Binding #Root.Dlcs.ShowApply}"
+                      Variant="Primary" />
+          <StackPanel x:Name="DlcConfirmation" IsVisible="False" Spacing="12">
+            <TextBlock FontWeight="SemiBold" Text="{loc:Loc ApplyDLCRemovals}" />
+            <TextBlock Classes="secondary"
+                       Text="{loc:Loc FilesSharedWithTheGameOrOtherInstalledContentWillBeKept}"
+                       TextWrapping="Wrap" />
+            <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+              <arc:Button x:Name="CancelDlcButton"
+                          Click="CancelConfirmationButton_Click"
+                          Content="{loc:Loc Cancel}"
+                          Variant="Secondary" />
+              <arc:Button Click="ConfirmDlcButton_Click" Content="{loc:Loc ApplyChanges}" Variant="Primary" />
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel x:Name="LanguagesPanel" IsVisible="False" Spacing="12">
+          <TextBlock Classes="secondary" Text="{loc:Loc ChangeLanguagesDescription}" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding #Root.Languages.Items}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:InstallLanguageItem">
+                <arc:Checkbox Width="160"
+                              Margin="0,0,0,8"
+                              Content="{Binding DisplayName}"
+                              IsChecked="{Binding IsSelected}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <arc:Alert IsOpen="{Binding #Root.Languages.IsSelectionMissing}"
+                     Title="{loc:Loc SelectAtLeastOneLanguage}"
+                     Tone="Warning" />
+          <arc:Button HorizontalAlignment="Right"
+                      Click="ApplyLanguagesButton_Click"
+                      Content="{loc:Loc ApplyChanges}"
+                      IsEnabled="{Binding #Root.Languages.CanApply}"
+                      Variant="Primary" />
+        </StackPanel>
+      </Panel>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

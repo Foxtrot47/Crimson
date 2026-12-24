@@ -118,6 +118,8 @@
       </Grid>
     </Border>
 
+    <controls:ScreenshotViewer x:Name="Screenshot" Grid.RowSpan="3" ZIndex="95" />
+
     <arc:Dialog x:Name="ModalHost"
                 Grid.RowSpan="3"
                 CloseOnEscape="True"

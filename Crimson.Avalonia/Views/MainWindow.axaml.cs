@@ -487,6 +487,10 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
         }
     }
 
+    internal void ShowScreenshot(StoreProductImage screenshot) => Screenshot.Open(screenshot);
+
+    internal void CloseScreenshot() => Screenshot.Close();
+
     /// <summary>Closes the dialog only while it shows <paramref name="content"/>.</summary>
     internal void CloseModal(Control content)
     {
