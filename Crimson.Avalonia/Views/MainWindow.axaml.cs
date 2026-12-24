@@ -28,7 +28,10 @@ namespace Crimson.Avalonia.Views;
 
 public partial class MainWindow : AtomUI.Desktop.Controls.Window
 {
+    private const string StoreTagPrefix = "store:";
+
     private readonly LauncherAuthentication _accounts;
+    private readonly LauncherStores _stores;
     private readonly LauncherLibrary _libraryManager;
     private readonly LauncherInstaller _installManager;
     private readonly ILogger _log;
@@ -49,11 +52,18 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
         InitializeComponent();
 
         _accounts = CrimsonServices.Get<LauncherAuthentication>();
+        _stores = CrimsonServices.Get<LauncherStores>();
         _libraryManager = CrimsonServices.Get<LauncherLibrary>();
         _installManager = CrimsonServices.Get<LauncherInstaller>();
         _log = CrimsonServices.Get<ILogger>();
         _downloads = CrimsonServices.Get<DownloadsViewModel>();
         DownloadBar.DataContext = _downloads;
+        AddStoreTabs();
+        // The bar keeps Arc's own rounding (see ThemeService); its frame shares a token with every other control.
+        PrimaryNav.TemplateApplied += (_, e) =>
+            e.NameScope.Get<Border>("PART_ListShell").CornerRadius = new CornerRadius(18);
+        // Before the press selects a tab, so only a tab that was already selected counts.
+        PrimaryNav.AddHandler(PointerPressedEvent, PrimaryNav_PointerPressed, RoutingStrategies.Tunnel);
 
         _navigation = new NavigationService(ContentHost, _log);
         _navigation.Navigated += OnNavigated;
@@ -207,22 +217,49 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
             BackButton.IsVisible = true;
 
         _updatingNav = true;
-        PrimaryNav.SelectedIndex = IndexForPage(_navigation.CurrentPageType);
+        var tag = TagForPage(_navigation.CurrentPage);
+        PrimaryNav.SelectedItem = PrimaryNav.Items.OfType<ArcTabItem>().First(tab => tag.Equals(tab.Tag));
         _updatingNav = false;
     }
 
-    private static int IndexForPage(Type? pageType) => pageType switch
+    private void AddStoreTabs()
     {
-        var type when type == typeof(StorePage) => 1,
-        var type when type == typeof(DownloadsPage) => 2,
-        var type when type == typeof(SettingsPage) || type == typeof(StorageSettingsPage) => 3,
-        _ => 0
+        var index = 1;
+        foreach (var provider in _stores.Providers)
+        {
+            var store = StoreFrontend.Get(provider.Id);
+            PrimaryNav.Items.Insert(index++, new ArcTabItem
+            {
+                Tag = StoreTagPrefix + provider.Id,
+                Header = new StackPanel
+                {
+                    Orientation = global::Avalonia.Layout.Orientation.Horizontal,
+                    Spacing = 6,
+                    Children =
+                    {
+                        new StoreLogo { Store = store, Width = 16, Height = 16 },
+                        new TextBlock
+                        {
+                            Text = provider.Store!.DisplayName,
+                            VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    private static string TagForPage(Control? page) => page switch
+    {
+        StorePage store => StoreTagPrefix + store.ProviderId,
+        DownloadsPage => "downloads",
+        SettingsPage or StorageSettingsPage => "settings",
+        _ => "library"
     };
 
     private static Type? PageForTag(string tag) => tag switch
     {
         "library" => typeof(LibraryPage),
-        "store" => typeof(StorePage),
         "downloads" => typeof(DownloadsPage),
         "settings" => typeof(SettingsPage),
         _ => null
@@ -237,9 +274,11 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
         NavigateToTag(tag);
     }
 
-    private void NavTab_PointerPressed(object? sender, PointerPressedEventArgs e)
+    /// <summary>Pressing the current tab returns to its first page; selection does not change, so no event says so.</summary>
+    private void PrimaryNav_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is ArcTabItem { Tag: string tag })
+        if (e.GetCurrentPoint(PrimaryNav).Properties.IsLeftButtonPressed &&
+            (e.Source as Visual)?.FindAncestorOfType<ArcTabItem>(includeSelf: true) is { IsSelected: true, Tag: string tag })
             NavigateToTag(tag);
     }
 
@@ -247,6 +286,13 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
     {
         if (_navigation is null)
             return;
+
+        if (tag.StartsWith(StoreTagPrefix, StringComparison.Ordinal))
+        {
+            var provider = _stores.Providers.First(provider => provider.Id == tag[StoreTagPrefix.Length..]);
+            NavigateToStore(new StoreDestination(provider.Id, provider.Store!.HomeUri));
+            return;
+        }
 
         if (PageForTag(tag) is { } page)
             _navigation.NavigateTo(page);
@@ -266,7 +312,7 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
 
     internal void NavigateToStore(StoreDestination destination)
     {
-        if (_navigation.CurrentPage is StorePage storePage)
+        if (_navigation.CurrentPage is StorePage storePage && storePage.ProviderId == destination.ProviderId)
         {
             storePage.Open(destination);
             return;

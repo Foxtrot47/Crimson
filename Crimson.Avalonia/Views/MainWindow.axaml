@@ -5,6 +5,7 @@
         xmlns:controls="using:Crimson.Avalonia.Controls"
         xmlns:loc="using:Crimson.Avalonia.Localization"
         xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+        xmlns:views="using:Crimson.Avalonia.Views"
         xmlns:vm="using:Crimson.ViewModels"
         x:Class="Crimson.Avalonia.Views.MainWindow"
         Title="Crimson"
@@ -35,7 +36,8 @@
                 VerticalAlignment="Center"
                 ContentMargin="0"
                 SelectionChanged="PrimaryNav_SelectionChanged">
-        <arc:TabItem Tag="library" PointerPressed="NavTab_PointerPressed">
+        <!-- MainWindow.AddStoreTabs puts one tab per store after the library. -->
+        <arc:TabItem Tag="library">
           <arc:TabItem.Header>
             <StackPanel Orientation="Horizontal" Spacing="6">
               <lucide:LucideIcon Kind="Library" Size="16" />
@@ -43,15 +45,7 @@
             </StackPanel>
           </arc:TabItem.Header>
         </arc:TabItem>
-        <arc:TabItem Tag="store" PointerPressed="NavTab_PointerPressed">
-          <arc:TabItem.Header>
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <lucide:LucideIcon Kind="Store" Size="16" />
-              <TextBlock Text="{loc:Loc Store}" />
-            </StackPanel>
-          </arc:TabItem.Header>
-        </arc:TabItem>
-        <arc:TabItem Tag="downloads" PointerPressed="NavTab_PointerPressed">
+        <arc:TabItem Tag="downloads">
           <arc:TabItem.Header>
             <StackPanel Orientation="Horizontal" Spacing="6">
               <lucide:LucideIcon Kind="Download" Size="16" />
@@ -59,7 +53,7 @@
             </StackPanel>
           </arc:TabItem.Header>
         </arc:TabItem>
-        <arc:TabItem Tag="settings" PointerPressed="NavTab_PointerPressed">
+        <arc:TabItem Tag="settings">
           <arc:TabItem.Header>
             <StackPanel Orientation="Horizontal" Spacing="6">
               <lucide:LucideIcon Kind="Settings" Size="16" />
@@ -68,6 +62,12 @@
           </arc:TabItem.Header>
         </arc:TabItem>
       </arc:Tabs>
+
+      <arc:ArcSpinner Width="20"
+                      Height="20"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Center"
+                      IsVisible="{Binding #ContentHost.((views:StorePage)Content).IsLoading, FallbackValue=False}" />
     </Grid>
 
     <!-- Row 3: pages. -->
