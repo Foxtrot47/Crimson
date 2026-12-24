@@ -28,9 +28,34 @@
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
   </UserControl.Resources>
+  <UserControl.Styles>
+    <Style Selector="Button.parent">
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Opacity" Value="0.6" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent">
+            <ContentPresenter Content="{TemplateBinding Content}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.parent:pointerover">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+  </UserControl.Styles>
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="36,24,36,32" Spacing="16">
-      <TextBlock FontSize="32" FontWeight="SemiBold" Text="{loc:Loc StorageSection}" />
+      <StackPanel Orientation="Horizontal" Spacing="12">
+        <Button Classes="parent" Click="SettingsButton_Click">
+          <TextBlock FontSize="32" FontWeight="SemiBold" Text="{loc:Loc Settings}" />
+        </Button>
+        <lucide:LucideIcon VerticalAlignment="Center"
+                           Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                           Kind="ChevronRight"
+                           Size="20" />
+        <TextBlock FontSize="32" FontWeight="SemiBold" Text="{loc:Loc StorageSection}" />
+      </StackPanel>
 
       <arc:Card>
         <StackPanel Spacing="16">

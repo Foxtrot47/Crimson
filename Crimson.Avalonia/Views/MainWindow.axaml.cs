@@ -337,7 +337,7 @@ public partial class MainWindow : AtomUI.Desktop.Controls.Window
 
     private void BackButton_Click(object? sender, RoutedEventArgs e) => GoBack();
 
-    private void GoBack()
+    internal void GoBack()
     {
         if (_navigation.CurrentPage is StorePage storePage && storePage.TryGoBack())
             return;

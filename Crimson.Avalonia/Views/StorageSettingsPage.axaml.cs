@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Crimson.Avalonia.Controls;
 using Crimson.Avalonia.Services;
@@ -30,6 +31,9 @@ public partial class StorageSettingsPage : UserControl, INavigationAware
     }
 
     public void OnNavigatedFrom() => ViewModel.CacheUsageChanged -= OnCacheUsageChanged;
+
+    private void SettingsButton_Click(object? sender, RoutedEventArgs e) =>
+        (TopLevel.GetTopLevel(this) as MainWindow)?.GoBack();
 
     private void OnCacheUsageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(RenderUsageBar);
 

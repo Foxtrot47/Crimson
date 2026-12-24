@@ -1,5 +1,4 @@
-using System;
-using System.Diagnostics;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
@@ -11,7 +10,6 @@ using Crimson.Resources;
 using Crimson.ViewModels;
 using TKCode.Arc;
 using TKCode.Arc.Icons.Lucide;
-using Serilog;
 
 namespace Crimson.Avalonia.Views;
 
@@ -69,29 +67,46 @@ public partial class SettingsPage : UserControl
         ViewModel.ChangeThemeCommand.Execute(ViewModel.ThemeModes[index]);
     }
 
-    private void LanguageBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    private async void LanguageBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (sender is SelectingItemsControl { SelectedItem: LanguageOption language })
-            ViewModel.ChangeLanguageCommand.Execute(language);
+        if (sender is not SelectingItemsControl { SelectedItem: LanguageOption language } ||
+            language == ViewModel.SelectedLanguage) return;
+
+        LanguageBox.IsEnabled = false;
+        await ViewModel.ChangeLanguageCommand.ExecuteAsync(language);
+        LanguageBox.IsEnabled = true;
+        if (ViewModel is { IsLanguageRestartRequired: true, HasLanguageError: false })
+            await OfferRestartAsync();
     }
 
     private void StorageButton_Click(object? sender, RoutedEventArgs e) =>
         (TopLevel.GetTopLevel(this) as MainWindow)?.NavigateToStorageSettings();
 
-    private void RestartButton_Click(object? sender, RoutedEventArgs e)
+    private async void RestartButton_Click(object? sender, RoutedEventArgs e) => await OfferRestartAsync();
+
+    private async Task OfferRestartAsync()
+    {
+        ViewModel.LanguageErrorMessage = string.Empty;
+        if (HasPendingOperations())
+        {
+            ViewModel.LanguageErrorMessage = UiStrings.LanguageRestartBusy;
+            return;
+        }
+
+        var confirmed = await CrimsonServices.Get<DialogCoordinator>().ShowAsync(() => Dialog.ConfirmAsync(
+            this, UiStrings.RestartCrimson, UiStrings.LanguageRestartPrompt, UiStrings.RestartCrimson, UiStrings.Later, false));
+        if (!confirmed || TopLevel.GetTopLevel(this) is not MainWindow window) return;
+
+        // Work may have started while the question was open.
+        if (HasPendingOperations())
+            ViewModel.LanguageErrorMessage = UiStrings.LanguageRestartBusy;
+        else
+            window.RestartApplication();
+    }
+
+    private static bool HasPendingOperations()
     {
         var installs = CrimsonServices.Get<LauncherInstaller>();
-        if (installs.GetQueueOperations().Count > 0 || installs.CurrentOperation is { IsActive: true })
-            return;
-
-        CrimsonServices.Get<Serilog.ILogger>().Information("Restarting Crimson after a language change");
-        Process.Start(new ProcessStartInfo
-        {
-            FileName = Environment.ProcessPath!,
-            UseShellExecute = true
-        });
-        CrimsonServices.Get<Serilog.ILogger>().Information("Restart requested; shutting down");
-        (global::Avalonia.Application.Current?.ApplicationLifetime as
-            global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+        return installs.CurrentOperation is { IsActive: true } || installs.GetQueueOperations().Count > 0;
     }
 }
