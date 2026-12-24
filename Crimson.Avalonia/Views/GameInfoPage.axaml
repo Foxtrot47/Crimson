@@ -45,6 +45,14 @@
                                 IsVisible="{Binding HasHeroImage}"
                                 Source="{Binding HeroImageUrl}" />
 
+          <!-- The frosted backdrop of the panels: the same artwork blurred, clipped to where they are. -->
+          <Panel x:Name="PanelBackdrop" LayoutUpdated="PanelBackdrop_LayoutUpdated">
+            <controls:RemoteImage BlurSigma="4"
+                                  DecodeWidth="160"
+                                  IsVisible="{Binding HasHeroImage}"
+                                  Source="{Binding HeroImageUrl}" />
+          </Panel>
+
           <Border>
             <Border.Background>
               <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
@@ -72,7 +80,7 @@
             <Border x:Name="MainCard"
                     Grid.Column="1"
                     Padding="22"
-                    Background="#B3202020"
+                    Background="#D0171717"
                     CornerRadius="8">
               <StackPanel Spacing="16">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
@@ -180,7 +188,7 @@
                     Grid.Column="2"
                     Padding="16"
                     VerticalAlignment="Top"
-                    Background="#B3202020"
+                    Background="#D0171717"
                     CornerRadius="6">
               <StackPanel Spacing="16">
                 <StackPanel Spacing="4">

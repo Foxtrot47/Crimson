@@ -8,10 +8,12 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Crimson.Avalonia.Services;
 using Crimson.Core;
 using Crimson.Utils;
 using Serilog;
+using SkiaSharp;
 using TKCode.Arc.Icons.Lucide;
 using TKCode.Arc.Primitives;
 
@@ -73,6 +75,12 @@ public sealed class RemoteImage : UserControl
         get => GetValue(DecodeWidthProperty);
         set => SetValue(DecodeWidthProperty, value);
     }
+
+    /// <summary>
+    /// Blur strength in decoded pixels; none by default. The bitmap itself is blurred, so it costs
+    /// nothing to draw; pair it with a small <see cref="DecodeWidth"/>.
+    /// </summary>
+    public float BlurSigma { get; set; }
 
     public Stretch Stretch
     {
@@ -146,7 +154,8 @@ public sealed class RemoteImage : UserControl
         }
 
         var decodeWidth = Math.Max(1, DecodeWidth);
-        var key = $"{decodeWidth}|{value}";
+        var blurSigma = BlurSigma;
+        var key = $"{decodeWidth}|{blurSigma}|{value}";
         if (Cache.TryGetValue(key, out var cached))
         {
             Show(cached, generation);
@@ -164,35 +173,43 @@ public sealed class RemoteImage : UserControl
                 return;
             }
 
-            Bitmap bitmap;
-            await DecodeGate.WaitAsync();
-            try
-            {
-                if (generation != _generation) return;
-                if (Cache.TryGetValue(key, out cached))
-                {
-                    Show(cached, generation);
-                    return;
-                }
-
-                bitmap = await Task.Run(() => Decode(path, decodeWidth));
-            }
-            finally
-            {
-                DecodeGate.Release();
-            }
-
-            // Evicted bitmaps are not disposed: visible images may still reference them.
-            if (Cache.Count >= CacheLimit)
-                Cache.Clear();
-            Cache[key] = bitmap;
-            Show(bitmap, generation);
+            if (await DecodeAndCacheAsync(path, key, decodeWidth, blurSigma, generation) is { } bitmap)
+                Show(bitmap, generation);
         }
         catch (Exception)
         {
             if (generation == _generation)
                 ShowNothing(failed: true);
         }
+    }
+
+    /// <summary>Returns null when another source was set while waiting for a turn to decode.</summary>
+    private async Task<Bitmap?> DecodeAndCacheAsync(string path, string key, int decodeWidth, float blurSigma,
+        int generation)
+    {
+        Bitmap bitmap;
+        await DecodeGate.WaitAsync();
+        try
+        {
+            if (generation != _generation) return null;
+            if (Cache.TryGetValue(key, out var cached)) return cached;
+
+            bitmap = await Task.Run(() =>
+            {
+                var decoded = Decode(path, decodeWidth);
+                return blurSigma > 0 ? Blur(decoded, blurSigma) : decoded;
+            });
+        }
+        finally
+        {
+            DecodeGate.Release();
+        }
+
+        // Evicted bitmaps are not disposed: visible images may still reference them.
+        if (Cache.Count >= CacheLimit)
+            Cache.Clear();
+        Cache[key] = bitmap;
+        return bitmap;
     }
 
     private static async Task<string?> ResolveFileAsync(string value)
@@ -221,6 +238,27 @@ public sealed class RemoteImage : UserControl
                 exception.GetType().Name);
             File.Delete(path);
             throw;
+        }
+    }
+
+    private static Bitmap Blur(Bitmap source, float sigma)
+    {
+        using (source)
+        {
+            var size = source.PixelSize;
+            var info = new SKImageInfo(size.Width, size.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+            using var pixels = new SKBitmap(info);
+            source.CopyPixels(new PixelRect(size), pixels.GetPixels(), pixels.ByteCount, pixels.RowBytes);
+
+            // Clamping at the edges keeps them opaque instead of fading them out.
+            using var filter = SKImageFilter.CreateBlur(sigma, sigma, SKShaderTileMode.Clamp, null, info.Rect);
+            using var paint = new SKPaint { ImageFilter = filter };
+            using var blurred = new SKBitmap(info);
+            using (var canvas = new SKCanvas(blurred))
+                canvas.DrawBitmap(pixels, 0, 0, paint);
+
+            return new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Premul, blurred.GetPixels(), size,
+                new Vector(96, 96), blurred.RowBytes);
         }
     }
 

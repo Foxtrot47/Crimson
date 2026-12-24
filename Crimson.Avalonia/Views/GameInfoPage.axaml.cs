@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Crimson.Avalonia.Controls;
 using Crimson.Avalonia.Services;
@@ -21,6 +22,7 @@ public partial class GameInfoPage : UserControl, INavigationAware
     private const double WideWidth = 1400;
 
     private Control? _dialog;
+    private (Rect Main, Rect Side) _backdropAreas;
 
     public GameInfoViewModel ViewModel { get; }
 
@@ -41,6 +43,23 @@ public partial class GameInfoPage : UserControl, INavigationAware
         OverviewGrid.ColumnSpacing = wide ? 28 : 20;
         OverviewGrid.ColumnDefinitions[2].Width = new GridLength(wide ? 280 : 260);
         GameTitle.FontSize = wide ? 40 : 32;
+    }
+
+    private void PanelBackdrop_LayoutUpdated(object? sender, EventArgs e)
+    {
+        var offset = OverviewGrid.Bounds.Position;
+        var areas = (Main: MainCard.Bounds.Translate(offset), Side: SidePanel.Bounds.Translate(offset));
+        if (areas == _backdropAreas) return;
+
+        _backdropAreas = areas;
+        PanelBackdrop.Clip = new GeometryGroup
+        {
+            Children =
+            {
+                new RectangleGeometry(areas.Main, MainCard.CornerRadius.TopLeft, MainCard.CornerRadius.TopLeft),
+                new RectangleGeometry(areas.Side, SidePanel.CornerRadius.TopLeft, SidePanel.CornerRadius.TopLeft)
+            }
+        };
     }
 
     public Task OnNavigatedTo(object parameter) => ViewModel.OnNavigatedTo(parameter);
