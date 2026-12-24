@@ -39,6 +39,20 @@ jobs:
         with:
           dotnet-version: 10.0.400
 
+      # The EA application credentials are a private build input and are never committed.
+      # Pull-request builds from forks receive no secrets and cannot build Crimson.WinUI.
+      - name: Provision EA application credentials
+        shell: pwsh
+        env:
+          EA_CLIENT_CREDENTIALS_JSON: ${{ secrets.EA_CLIENT_CREDENTIALS_JSON }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:EA_CLIENT_CREDENTIALS_JSON)) {
+            throw 'The EA_CLIENT_CREDENTIALS_JSON repository secret is not available to this run.'
+          }
+          $path = Join-Path $env:RUNNER_TEMP 'ea-client.json'
+          [IO.File]::WriteAllText($path, $env:EA_CLIENT_CREDENTIALS_JSON, [Text.UTF8Encoding]::new($false))
+          "EaClientCredentialsPath=$path" >> $env:GITHUB_ENV
+
       - name: Test portable core on Windows
         run: dotnet test Crimson.Core.Tests/Crimson.Core.Tests.csproj --configuration $env:Configuration --nologo
 

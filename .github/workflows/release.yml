@@ -75,6 +75,7 @@ jobs:
         shell: pwsh
         run: ./scripts/build-release.ps1 -Version $env:VERSION -MsixVersion $env:MSIX_VERSION -Unsigned
         env:
+          EA_CLIENT_CREDENTIALS_JSON: ${{ secrets.EA_CLIENT_CREDENTIALS_JSON }}
           VERSION: ${{ steps.version.outputs.version }}
           MSIX_VERSION: ${{ steps.version.outputs.msix_version }}
 
