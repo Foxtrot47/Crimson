@@ -208,7 +208,7 @@
                     HorizontalScrollBarVisibility="Disabled"
                     IsVisible="{Binding ShowAppGrid}"
                     VerticalScrollBarVisibility="Auto">
-        <Grid>
+        <Grid SizeChanged="Items_SizeChanged">
           <ItemsControl x:Name="GridItems"
                         Margin="16,0,16,20"
                         HorizontalAlignment="Center"

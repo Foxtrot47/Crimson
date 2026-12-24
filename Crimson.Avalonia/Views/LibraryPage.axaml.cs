@@ -26,6 +26,9 @@ namespace Crimson.Avalonia.Views;
 
 public partial class LibraryPage : UserControl, INavigationAware, IPersistentPage
 {
+    // A card and its margins, as laid out by the grid's item template.
+    private const double CardWidth = 196;
+
     private readonly LauncherStores _stores = CrimsonServices.Get<LauncherStores>();
     private readonly LauncherLibrary _library = CrimsonServices.Get<LauncherLibrary>();
     private readonly ILogger _log = CrimsonServices.Get<ILogger>();
@@ -89,6 +92,14 @@ public partial class LibraryPage : UserControl, INavigationAware, IPersistentPag
         if (ViewModel is null) return;
         ViewModel.IsListView = ViewMode.SelectedIndex == 1;
         ApplyViewMode();
+    }
+
+    // The grid is as wide as the columns that fit, so the columns stay centred and cards fill them
+    // from the left however few there are.
+    private void Items_SizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        var available = e.NewSize.Width - GridItems.Margin.Left - GridItems.Margin.Right;
+        GridItems.Width = Math.Max(1, Math.Floor(available / CardWidth)) * CardWidth;
     }
 
     // Only the visible view gets items; a hidden ItemsControl still realizes every card and
