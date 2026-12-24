@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using Crimson.Avalonia.Controls;
 using Crimson.Avalonia.Services;
 using Crimson.Avalonia.Views;
 using Crimson.Core;
@@ -28,6 +29,7 @@ public partial class App : Application
         {
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             CrimsonServices.Get<ThemeService>().Initialize();
+            SmoothScroll.Enable();
             var window = new MainWindow();
             desktop.MainWindow = window;
             desktop.Exit += (_, _) => CrimsonServices.Dispose();
