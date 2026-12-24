@@ -21,7 +21,7 @@
       <Border MinHeight="480"
               Background="{arc:ArcDesignTokenResource SurfaceRaised}"
               ClipToBounds="True"
-              CornerRadius="14">
+              CornerRadius="8">
         <Grid>
           <controls:RemoteImage DecodeWidth="1920" HorizontalAlignment="Stretch"
                                 VerticalAlignment="Stretch"
@@ -57,7 +57,7 @@
                     Grid.Column="1"
                     Padding="22"
                     Background="#B3202020"
-                    CornerRadius="12">
+                    CornerRadius="8">
               <StackPanel Spacing="16">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                   <TextBlock x:Name="GameTitle"
@@ -161,7 +161,7 @@
                     Padding="16"
                     VerticalAlignment="Top"
                     Background="#B3202020"
-                    CornerRadius="10">
+                    CornerRadius="6">
               <StackPanel Spacing="16">
                 <StackPanel Spacing="4">
                   <TextBlock Foreground="#BFFFFFFF" Text="{loc:Loc Publisher}" />
@@ -225,7 +225,7 @@
                 BorderBrush="{arc:ArcDesignTokenResource Border}"
                 BorderThickness="1"
                 ClipToBounds="True"
-                CornerRadius="10">
+                CornerRadius="6">
           <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
             <Grid RowDefinitions="Auto,Auto">
               <Border Background="{arc:ArcDesignTokenResource SurfaceMuted}"

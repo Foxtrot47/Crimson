@@ -340,7 +340,7 @@
             BorderBrush="{arc:ArcDesignTokenResource Border}"
             BorderThickness="1"
             ClipToBounds="True"
-            CornerRadius="12"
+            CornerRadius="8"
             IsVisible="False"
             ZIndex="81">
       <ScrollViewer HorizontalScrollBarVisibility="Disabled">

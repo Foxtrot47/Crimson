@@ -29,7 +29,7 @@
                 Height="204"
                 Background="{arc:ArcDesignTokenResource SurfaceRaised}"
                 ClipToBounds="True"
-                CornerRadius="10">
+                CornerRadius="6">
           <Grid>
             <controls:RemoteImage DecodeWidth="1280" HorizontalAlignment="Stretch"
                                   VerticalAlignment="Stretch"

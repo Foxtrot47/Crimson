@@ -10,7 +10,7 @@
                TextWrapping="Wrap" />
     <Border Padding="14,12"
             Background="{arc:ArcDesignTokenResource SurfaceMuted}"
-            CornerRadius="10">
+            CornerRadius="6">
       <ItemsControl x:Name="Reasons">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>

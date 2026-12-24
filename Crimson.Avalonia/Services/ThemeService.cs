@@ -10,6 +10,7 @@ using Avalonia.Styling;
 using Crimson.Core;
 using Serilog;
 using TKCode.Arc;
+using TKCode.Arc.Themes.Corners;
 
 namespace Crimson.Avalonia.Services;
 
@@ -20,6 +21,9 @@ namespace Crimson.Avalonia.Services;
 public sealed class ThemeService : IDisposable
 {
     private const string CrimsonAccent = "#C42B1C";
+
+    /// <summary>Arc ships very round corners; surfaces the app draws itself use 8 (panels) and 6 (tiles) to match.</summary>
+    private static readonly ArcCornerStyle CornerStyle = ArcCornerStyle.Scale(0.5);
 
     private readonly SettingsManager _settings;
     private readonly ILogger _log;
@@ -75,7 +79,13 @@ public sealed class ThemeService : IDisposable
 
             var config = new ThemeConfigBuilder()
                 .WithAlgorithms(dark ? ThemeAlgorithm.Dark : ThemeAlgorithm.Default)
-                .WithArc(arc => arc.Accent(Color.Parse(CrimsonAccent)))
+                .WithArc(arc => arc
+                    .Accent(Color.Parse(CrimsonAccent))
+                    .Corners(CornerStyle, ArcCornerScope.Controls)
+                    // The top navigation, the only Tabs in the app, keeps Arc's own rounding.
+                    .ControlToken("TKCode.Arc", "Tabs", "PillRadius", "15")
+                    .ControlToken("TKCode.Arc", "TabItem", "TriggerRadius", "15")
+                    .ControlToken("TKCode.Arc", "TabItem", "FocusRingRadius", "19"))
                 .Build();
 
             await app.GetThemeManager().ApplyThemeAsync(new ThemeRequest(

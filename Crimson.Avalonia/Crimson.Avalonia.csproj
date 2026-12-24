@@ -32,6 +32,7 @@
     <PackageReference Include="TKCode.Arc" Version="0.3.1-preview.2" />
     <PackageReference Include="TKCode.Arc.Fonts" Version="0.3.1-preview.2" />
     <PackageReference Include="TKCode.Arc.Icons.Lucide" Version="0.3.1-preview.2" />
+    <PackageReference Include="TKCode.Arc.Themes.Corners" Version="0.3.1-preview.2" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3719.77" />

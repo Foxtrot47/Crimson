@@ -10,7 +10,7 @@
     <Border x:Name="Surface"
             Width="360"
             Background="{arc:ArcDesignTokenResource SurfaceRaised}"
-            CornerRadius="14">
+            CornerRadius="8">
       <arc:Alert x:Name="Message" IsDismissible="True">
         <TextBlock x:Name="Detail" TextWrapping="Wrap" />
       </arc:Alert>
