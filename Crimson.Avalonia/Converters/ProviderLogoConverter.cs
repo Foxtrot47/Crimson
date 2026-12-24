@@ -10,7 +10,7 @@ namespace Crimson.Avalonia.Converters;
 public sealed class ProviderLogoConverter : IValueConverter
 {
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        value is string { Length: > 0 } appName ? StoreFrontend.Get(GameId.Parse(appName).ProviderId).Logo : null;
+        value is string { Length: > 0 } appName ? StoreFrontend.Get(GameId.Parse(appName).ProviderId) : null;
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         throw new NotSupportedException();

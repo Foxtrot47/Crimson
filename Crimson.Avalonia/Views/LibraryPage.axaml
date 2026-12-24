@@ -231,13 +231,14 @@
                                        Text="{Binding Title}"
                                        TextTrimming="CharacterEllipsis"
                                        TextWrapping="Wrap" />
-                            <Image Grid.Column="1"
-                                   Width="16"
-                                   Height="16"
-                                   Margin="0,2,0,0"
-                                   VerticalAlignment="Top"
-                                   Source="{Binding Name, Converter={StaticResource ProviderLogo}}"
-                                   ToolTip.Tip="{Binding ProviderName}" />
+                            <controls:StoreLogo Grid.Column="1"
+                                                Width="16"
+                                                Height="16"
+                                                Margin="0,2,0,0"
+                                                VerticalAlignment="Top"
+                                                Foreground="White"
+                                                Store="{Binding Name, Converter={StaticResource ProviderLogo}}"
+                                                ToolTip.Tip="{Binding ProviderName}" />
                           </Grid>
                           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                             <Button Classes="cardAction"
@@ -295,11 +296,11 @@
                                 Spacing="6">
                       <StackPanel Orientation="Horizontal" Spacing="8">
                         <TextBlock FontSize="16" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                        <Image Width="16"
-                               Height="16"
-                               VerticalAlignment="Center"
-                               Source="{Binding Name, Converter={StaticResource ProviderLogo}}"
-                               ToolTip.Tip="{Binding ProviderName}" />
+                        <controls:StoreLogo Width="16"
+                                            Height="16"
+                                            VerticalAlignment="Center"
+                                            Store="{Binding Name, Converter={StaticResource ProviderLogo}}"
+                                            ToolTip.Tip="{Binding ProviderName}" />
                       </StackPanel>
                       <StackPanel MinWidth="160"
                                   MaxWidth="240"

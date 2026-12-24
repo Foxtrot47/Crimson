@@ -4,6 +4,7 @@
              xmlns:core="using:Crimson.Core"
              xmlns:loc="using:Crimson.Avalonia.Localization"
              xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             xmlns:controls="using:Crimson.Avalonia.Controls"
              xmlns:stores="using:Crimson.Avalonia.Stores"
              xmlns:vm="using:Crimson.ViewModels"
              x:Class="Crimson.Avalonia.Views.SettingsPage"
@@ -59,12 +60,7 @@
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="stores:StoreAccountItem">
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                <Border Width="40"
-                        Height="40"
-                        Background="{Binding Store.TileBrush}"
-                        CornerRadius="10">
-                  <Image Width="26" Height="26" Source="{Binding Store.Logo}" Stretch="Uniform" />
-                </Border>
+                <controls:StoreLogo Width="32" Height="32" VerticalAlignment="Center" Store="{Binding Store}" />
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                   <TextBlock FontWeight="SemiBold" Text="{Binding Account.DisplayName}" />
                   <TextBlock Foreground="{arc:ArcDesignTokenResource TextSecondary}"

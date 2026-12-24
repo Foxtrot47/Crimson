@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:controls="using:Crimson.Avalonia.Controls"
              xmlns:loc="using:Crimson.Avalonia.Localization"
              xmlns:stores="using:Crimson.Avalonia.Stores"
              x:Class="Crimson.Avalonia.Controls.StoreAccountCard"
@@ -13,14 +14,11 @@
           BorderThickness="1"
           CornerRadius="14">
     <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="4">
-      <Border Width="64"
-              Height="64"
-              Margin="0,0,0,12"
-              HorizontalAlignment="Center"
-              Background="{Binding Store.TileBrush}"
-              CornerRadius="16">
-        <Image Width="38" Height="38" Source="{Binding Store.Logo}" Stretch="Uniform" />
-      </Border>
+      <controls:StoreLogo Width="52"
+                          Height="52"
+                          Margin="0,0,0,12"
+                          HorizontalAlignment="Center"
+                          Store="{Binding Store}" />
       <TextBlock Grid.Row="1" HorizontalAlignment="Center" FontWeight="SemiBold" Text="{Binding Account.DisplayName}" />
       <TextBlock Grid.Row="2"
                  HorizontalAlignment="Center"

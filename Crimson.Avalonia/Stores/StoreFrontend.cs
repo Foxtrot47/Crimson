@@ -34,32 +34,33 @@ public sealed class StoreFrontend
 {
     private static readonly StoreFrontend[] All =
     [
-        new(EpicLauncherProvider.ProviderId, "epic", Colors.White,
+        new(EpicLauncherProvider.ProviderId, "epic", false,
             () => new EpicSignInView(), () => new EpicStoreView(), window => window.ShowEpicImportAsync()),
-        new(UbisoftLauncherProvider.ProviderId, "ubisoft", Color.FromRgb(0, 110, 245),
+        new(UbisoftLauncherProvider.ProviderId, "ubisoft", true,
             () => new UbisoftSignInView(), () => new UbisoftStoreView(),
             window => window.ShowGameImportAsync(UbisoftLauncherProvider.ProviderId))
     ];
 
     private readonly Lazy<Bitmap> _logo;
+    private readonly Lazy<IBrush?> _logoMask;
 
-    private StoreFrontend(string providerId, string logo, Color tile, Func<Control> createSignInView,
+    private StoreFrontend(string providerId, string logo, bool singleColorLogo, Func<Control> createSignInView,
         Func<Control> createStoreView, Func<MainWindow, Task> import)
     {
         ProviderId = providerId;
-        TileBrush = new SolidColorBrush(tile).ToImmutable();
         CreateSignInView = createSignInView;
         CreateStoreView = createStoreView;
         Import = import;
         _logo = new Lazy<Bitmap>(() =>
             new Bitmap(AssetLoader.Open(new Uri($"avares://Crimson.Avalonia/Assets/Providers/{logo}.png"))));
+        _logoMask = new Lazy<IBrush?>(() => singleColorLogo ? new ImageBrush(Logo) : null);
     }
 
     public string ProviderId { get; }
     public Bitmap Logo => _logo.Value;
 
-    /// <summary>Fill behind the logo, so the mark keeps its brand contrast in both themes.</summary>
-    public IBrush TileBrush { get; }
+    /// <summary>The shape of a single-colour logo, to be filled with any colour; null for a full-colour one.</summary>
+    public IBrush? LogoMask => _logoMask.Value;
     public Func<Control> CreateSignInView { get; }
     public Func<Control> CreateStoreView { get; }
 
