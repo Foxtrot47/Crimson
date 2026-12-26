@@ -31,6 +31,9 @@
 
   <ItemGroup>
     <Compile Include="..\Crimson.WinUI\Providers\Ea\EaBundledClient.cs" Link="Production\Providers\Ea\EaBundledClient.cs" />
+    <Compile Include="..\Crimson.WinUI\Providers\Ea\EaInstallPlatform.cs" Link="Production\Providers\Ea\EaInstallPlatform.cs" />
+    <Compile Include="..\Crimson.WinUI\Providers\Ea\EaMachineProbe.cs" Link="Production\Providers\Ea\EaMachineProbe.cs" />
+    <Compile Include="..\Crimson.WinUI\Core\ElevationNotice.cs" Link="Production\Core\ElevationNotice.cs" />
     <None Include="..\Crimson.WinUI\Package.appxmanifest" TargetPath="Presentation\Package.appxmanifest" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Crimson.WinUI\Views\*.xaml;..\Crimson.WinUI\Controls\*.xaml;..\Crimson.WinUI\Providers\**\*.xaml"
           TargetPath="Presentation\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

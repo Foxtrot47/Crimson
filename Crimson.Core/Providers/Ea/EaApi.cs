@@ -43,6 +43,8 @@ public sealed record EaOffer
     public string Version { get; init; } = "";
     public string MultiplayerId { get; init; } = "";
     public string ReleaseDate { get; init; } = "";
+    /// <summary>EA's <c>saveFileCriteria</c> XML; empty when the game has no cloud saves.</summary>
+    public string CloudSaveCriteria { get; init; } = "";
     public IReadOnlyList<string> Locales { get; init; } = [];
     public EaGameMetadata? Metadata { get; init; }
     public bool Downloadable { get; init; }
@@ -91,7 +93,7 @@ public sealed class EaApi(HttpClient http)
           legacyOffers(offerIds: $offerIds, locale: $locale) {
             offerId: id contentId primaryMasterTitleId displayName displayType basePlatform softwarePlatform
             isDownloadable downloadPackageType installationDirectory dipManifestRelativePath
-            softwareLocales multiplayerId releaseDate suppressedOfferIds
+            softwareLocales multiplayerId releaseDate suppressedOfferIds cloudSaveConfigurationOverride
             downloads { gameVersion version }
           }
           gameProducts(offerIds: $offerIds, locale: $locale) {
@@ -249,7 +251,8 @@ public sealed class EaApi(HttpClient http)
             Locales = Strings(raw, "softwareLocales"),
             Version = Text(download, "gameVersion") ?? Text(download, "version") ?? "",
             MultiplayerId = Text(raw, "multiplayerId") ?? "",
-            ReleaseDate = Text(raw, "releaseDate") ?? ""
+            ReleaseDate = Text(raw, "releaseDate") ?? "",
+            CloudSaveCriteria = Text(raw, "cloudSaveConfigurationOverride") ?? ""
         };
     }
 
@@ -271,11 +274,12 @@ public sealed class EaApi(HttpClient http)
         return new EaDownloadDescriptor(uri, bytes);
     }
 
-    public async Task<string> GetBfnAuthCode(EaSession session, CancellationToken ct)
+    /// <summary>A fresh one-use code that signs the account in to a game's own online service.</summary>
+    public async Task<string> GetGameAuthCode(EaSession session, string clientId, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get,
-            EaOAuth.AuthBase + "/connect/auth?client_id=PVZGW3-PC-SERVER-BLAZE&release_type=prod&response_type=code&access_token=" +
-            Uri.EscapeDataString(session.Tokens.AccessToken));
+            EaOAuth.AuthBase + "/connect/auth?client_id=" + Uri.EscapeDataString(clientId) +
+            "&release_type=prod&response_type=code&access_token=" + Uri.EscapeDataString(session.Tokens.AccessToken));
         using var response = await Send(request, ct);
         if (response.StatusCode != HttpStatusCode.Found || response.Headers.Location is not { } location)
             throw new EaApiException(response.StatusCode, response.StatusCode == HttpStatusCode.Unauthorized);

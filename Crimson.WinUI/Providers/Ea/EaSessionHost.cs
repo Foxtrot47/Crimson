@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Text.Json;
@@ -14,6 +16,7 @@ namespace Crimson.Providers.Ea;
 internal static class EaSessionHost
 {
     private static readonly TimeSpan s_startupLimit = TimeSpan.FromMinutes(2);
+    private const int MaximumCommandLength = 64 * 1024;
     public static int Run() => RunAsync().GetAwaiter().GetResult();
     private static async Task<int> RunAsync()
     {
@@ -39,7 +42,8 @@ internal static class EaSessionHost
             var api = new EaApi(http);
             var machine = new EaMachineProbe();
             var sessions = new EaSessionStore(root, protector);
-            var auth = new EaAuthentication(api, sessions, EaBundledClient.Load(), machine);
+            var client = EaBundledClient.Load();
+            var auth = new EaAuthentication(api, sessions, client, machine);
             await auth.CheckAuthStatus();
             var session = await auth.RequireSession(startup.Token);
             RequireAccount(session, request.AccountId);
@@ -49,34 +53,38 @@ internal static class EaSessionHost
             var store = new EaInstalledStore(root);
             await store.Load(startup.Token);
             var installed = store.Find(offer.OfferId) ?? throw new InvalidDataException("EA installation is unavailable.");
-            var plan = EaLaunch.Resolve(offer, installed);
+            var plan = EaLaunch.Resolve(offer, installed, request.BattlelogArguments);
             stage = "license";
-            await new EaLicenseService(http, machine, protector, root).Install(session, offer,
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Electronic Arts", "EA Services", "License"), startup.Token);
+            var licenses = new EaLicenseService(http, machine, protector, root, client.LicenseKey);
+            var licenseRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Electronic Arts", "EA Services", "License");
+            await licenses.Install(session, plan.Title, licenseRoot, startup.Token);
             stage = "sdk";
             var ownership = new EaProcessOwnership(plan.InstallPath);
-            if (offer.ContentId == EaLaunch.BfnContentId)
+            if (plan.Title.UsesSdk)
             {
-                lsx = new EaLsxServer(session, offer, installed, async ct =>
+                async Task<EaSession> Current(CancellationToken ct)
                 {
                     // The app can disconnect or switch accounts while the independent game helper is running.
                     RequireAccount(await sessions.Load(ct), request.AccountId);
-                    return await api.GetBfnAuthCode(await auth.RequireSession(ct), ct);
-                }, ownership.IsOwnedConnection);
+                    return await auth.RequireSession(ct);
+                }
+                var services = CreateSdkServices(api, licenses, plan.Title, licenseRoot, Current);
+                lsx = new EaLsxServer(session, offer, installed, plan.ContentIds, services, ownership.IsOwnedConnection);
             }
             await Status(EaHostStatus.Ready);
             stage = "launch";
             if (await ReadCommand(startup.Token) != "launch") return 1;
             RequireAccount(await sessions.Load(startup.Token), request.AccountId);
-            var info = new ProcessStartInfo(plan.Executable, plan.Arguments)
-            { UseShellExecute = false, WorkingDirectory = plan.InstallPath };
-            info.Environment["EARtPLaunchCode"] = EaLaunch.RunToPlayCode(DateOnly.FromDateTime(DateTime.UtcNow));
-            info.Environment["ContentId"] = plan.ContentId;
-            using var game = new WindowsGameProcessLauncher().Start(info) ?? throw new IOException("EA game process could not start.");
+            using var game = new WindowsGameProcessLauncher().Start(CreateStartInfo(plan)) ?? throw new IOException("EA game process could not start.");
             started = ownership;
+            var completion = plan.Title.Processes.Count > 0 ? Watch(plan.Title.Processes, ownership, game.Exited) : game.Exited;
+            if (request.BattlelogArguments is not null && lsx is not null)
+            {
+                stage = "connect";
+                await WaitForGame(lsx, completion);
+            }
             await Status(EaHostStatus.Started);
             stage = "game";
-            var completion = offer.ContentId == EaLaunch.BfnContentId ? WatchBfn(ownership, game.Exited) : game.Exited;
             if (lsx is not null && await Task.WhenAny(completion, lsx.Completion) != completion)
             {
                 stage = "bridge";
@@ -96,6 +104,22 @@ internal static class EaSessionHost
         }
         finally { if (lsx is not null) await lsx.DisposeAsync(); }
     }
+    private static EaSdkServices CreateSdkServices(EaApi api, EaLicenseService licenses, EaTitle title, string licenseRoot,
+        Func<CancellationToken, Task<EaSession>> currentSession) =>
+        new(async (clientId, ct) => await api.GetGameAuthCode(await currentSession(ct), clientId, ct),
+            title.ExchangesLicense
+                ? async (ticket, ct) => await licenses.Exchange(await currentSession(ct), title, ticket, licenseRoot, ct) : null);
+    private static ProcessStartInfo CreateStartInfo(EaLaunchPlan plan)
+    {
+        var info = new ProcessStartInfo(plan.Executable, plan.Arguments)
+        { UseShellExecute = false, WorkingDirectory = plan.InstallPath };
+        var launchCode = EaLaunch.RunToPlayCode(DateOnly.FromDateTime(DateTime.UtcNow));
+        info.Environment["EARtPLaunchCode"] = launchCode;
+        info.Environment["ContentId"] = plan.Title.ContentId;
+        // Without a launch code this DRM hands the launch to the EA app and exits.
+        if (plan.Title.MachineBinding == EaMachineBinding.AccessDrm) info.Environment["EALaunchCode"] = launchCode;
+        return info;
+    }
     private static void RequireAccount(EaSession? session, string accountId)
     {
         if (session?.Identity.UserId != accountId) throw new EaAuthException("The EA account changed.");
@@ -106,7 +130,7 @@ internal static class EaSessionHost
         _ when stage == "bridge" => EaHostFailure.Connection,
         EaAuthException or EaApiException { RequiresSignIn: true } => EaHostFailure.Account,
         UnauthorizedAccessException => EaHostFailure.Permission,
-        TimeoutException when stage == "game" => EaHostFailure.StartTimeout,
+        TimeoutException when stage is "game" or "connect" => EaHostFailure.StartTimeout,
         HttpRequestException { StatusCode: null } or SocketException => EaHostFailure.Network,
         OperationCanceledException when !startupExpired && stage != "game" => EaHostFailure.Network, // HTTP timeout
         EaApiException or InvalidDataException when stage == "license" => EaHostFailure.License,
@@ -114,7 +138,7 @@ internal static class EaSessionHost
     };
     private static bool HasConflictingProcesses()
     {
-        foreach (var name in new[] { "EADesktop", "Origin", "PVZBattleforNeighborville", "EAAntiCheat.GameServiceLauncher" })
+        foreach (var name in EaTitles.All.SelectMany(title => title.Processes).Concat((string[])["EADesktop", "Origin", "EAAntiCheat.GameServiceLauncher"]).Distinct())
         {
             foreach (var process in Process.GetProcessesByName(name))
                 using (process)
@@ -123,11 +147,19 @@ internal static class EaSessionHost
         return false;
     }
 
+    /// <summary>Battlelog is told the launch worked only when the game really connected.</summary>
+    private static async Task WaitForGame(EaLsxServer lsx, Task completion)
+    {
+        if (await Task.WhenAny(lsx.GameConnected, completion, lsx.Completion) == lsx.GameConnected) return;
+        if (completion.IsCompleted) await completion;
+        throw new IOException("The EA game ended before it connected.");
+    }
+
     /// <summary>
-    /// The anti-cheat launcher starts the game and exits. The game must appear within two minutes once the launcher is gone; a
+    /// A launcher or activation tool starts the game and exits. The game must appear within two minutes once the launcher is gone; a
     /// launcher still waiting on a first-run or elevation prompt keeps the session alive.
     /// </summary>
-    private static async Task WatchBfn(EaProcessOwnership ownership, Task launcherExited)
+    private static async Task Watch(IReadOnlyList<string> names, EaProcessOwnership ownership, Task launcherExited)
     {
         var started = Stopwatch.StartNew();
         var lastActive = TimeSpan.Zero;
@@ -135,7 +167,7 @@ internal static class EaSessionHost
         while (true)
         {
             var active = false;
-            foreach (var process in Process.GetProcessesByName("PVZBattleforNeighborville"))
+            foreach (var process in names.SelectMany(Process.GetProcessesByName))
             {
                 using (process) active = active || ownership.MayBeOwned(process.Id);
             }
@@ -156,7 +188,7 @@ internal static class EaSessionHost
         while ((value = Console.In.Read()) >= 0)
         {
             if (value == '\n') return line.ToString().TrimEnd('\r');
-            if (line.Length >= 8192) throw new InvalidDataException("The EA helper request is too large.");
+            if (line.Length >= MaximumCommandLength) throw new InvalidDataException("The EA helper request is too large.");
             line.Append((char)value);
         }
         throw new EndOfStreamException();

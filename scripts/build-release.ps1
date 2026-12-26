@@ -111,6 +111,11 @@ function Assert-EaClientJson {
     try { $bytes = [Convert]::FromBase64String($key) } catch { }
     if ($null -eq $bytes -or $bytes.Length -ne 32) { throw 'EA application credentials contain an invalid signing key.' }
   }
+  if ($client.ContainsKey('licenseKey')) {
+    $bytes = $null
+    try { $bytes = [Convert]::FromBase64String($client['licenseKey']) } catch { }
+    if ($null -eq $bytes -or $bytes.Length -ne 16) { throw 'EA application credentials contain an invalid license key.' }
+  }
 }
 
 function Initialize-EaClientCredentials {

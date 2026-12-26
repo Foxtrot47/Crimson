@@ -95,12 +95,12 @@ public static class UiStrings
     public static string Downloads => Get(nameof(Downloads));
     public static string DownloadSize => Get(nameof(DownloadSize));
     public static string EaCloseRunningClients => Get(nameof(EaCloseRunningClients));
-    public static string EaCompatibilityNoticeFormat => Get(nameof(EaCompatibilityNoticeFormat));
     public static string EaElevationRequired => Get(nameof(EaElevationRequired));
     public static string EaFileConflictFormat => Get(nameof(EaFileConflictFormat));
     public static string EaFolderNotEmpty => Get(nameof(EaFolderNotEmpty));
     public static string EaLaunchAccessDenied => Get(nameof(EaLaunchAccessDenied));
     public static string EaLaunchFailed => Get(nameof(EaLaunchFailed));
+    public static string EaLaunchNotSupported => Get(nameof(EaLaunchNotSupported));
     public static string EaLicenseUnavailable => Get(nameof(EaLicenseUnavailable));
     public static string EaMoveSameVolume => Get(nameof(EaMoveSameVolume));
     public static string EaNoLongerOffersThisGameForDownload => Get(nameof(EaNoLongerOffersThisGameForDownload));

@@ -15,11 +15,16 @@ using Serilog;
 
 namespace Crimson.Providers.Ea;
 
-public sealed class EaRuntime(ILogger log) : IEaRuntime
+public sealed class EaRuntime(EaClientSecrets client, ILogger log) : IEaRuntime
 {
+    private static readonly TimeSpan s_startLimit = TimeSpan.FromSeconds(30);
+
+    /// <summary>A Battlelog launch counts as started once the game connects; the helper gives up on its own before this.</summary>
+    private static readonly TimeSpan s_connectLimit = TimeSpan.FromMinutes(3);
     internal const string HostArgument = "--ea-session-host";
     internal const string HostEventName = @"Local\Crimson.Ea.SessionHost";
     public bool HasActiveSession => IsHostRunning();
+    public bool CanStart(EaTitle title) => !title.ExchangesLicense || client.LicenseKey is not null;
 
     /// <summary>Whether an EA session host, which runs from a copy of Crimson's executable, is alive in this session.</summary>
     internal static bool IsHostRunning()
@@ -32,7 +37,8 @@ public sealed class EaRuntime(ILogger log) : IEaRuntime
         }
         catch (UnauthorizedAccessException) { return true; }
     }
-    public async Task<IEaRunningGame> Start(EaSession session, EaOffer offer, EaInstalledGame installed, CancellationToken ct)
+    public async Task<IEaRunningGame> Start(EaSession session, EaOffer offer, EaInstalledGame installed, string? battlelogArguments,
+        CancellationToken ct)
     {
         var helper = Path.Combine(AppContext.BaseDirectory, "EADesktop.exe");
         if (!File.Exists(helper)) throw new EaLaunchException(UiStrings.EaLaunchFailed);
@@ -46,7 +52,7 @@ public sealed class EaRuntime(ILogger log) : IEaRuntime
         var process = Process.Start(start) ?? throw new EaLaunchException(UiStrings.EaLaunchFailed);
         try
         {
-            var request = new EaHostRequest(session.Identity.UserId, offer.OfferId);
+            var request = new EaHostRequest(session.Identity.UserId, offer.OfferId, battlelogArguments);
             await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(request, EaHostJsonContext.Default.EaHostRequest).AsMemory(), ct);
             await process.StandardInput.FlushAsync(ct);
             var ready = await process.StandardOutput.ReadLineAsync(ct);
@@ -55,7 +61,7 @@ public sealed class EaRuntime(ILogger log) : IEaRuntime
             // From here on the account dialog may close: the game is about to start and stays supervised.
             await process.StandardInput.WriteLineAsync("launch");
             await process.StandardInput.FlushAsync();
-            var started = await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30));
+            var started = await process.StandardOutput.ReadLineAsync().WaitAsync(battlelogArguments is null ? s_startLimit : s_connectLimit);
             if (started != EaHostStatus.Started) throw Failure(started, log);
             process.StandardInput.Close();
             return new Running(process, log);
@@ -157,6 +163,7 @@ internal static class EaHostStatus
         value.Length is > 0 and <= 128 && value.All(character => char.IsAsciiLetterOrDigit(character) || character == '_');
 }
 
-internal sealed record EaHostRequest(string AccountId, string OfferId);
+/// <summary>Sent over the helper's standard input, never its command line: the arguments can carry join credentials.</summary>
+internal sealed record EaHostRequest(string AccountId, string OfferId, string? BattlelogArguments);
 [JsonSerializable(typeof(EaHostRequest))]
 internal sealed partial class EaHostJsonContext : JsonSerializerContext;

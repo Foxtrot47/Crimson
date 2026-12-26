@@ -37,6 +37,14 @@ public sealed class EaMachineProbe : IEaMachineProbe, IEaLicenseMachine
         } | ConvertTo-Json -Compress
         """;
 
+    // Get-WmiObject keeps the installation date in the raw WMI form that the DRM hashes.
+    private const string AccessDrmScript = """
+        $ErrorActionPreference = 'Stop'
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $system = Get-WmiObject Win32_OperatingSystem | Select-Object -First 1
+        @{ installDate = $system.InstallDate; serial = $system.SerialNumber } | ConvertTo-Json -Compress
+        """;
+
     public async Task<EaMachineInputs> CollectAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
@@ -60,20 +68,51 @@ public sealed class EaMachineProbe : IEaMachineProbe, IEaLicenseMachine
         finally { _gate.Release(); }
     }
 
-    public async Task<string> GetLicenseMachineHash(string contentId, CancellationToken ct)
+    public async Task<string> GetLicenseMachineHash(EaTitle title, CancellationToken ct)
     {
         var inputs = await CollectAsync(ct);
-        if (contentId == EaLaunch.BfnContentId) return Convert.ToHexStringLower(SHA1.HashData(EaPcSign.BuildFingerprint(inputs)));
-        if (contentId != EaLaunch.MohpaContentId) throw new NotSupportedException("Unknown EA license machine binding.");
-        static string Bound(string value, int capacity) => value.Length >= capacity ? value[..(capacity - 1)] : value;
+        return title.MachineBinding switch
+        {
+            EaMachineBinding.Legacy => LegacyHash(inputs),
+            EaMachineBinding.AccessDrm => await AccessDrmHash(inputs, ct),
+            _ => Convert.ToHexStringLower(SHA1.HashData(EaPcSign.BuildFingerprint(inputs)))
+        };
+    }
+
+    private static async Task<string> AccessDrmHash(EaMachineInputs inputs, CancellationToken ct)
+    {
+        using var json = JsonDocument.Parse(await EaWindows.PowerShell(AccessDrmScript, ct));
+        return AccessDrmHash(inputs, Environment.MachineName,
+            EaApi.Text(json.RootElement, "installDate") ?? "", EaApi.Text(json.RootElement, "serial") ?? "");
+    }
+
+    /// <summary>Reproduces <c>awc.dll</c> 3.2.4.6, including its field lengths and unpadded hexadecimal digits.</summary>
+    internal static string AccessDrmHash(EaMachineInputs inputs, string computerName, string installDate, string systemSerial)
+    {
+        // Without these the DRM falls back to a different hash.
+        if (new[] { computerName, inputs.BaseboardManufacturer, inputs.BiosManufacturer, installDate, systemSerial }.Any(string.IsNullOrEmpty))
+            throw new IOException("Windows did not report the hardware details this EA license needs.");
+        // Its ANSI conversion yields nothing for text outside Latin-1.
+        static string Field(string value, int capacity) => value.Any(character => character > 0xFF) ? "" : Bound(value, capacity);
+        var text = string.Join(';', Field(inputs.BaseboardManufacturer, 100), Field(inputs.BaseboardSerial, 50), Field(computerName, 17),
+            Field(inputs.BiosManufacturer, 100), Field(inputs.BiosSerial, 50), Field(installDate, 40), Field(systemSerial, 50)) + ";";
+        return UnpaddedHash(Encoding.Latin1.GetBytes(text));
+    }
+
+    private static string Bound(string value, int capacity) => value.Length >= capacity ? value[..(capacity - 1)] : value;
+
+    private static string UnpaddedHash(byte[] bytes) =>
+        string.Concat(SHA1.HashData(bytes).Select(value => value.ToString("x", CultureInfo.InvariantCulture)));
+
+    private static string LegacyHash(EaMachineInputs inputs)
+    {
         var prefix = string.Join(';', Bound(inputs.BaseboardManufacturer, 100), Bound(inputs.BaseboardSerial, 100),
             Bound(inputs.BiosManufacturer, 100), Bound(inputs.BiosSerial, 50)) + ";";
         var features = X86Base.CpuId(1, 0);
         var display = PrimaryDisplayId();
         var suffix = FormattableString.Invariant(
             $"{inputs.SystemVolumeSerial:x};{display};{inputs.CpuVendor};{inputs.CpuidLeaf1Edx:x};{unchecked((uint)features.Ecx):x};{inputs.CpuBrand};");
-        var bytes = EaPcSign.EncodeLegacyUtf8(prefix).Concat(Encoding.Latin1.GetBytes(suffix)).ToArray();
-        return string.Concat(SHA1.HashData(bytes).Select(value => value.ToString("x", CultureInfo.InvariantCulture)));
+        return UnpaddedHash(EaPcSign.EncodeLegacyUtf8(prefix).Concat(Encoding.Latin1.GetBytes(suffix)).ToArray());
     }
 
     private static string CpuBrand()

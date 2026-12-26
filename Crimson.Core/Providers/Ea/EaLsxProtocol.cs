@@ -25,12 +25,12 @@ internal static class EaLsxProtocol
         for (var index = 0; index < key.Length; index++) { seed = Next(seed); key[index] = (byte)((seed >> 16) & 0x7FFF); }
         return key;
     }
-    public static bool CheckChallenge(XElement response, string challenge, EaOffer offer)
+    public static bool CheckChallenge(XElement response, string challenge, IReadOnlySet<string> contentIds)
     {
         var identities = response.Elements("ContentId").ToArray();
         var key = (string?)response.Attribute("key");
         if (key is not { Length: 32 } || !key.All(char.IsAsciiHexDigit) || identities.Length != 1 ||
-            identities[0].Value != offer.OfferId && identities[0].Value != offer.ContentId) return false;
+            !contentIds.Contains(identities[0].Value)) return false;
         try
         {
             var plain = Decrypt(Convert.FromHexString((string?)response.Attribute("response") ?? ""), s_challengeKey);
@@ -66,21 +66,30 @@ internal static class EaLsxProtocol
         Packet(new XElement("Response", new XAttribute("id", id), new XAttribute("sender", "EbisuSDK"), body));
 }
 
+/// <summary>What the SDK server fetches from EA on the game's behalf.</summary>
+/// <param name="GetAuthCode">Returns a fresh authorization code for the given OAuth client.</param>
+/// <param name="ExchangeLicense">Trades the game's SDK ticket for its license; null for titles that do not ask.</param>
+public sealed record EaSdkServices(Func<string, CancellationToken, Task<string>> GetAuthCode,
+    Func<string, CancellationToken, Task<string>>? ExchangeLicense = null);
+
 internal sealed class EaLsxSession
 {
     private readonly EaSession _session;
     private readonly EaOffer _offer;
     private readonly EaInstalledGame _installed;
-    private readonly Func<CancellationToken, Task<string>> _getAuthCode;
+    private readonly EaTitle _title;
+    private readonly EaSdkServices _services;
+    private readonly SemaphoreSlim _licenseGate = new(1, 1);
+    private (string Ticket, string License)? _license;
     private readonly Dictionary<string, string> _presence;
     private readonly object _sync = new();
     private static readonly string[] s_facilities = ("ACHIEVEMENT ACHIEVEMENT_EVENT CHAT_EVENT INVITE_EVENT BLOCKED_USERS BLOCKED_USER_EVENT " +
         "COMMERCE COMMERCE_EVENT CONTENT DOWNLOAD_EVENT FRIENDS FRIENDS_EVENT IGO IGO_EVENT LOGIN_EVENT ONLINE_STATUS_EVENT " +
         "PERMISSION PRESENCE PRESENCE_EVENT PROFILE_EVENT PROGRESSIVE_INSTALLATION PROGRESSIVE_INSTALLATION_EVENT PROFILE RESOURCES SDK UTILITY GET_USERID XMPP").Split(' ');
 
-    public EaLsxSession(EaSession session, EaOffer offer, EaInstalledGame installed, Func<CancellationToken, Task<string>> getAuthCode)
+    public EaLsxSession(EaSession session, EaOffer offer, EaTitle title, EaInstalledGame installed, EaSdkServices services)
     {
-        _session = session; _offer = offer; _installed = installed; _getAuthCode = getAuthCode;
+        _session = session; _offer = offer; _title = title; _installed = installed; _services = services;
         _presence = ("UserId Presence RichPresence Title TitleId MultiplayerId Group GroupId SessionId GamePresence").Split(' ')
             .ToDictionary(name => name, _ => "");
         _presence["UserId"] = session.Identity.UserId;
@@ -96,11 +105,16 @@ internal sealed class EaLsxSession
         if (request.Name != "Request" || (string?)request.Attribute("recipient") != "EbisuSDK" ||
             !EaLsxProtocol.RequestId(id) || request.Elements().Count() != 1) return null;
         var item = request.Elements().Single();
-        return EaLsxProtocol.Response(id!, IsForeignUser(item) ? Error("Invalid user") : await Answer(item, ct));
+        var answer = IsForeignUser(item) ? Error("Invalid user") : await Answer(item, ct);
+        return answer is null ? null : EaLsxProtocol.Response(id!, answer);
     }
     private bool IsForeignUser(XElement item) =>
         (string?)item.Attribute("UserId") is { } user && user != "0" && user != _session.Identity.UserId;
-    private async Task<XElement> Answer(XElement item, CancellationToken ct) => item.Name.LocalName switch
+    /// <summary>
+    /// Null for requests Crimson does not implement, such as friends and achievements: the supported games were verified with
+    /// those left unanswered, not with an error.
+    /// </summary>
+    private async Task<XElement?> Answer(XElement item, CancellationToken ct) => item.Name.LocalName switch
     {
         "GetConfig" => new XElement("GetConfigResponse", s_facilities.Select(name =>
             new XElement("Service", new XAttribute("Name", "EbisuSDK"), new XAttribute("Facility", name)))),
@@ -115,7 +129,8 @@ internal sealed class EaLsxSession
         "SetPresence" => SetPresence(item),
         "SetDownloaderUtilization" => Element("ErrorSuccess", ("Code", "-1576467979"), ("Description", "Downloader utilization is unavailable")),
         "GetAuthCode" => await AuthCode(item, ct),
-        _ => Error("Unsupported request")
+        "RequestLicense" when _services.ExchangeLicense is { } exchange => await License(item, exchange, ct),
+        _ => null
     };
     private XElement Profile()
     {
@@ -134,17 +149,17 @@ internal sealed class EaLsxSession
         try { return new RegionInfo(country).ISOCurrencySymbol; }
         catch (ArgumentException) { return "USD"; }
     }
-    private static XElement Setting(string? id) => id switch
+    private static XElement? Setting(string? id) => id switch
     {
         "IS_IGO_ENABLED" or "IS_IGO_AVAILABLE" => Element("GetSettingResponse", ("Setting", "false")),
         "ENVIRONMENT" => Element("GetSettingResponse", ("Setting", "production")),
-        _ => Error("Unsupported setting")
+        _ => null
     };
-    private XElement GameInfo(string? id) => id switch
+    private XElement? GameInfo(string? id) => id switch
     {
         "FREETRIAL" => Element("GetGameInfoResponse", ("GameInfo", "false")),
         "LANGUAGES" => Element("GetGameInfoResponse", ("GameInfo", string.Join(',', _offer.Locales))),
-        _ => Error("Unsupported game information")
+        _ => null
     };
     private XElement AllGameInfo()
     {
@@ -169,14 +184,35 @@ internal sealed class EaLsxSession
     }
     private async Task<XElement> AuthCode(XElement item, CancellationToken ct)
     {
-        if ((string?)item.Attribute("ClientId") != "PVZGW3-PC-SERVER-BLAZE" || !string.IsNullOrEmpty((string?)item.Attribute("Scope")))
+        if ((string?)item.Attribute("ClientId") is not { } client || !_title.AuthClients.Contains(client, StringComparer.Ordinal) ||
+            !string.IsNullOrEmpty((string?)item.Attribute("Scope")))
             return Error("Unsupported authorization parameters");
-        try { return Element("AuthCode", ("value", await _getAuthCode(ct))); }
-        catch (Exception error) when (error is System.Net.Http.HttpRequestException or EaAuthException)
+        try { return Element("AuthCode", ("value", await _services.GetAuthCode(client, ct))); }
+        catch (Exception error) when (error is System.Net.Http.HttpRequestException or EaAuthException || IsTimeout(error, ct))
         {
             return Error("EA authorization failed");
         }
     }
+    private async Task<XElement> License(XElement item, Func<string, CancellationToken, Task<string>> exchange, CancellationToken ct)
+    {
+        var ticket = (string?)item.Attribute("RequestTicket");
+        if (ticket is not { Length: > 0 and <= 4000 } || ticket.Any(char.IsControl) ||
+            (string?)item.Attribute("UserId") != _session.Identity.UserId) return Error("Invalid license request");
+        await _licenseGate.WaitAsync(ct);
+        try
+        {
+            // The game repeats a request until it is answered; EA is asked once per ticket.
+            if (_license?.Ticket != ticket) _license = (ticket, await exchange(ticket, ct));
+            return Element("RequestLicenseResponse", ("License", _license.Value.License));
+        }
+        catch (Exception error) when (error is System.Net.Http.HttpRequestException or EaAuthException or InvalidDataException || IsTimeout(error, ct))
+        {
+            return Error("EA license request failed");
+        }
+        finally { _licenseGate.Release(); }
+    }
+    /// <summary>A slow EA service fails the one request; cancelling the session still ends the connection.</summary>
+    private static bool IsTimeout(Exception error, CancellationToken ct) => error is OperationCanceledException && !ct.IsCancellationRequested;
     private static XElement Error(string description) => Element("ErrorSuccess", ("Code", "-1"), ("Description", description));
     private static XElement Element(string name, params (string Name, string Value)[] attributes) =>
         new(name, attributes.Select(pair => new XAttribute(pair.Name, pair.Value)));

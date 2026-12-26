@@ -22,9 +22,9 @@ public sealed class EaProtocolTests
     {
         var codes = 0;
         (IPEndPoint Local, IPEndPoint Remote)? checkedConnection = null;
-        var offer = EaTestContext.Offer with { ContentId = EaLaunch.BfnContentId };
-        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(),
-            _ => Task.FromResult("synthetic-code-" + Interlocked.Increment(ref codes)), (local, remote) =>
+        var offer = EaTestContext.Offer with { ContentId = EaTitles.BfnContentId };
+        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(), [],
+            Codes(_ => "synthetic-code-" + Interlocked.Increment(ref codes)), (local, remote) =>
             {
                 checkedConnection = (local, remote);
                 return true;
@@ -58,9 +58,9 @@ public sealed class EaProtocolTests
     public async Task Lsx_closes_connections_from_foreign_processes_before_the_challenge()
     {
         var codes = 0;
-        var offer = EaTestContext.Offer with { ContentId = EaLaunch.BfnContentId };
-        var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(),
-            _ => Task.FromResult("synthetic-code-" + Interlocked.Increment(ref codes)), (_, _) => false, port: 0, secondaryPort: 0);
+        var offer = EaTestContext.Offer with { ContentId = EaTitles.BfnContentId };
+        var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(), [],
+            Codes(_ => "synthetic-code-" + Interlocked.Increment(ref codes)), (_, _) => false, port: 0, secondaryPort: 0);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         foreach (var port in new[] { server.Port, server.SecondaryPort })
         {
@@ -78,9 +78,9 @@ public sealed class EaProtocolTests
     [Fact]
     public async Task Lsx_secondary_connections_have_their_own_limit_and_never_block_the_game_client()
     {
-        var offer = EaTestContext.Offer with { ContentId = EaLaunch.BfnContentId };
-        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(),
-            _ => Task.FromResult("unused"), (_, _) => true, port: 0, secondaryPort: 0);
+        var offer = EaTestContext.Offer with { ContentId = EaTitles.BfnContentId };
+        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(), [],
+            Codes(_ => "unused"), (_, _) => true, port: 0, secondaryPort: 0);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var drains = new List<TcpClient>();
         try
@@ -108,9 +108,9 @@ public sealed class EaProtocolTests
     [Fact]
     public async Task Malformed_Lsx_clients_are_closed_without_stopping_the_listener()
     {
-        var offer = EaTestContext.Offer with { ContentId = EaLaunch.BfnContentId };
-        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(),
-            _ => Task.FromResult("unused"), (_, _) => true, port: 0, secondaryPort: 0);
+        var offer = EaTestContext.Offer with { ContentId = EaTitles.BfnContentId };
+        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(), [],
+            Codes(_ => "unused"), (_, _) => true, port: 0, secondaryPort: 0);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var client = new TcpClient();
         await client.ConnectAsync(IPAddress.Loopback, server.Port, timeout.Token);
@@ -126,9 +126,9 @@ public sealed class EaProtocolTests
     [InlineData(false)]
     public async Task Lsx_rejects_wrong_challenge_proofs_and_foreign_content(bool wrongProof)
     {
-        var offer = EaTestContext.Offer with { ContentId = EaLaunch.BfnContentId };
-        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(),
-            _ => throw new InvalidOperationException("An unauthenticated client requested a code."), (_, _) => true, port: 0, secondaryPort: 0);
+        var offer = EaTestContext.Offer with { ContentId = EaTitles.BfnContentId };
+        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(), [],
+            Codes(_ => throw new InvalidOperationException("An unauthenticated client requested a code.")), (_, _) => true, port: 0, secondaryPort: 0);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var client = new TcpClient();
         await client.ConnectAsync(IPAddress.Loopback, server.Port, timeout.Token);
@@ -137,6 +137,66 @@ public sealed class EaProtocolTests
         await stream.WriteAsync(Challenge(wrongProof ? new string('0', 32) : (string)challenge.Element("Challenge")!.Attribute("key")!,
             wrongProof ? offer.OfferId : "another-offer"), timeout.Token);
         Assert.Equal(0, await stream.ReadAsync(new byte[1], timeout.Token));
+        Assert.False(server.GameConnected.IsCompleted);
+    }
+
+    [Fact]
+    public async Task Each_title_gets_codes_only_for_its_own_clients_and_may_present_any_package_content_id()
+    {
+        var offer = EaTestContext.Offer with { ContentId = EaTitles.Bf4ContentId };
+        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(), ["1007077"],
+            Codes(client => "code-for-" + client), (_, _) => true, port: 0, secondaryPort: 0);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var client = new TcpClient();
+        var codec = await Connect(client, server, "1007077", timeout.Token);
+        await server.GameConnected.WaitAsync(timeout.Token);
+        foreach (var name in new[] { "GOS-BlazeServer-BF4-PC", "battlelog", "sparta-backend-as-user-pc" })
+            Assert.Equal("code-for-" + name, (string?)(await Ask(client, codec, AuthCode(name), timeout.Token)).Element("AuthCode")!.Attribute("value"));
+        Assert.Equal("-1", (string?)(await Ask(client, codec, AuthCode("PVZGW3-PC-SERVER-BLAZE"), timeout.Token)).Element("ErrorSuccess")!.Attribute("Code"));
+        // Not implemented: left unanswered, and the next request still works.
+        await client.GetStream().WriteAsync(Request("9", new XElement("QueryFriends"), codec), timeout.Token);
+        Assert.NotNull((await Ask(client, codec, new XElement("GetProfile"), timeout.Token)).Element("GetProfileResponse"));
+    }
+
+    [Fact]
+    public async Task A_repeated_license_request_asks_EA_once_and_a_foreign_user_gets_none()
+    {
+        var tickets = new List<string>();
+        var services = new EaSdkServices((_, _) => Task.FromResult("unused"), (ticket, _) =>
+        {
+            tickets.Add(ticket);
+            return Task.FromResult("token-for-" + ticket);
+        });
+        var offer = EaTestContext.Offer with { ContentId = EaTitles.UnravelTwoContentId };
+        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(), [], services, (_, _) => true, port: 0, secondaryPort: 0);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var client = new TcpClient();
+        var codec = await Connect(client, server, offer.ContentId, timeout.Token);
+        XElement License(string user) => new("RequestLicense", new XAttribute("UserId", user),
+            new XAttribute("RequestTicket", "ticket"), new XAttribute("TicketEngine", "0"));
+        for (var attempt = 0; attempt < 2; attempt++)
+            Assert.Equal("token-for-ticket", (string?)(await Ask(client, codec, License("test-user"), timeout.Token))
+                .Element("RequestLicenseResponse")!.Attribute("License"));
+        Assert.NotNull((await Ask(client, codec, License("someone-else"), timeout.Token)).Element("ErrorSuccess"));
+        Assert.Equal(["ticket"], tickets);
+    }
+
+    [Theory]
+    [InlineData("test-user", "machine", true)]
+    [InlineData("other-user", "machine", false)]
+    [InlineData("test-user", "other-machine", false)]
+    public void A_game_token_is_read_only_from_a_license_issued_for_this_request(string user, string machine, bool valid)
+    {
+        var key = Enumerable.Range(1, 16).Select(value => (byte)value).ToArray();
+        using var aes = Aes.Create();
+        aes.Key = key;
+        var body = aes.EncryptCbc(Encoding.UTF8.GetBytes(
+            "<License xmlns=\"urn:test\"><ContentId>1035049</ContentId><UserId>test-user</UserId><MachineHash>machine</MachineHash><GameToken>issued</GameToken></License>"),
+            new byte[16]);
+        var signed = new EaSignedLicense(EaTitles.UnravelTwoContentId, body, [1]);
+        if (valid) Assert.Equal("issued", EaLicenseService.ReadGameToken(signed, user, machine, key));
+        else Assert.Throws<InvalidDataException>(() => EaLicenseService.ReadGameToken(signed, user, machine, key));
+        Assert.Throws<InvalidDataException>(() => EaLicenseService.ReadGameToken(signed, user, machine, new byte[16]));
     }
 
     [Fact]
@@ -148,12 +208,65 @@ public sealed class EaProtocolTests
         Assert.True(EaLicenseService.Verify(body, signature, key.ExportParameters(false)));
         Assert.False(EaLicenseService.Verify(body.Concat(new byte[] { 0 }).ToArray(), signature, key.ExportParameters(false)));
         Assert.False(EaLicenseService.Verify(body, signature));
-        var dlf = new EaSignedLicense("test", body, signature).ToDlf();
+        var signed = new EaSignedLicense("test", body, signature);
+        var dlf = signed.ToDlf(EaMachineBinding.Fingerprint);
         Assert.Equal(signature, dlf[..signature.Length]);
         Assert.All(dlf[signature.Length..65], value => Assert.Equal(0, value));
         Assert.Equal(body, dlf[65..]);
+
+        var accessDrm = signed.ToDlf(EaMachineBinding.AccessDrm);
+        var end = Array.IndexOf(accessDrm, (byte)0);
+        Assert.Equal(signature, Convert.FromBase64String(Encoding.ASCII.GetString(accessDrm, 0, end)));
+        Assert.Equal(body, accessDrm[(end + 1)..]);
     }
 
+    [Fact]
+    public async Task Battlefield_3_starts_its_campaign_although_its_package_names_no_launcher()
+    {
+        await using var context = new EaTestContext();
+        Directory.CreateDirectory(Path.Combine(context.GameRoot, "__Installer"));
+        File.WriteAllText(Path.Combine(context.GameRoot, "__Installer", "installerdata.xml"),
+            """<game gameVersion="1.6.0.1" manifestVersion="2.1"><contentIDs><contentID>70619</contentID><contentID>71067</contentID></contentIDs></game>""");
+        var offer = EaTestContext.Offer with { ContentId = EaTitles.Bf3ContentId };
+        var installed = new EaInstalledGame
+        { OfferId = "test-offer", InstallPath = context.GameRoot, ManifestPath = "__Installer/installerdata.xml", Locale = "en_US" };
+
+        Assert.Throws<EaLaunchException>(() => EaLaunch.Resolve(offer, installed));
+        File.WriteAllText(Path.Combine(context.GameRoot, "bf3.exe"), "");
+        var plan = EaLaunch.Resolve(offer, installed);
+        Assert.Equal(("bf3.exe", "-webMode SPOFFLINE"), (Path.GetFileName(plan.Executable), plan.Arguments));
+    }
+
+    [Fact]
+    public async Task A_slow_EA_service_fails_the_request_but_not_the_games_connection()
+    {
+        var services = new EaSdkServices((_, _) => throw new TaskCanceledException("timeout"), (_, _) => throw new TaskCanceledException("timeout"));
+        var offer = EaTestContext.Offer with { ContentId = EaTitles.Bf4ContentId };
+        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(), [], services, (_, _) => true, port: 0, secondaryPort: 0);
+        using var client = new TcpClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var codec = await Connect(client, server, EaTitles.Bf4ContentId, timeout.Token);
+        var license = new XElement("RequestLicense", new XAttribute("UserId", "test-user"), new XAttribute("RequestTicket", "ticket"));
+        foreach (var request in new[] { AuthCode("battlelog"), license })
+            Assert.Equal("-1", (string?)(await Ask(client, codec, request, timeout.Token)).Element("ErrorSuccess")!.Attribute("Code"));
+        Assert.NotNull((await Ask(client, codec, new XElement("GetProfile"), timeout.Token)).Element("GetProfileResponse"));
+    }
+
+    private static EaSdkServices Codes(Func<string, string> code) => new((client, _) => Task.FromResult(code(client)));
+    private static XElement AuthCode(string client) => new("GetAuthCode", new XAttribute("UserId", "test-user"), new XAttribute("ClientId", client));
+    private static async Task<byte[]> Connect(TcpClient client, EaLsxServer server, string contentId, CancellationToken ct)
+    {
+        await client.ConnectAsync(IPAddress.Loopback, server.Port, ct);
+        var challenge = EaLsxProtocol.Parse(await Frame(client.GetStream(), ct));
+        await client.GetStream().WriteAsync(Challenge((string)challenge.Element("Challenge")!.Attribute("key")!, contentId), ct);
+        var accepted = EaLsxProtocol.Parse(await Frame(client.GetStream(), ct));
+        return EaLsxProtocol.CodecKey((string)accepted.Element("ChallengeAccepted")!.Attribute("response")!);
+    }
+    private static async Task<XElement> Ask(TcpClient client, byte[] codec, XElement body, CancellationToken ct)
+    {
+        await client.GetStream().WriteAsync(Request("5", body, codec), ct);
+        return EaLsxProtocol.Parse(EaLsxProtocol.Decode(await Frame(client.GetStream(), ct), codec));
+    }
     private static EaInstalledGame Installed() => new()
     {
         OfferId = "test-offer", InstallPath = Path.GetTempPath(), ManifestPath = "__Installer/installerdata.xml", Locale = "en_US", Version = "1.0"

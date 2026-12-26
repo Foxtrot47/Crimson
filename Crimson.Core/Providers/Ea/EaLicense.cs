@@ -4,15 +4,18 @@ using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml;
+using System.Xml.Linq;
 using Crimson.Core;
 
 namespace Crimson.Providers.Ea;
 
 public interface IEaLicenseMachine
 {
-    Task<string> GetLicenseMachineHash(string contentId, CancellationToken ct);
+    Task<string> GetLicenseMachineHash(EaTitle title, CancellationToken ct);
 }
 
 public sealed record EaSignedLicense(string ContentId, byte[] Body, byte[] Signature)
@@ -20,31 +23,71 @@ public sealed record EaSignedLicense(string ContentId, byte[] Body, byte[] Signa
     internal const int MaximumBodyBytes = 65536;
     internal const int MaximumDlfBytes = 65 + MaximumBodyBytes;
     public override string ToString() => "EA signed license";
-    public byte[] ToDlf()
+    public byte[] ToDlf(EaMachineBinding binding)
     {
-        if (Body.Length is 0 or > MaximumBodyBytes || Signature.Length is 0 or > 64)
+        // Access DRM reads at most 64 characters of Base64 up to a zero byte; later libraries read a fixed 64-byte slot.
+        var accessDrm = binding == EaMachineBinding.AccessDrm;
+        if (Body.Length is 0 or > MaximumBodyBytes || Signature.Length == 0 || Signature.Length > (accessDrm ? 48 : 64))
             throw new InvalidDataException("Invalid EA license length.");
-        var result = new byte[65 + Body.Length];
-        Signature.CopyTo(result, 0);
-        Body.CopyTo(result, 65);
+        var signature = accessDrm ? Encoding.ASCII.GetBytes(Convert.ToBase64String(Signature)) : Signature;
+        var start = (accessDrm ? signature.Length : 64) + 1;
+        var result = new byte[start + Body.Length];
+        signature.CopyTo(result, 0);
+        Body.CopyTo(result, start);
         return result;
     }
 }
 
-public sealed class EaLicenseService(HttpClient http, IEaLicenseMachine machine, ICredentialProtector protector, string providerRoot)
+/// <param name="licenseKey">Needed only by <see cref="Exchange"/>.</param>
+public sealed class EaLicenseService(HttpClient http, IEaLicenseMachine machine, ICredentialProtector protector, string providerRoot,
+    byte[]? licenseKey = null)
 {
-    public async Task Install(EaSession session, EaOffer offer, string licenseRoot, CancellationToken ct)
+    public async Task Install(EaSession session, EaTitle title, string licenseRoot, CancellationToken ct)
     {
-        if (!EaLaunch.Supports(offer.ContentId)) throw new InvalidDataException("This game's EA license binding is not supported.");
-        var hash = await machine.GetLicenseMachineHash(offer.ContentId, ct);
-        var signed = await Fetch(session, offer.ContentId, hash, ct);
-        await Save(signed, licenseRoot, ct);
+        var hash = await machine.GetLicenseMachineHash(title, ct);
+        await Save(await Fetch(session, title.ContentId, hash, null, ct), title.MachineBinding, licenseRoot, ct);
     }
-    internal async Task<EaSignedLicense> Fetch(EaSession session, string contentId, string machineHash, CancellationToken ct)
+
+    /// <summary>Trades the game's SDK ticket for a license from EA, installs it and returns the game token EA put inside.</summary>
+    public async Task<string> Exchange(EaSession session, EaTitle title, string ticket, string licenseRoot, CancellationToken ct)
+    {
+        var hash = await machine.GetLicenseMachineHash(title, ct);
+        var signed = await Fetch(session, title.ContentId, hash, ticket, ct);
+        var token = ReadGameToken(signed, session.Identity.UserId, hash, licenseKey ??
+            throw new InvalidDataException("This build has no EA license key."));
+        await Save(signed, title.MachineBinding, licenseRoot, ct);
+        return token;
+    }
+
+    /// <summary>Reads the token from a license whose signature was verified, and only if it was issued for exactly this request.</summary>
+    internal static string ReadGameToken(EaSignedLicense signed, string userId, string machineHash, byte[] key)
+    {
+        XElement[] fields;
+        try
+        {
+            using var aes = Aes.Create();
+            aes.Key = key;
+            var plain = aes.DecryptCbc(signed.Body, new byte[16]);
+            using var reader = XmlReader.Create(new MemoryStream(plain),
+                new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+            fields = XElement.Load(reader).DescendantsAndSelf().ToArray();
+        }
+        catch (Exception error) when (error is CryptographicException or XmlException)
+        {
+            throw new InvalidDataException("The EA license could not be read.");
+        }
+        string? Field(string name) => fields.Where(field => field.Name.LocalName == name).ToArray() is [var only] ? only.Value : null;
+        if (Field("ContentId") != signed.ContentId || Field("UserId") != userId || Field("MachineHash") != machineHash)
+            throw new InvalidDataException("The EA license was issued for something else.");
+        return Field("GameToken") is { Length: > 0 } token ? token : throw new InvalidDataException("The EA license has no game token.");
+    }
+
+    internal async Task<EaSignedLicense> Fetch(EaSession session, string contentId, string machineHash, string? ticket, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get,
             "https://gateway.ea.com/proxy/access/licenses?contentId=" + Uri.EscapeDataString(contentId) +
-            "&machineHash=" + Uri.EscapeDataString(machineHash) + "&userId=" + Uri.EscapeDataString(session.Identity.UserId));
+            "&machineHash=" + Uri.EscapeDataString(machineHash) + "&userId=" + Uri.EscapeDataString(session.Identity.UserId) +
+            (ticket is null ? "" : "&requestToken=" + Uri.EscapeDataString(ticket)));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
         request.Headers.TryAddWithoutValidation("User-Agent", "OOA/5.02.21");
         HttpResponseMessage response;
@@ -69,7 +112,7 @@ public sealed class EaLicenseService(HttpClient http, IEaLicenseMachine machine,
         try { return Convert.FromBase64String(signature); }
         catch (FormatException) { throw new InvalidDataException("The EA license signature is malformed."); }
     }
-    private async Task Save(EaSignedLicense signed, string licenseRoot, CancellationToken ct)
+    private async Task Save(EaSignedLicense signed, EaMachineBinding binding, string licenseRoot, CancellationToken ct)
     {
         var root = EaPaths.Root(licenseRoot);
         var path = EaPaths.Resolve(root, signed.ContentId + ".dlf");
@@ -83,7 +126,7 @@ public sealed class EaLicenseService(HttpClient http, IEaLicenseMachine machine,
                 Convert.ToHexStringLower(SHA256.HashData(previous)) + ".dat");
             if (!File.Exists(backup)) await EaFile.WriteAtomic(backup, protector.Protect(Convert.ToBase64String(previous)), ct);
         }
-        await EaFile.WriteAtomic(path, signed.ToDlf(), ct);
+        await EaFile.WriteAtomic(path, signed.ToDlf(binding), ct);
     }
 
     // Public verification parameters, not license/signing secrets (EA Desktop 13.809).

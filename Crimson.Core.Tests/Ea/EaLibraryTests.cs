@@ -119,7 +119,7 @@ public sealed class EaLibraryTests
         internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal Running Game { get; } = new();
-        public async Task<IEaRunningGame> Start(EaSession session, EaOffer offer, EaInstalledGame installed, CancellationToken ct)
+        public async Task<IEaRunningGame> Start(EaSession session, EaOffer offer, EaInstalledGame installed, string? battlelogArguments, CancellationToken ct)
         {
             Entered.TrySetResult();
             await Release.Task.WaitAsync(ct);

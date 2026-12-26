@@ -1334,8 +1334,8 @@
   <data name="UpdateDownloadedFormat" xml:space="preserve">
     <value>Crimson {0} se ha descargado. Se instalará la próxima vez que reinicies Crimson.</value>
   </data>
-  <data name="EaCompatibilityNoticeFormat" xml:space="preserve">
-    <value>El inicio independiente admite actualmente {0}. Puedes instalar o importar otros títulos, pero sus protocolos de inicio aún no son compatibles.</value>
+  <data name="EaLaunchNotSupported" xml:space="preserve">
+    <value>Crimson todavía no puede iniciar este juego.</value>
     <comment>EA launch compatibility.</comment>
   </data>
   <data name="EaCloseRunningClients" xml:space="preserve">

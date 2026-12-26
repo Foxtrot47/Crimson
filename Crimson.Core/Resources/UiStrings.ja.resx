@@ -1334,8 +1334,8 @@
   <data name="UpdateDownloadedFormat" xml:space="preserve">
     <value>Crimson {0} をダウンロードしました。次に Crimson を再起動したときにインストールされます。</value>
   </data>
-  <data name="EaCompatibilityNoticeFormat" xml:space="preserve">
-    <value>現在、単独起動は {0} に対応しています。他のタイトルはインストールやインポートが可能ですが、起動プロトコルにはまだ対応していません。</value>
+  <data name="EaLaunchNotSupported" xml:space="preserve">
+    <value>Crimson はこのゲームの起動にまだ対応していません。</value>
     <comment>EA launch compatibility.</comment>
   </data>
   <data name="EaCloseRunningClients" xml:space="preserve">

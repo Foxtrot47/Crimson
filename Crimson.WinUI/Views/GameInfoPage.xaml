@@ -285,6 +285,12 @@
                                         </Button>
                                     </StackPanel>
 
+                                    <TextBlock
+                                        Foreground="#BFFFFFFF"
+                                        Text="{x:Bind ViewModel.LaunchNotice, Mode=OneWay}"
+                                        TextWrapping="Wrap"
+                                        Visibility="{x:Bind ViewModel.HasLaunchNotice, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+
                                     <Grid ColumnSpacing="24">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />

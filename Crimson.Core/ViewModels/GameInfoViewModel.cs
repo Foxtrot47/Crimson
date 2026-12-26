@@ -122,6 +122,12 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
     private string _gameDescription = string.Empty;
 
     [ObservableProperty]
+    private string _launchNotice = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasLaunchNotice;
+
+    [ObservableProperty]
     private bool _hasGameDescription;
 
     [ObservableProperty]
@@ -562,6 +568,8 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
         WindowsRequirements = [];
         HasWindowsRequirements = false;
         IsStoreDetailsUnavailable = false;
+        LaunchNotice = details?.LaunchNotice ?? string.Empty;
+        HasLaunchNotice = LaunchNotice.Length > 0;
         ApplyDescription(details?.Description, game.AppTitle);
         ApplyLocalGameDetails(details);
     }
@@ -673,7 +681,8 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
         // A store that no longer publishes a download cannot be helped by an import either.
         IsImportVisible = PrimaryAction == GamePrimaryAction.Install && Game?.CanInstall != false;
         IsImportEnabled = IsImportVisible;
-        GameStatusText = GetGameStatusLabel(installState);
+        GameStatusText = installState == InstallState.Installed && Game?.CanLaunch == false
+            ? UiStrings.Installed : GetGameStatusLabel(installState);
     }
 
     internal static string GetGameStatusLabel(InstallState? installState) => installState switch

@@ -1334,8 +1334,8 @@
   <data name="UpdateDownloadedFormat" xml:space="preserve">
     <value>O Crimson {0} foi baixado. Ele será instalado na próxima vez que você reiniciar o Crimson.</value>
   </data>
-  <data name="EaCompatibilityNoticeFormat" xml:space="preserve">
-    <value>A inicialização independente oferece suporte a {0}. Outros títulos podem ser instalados ou importados, mas seus protocolos de inicialização ainda não são compatíveis.</value>
+  <data name="EaLaunchNotSupported" xml:space="preserve">
+    <value>O Crimson ainda não consegue iniciar este jogo.</value>
     <comment>EA launch compatibility.</comment>
   </data>
   <data name="EaCloseRunningClients" xml:space="preserve">

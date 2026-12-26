@@ -1687,9 +1687,9 @@
     <value>Crimson {0} was downloaded. It will be installed the next time you restart Crimson.</value>
     <comment>Used by: Crimson.WinUI/Views/MainWindow.xaml.cs; notification when an update finished downloading and will install on the next restart; {0} is the new version.</comment>
   </data>
-  <data name="EaCompatibilityNoticeFormat" xml:space="preserve">
-    <value>Standalone launch currently supports {0}. Other titles can be installed or imported, but their launch protocols are not supported yet.</value>
-    <comment>Used by: Crimson.Core/Providers/Ea/EaLaunchPlan.cs; EA game details and launch error: explicit native-launch compatibility limit. {0} is the list of supported game titles.</comment>
+  <data name="EaLaunchNotSupported" xml:space="preserve">
+    <value>Crimson can't start this game yet.</value>
+    <comment>Used by: Crimson.Core/Providers/Ea/EaLibrary.cs; shown under the buttons on the game page and as the launch error.</comment>
   </data>
   <data name="EaCloseRunningClients" xml:space="preserve">
     <value>Close the EA app, Origin, and any running EA game before starting this game.</value>

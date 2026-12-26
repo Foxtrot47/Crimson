@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -7,31 +8,41 @@ using Crimson.Resources;
 namespace Crimson.Providers.Ea;
 
 public sealed class EaLaunchException(string message) : Exception(message);
-public sealed record EaLaunchPlan(string Executable, string Arguments, string InstallPath, string ContentId, string Locale);
+/// <param name="ContentIds">Every content ID the installed package answers to; the SDK client may present any of them.</param>
+public sealed record EaLaunchPlan(string Executable, string Arguments, string InstallPath, EaTitle Title, IReadOnlyList<string> ContentIds)
+{
+    // Arguments can carry Battlelog join credentials.
+    public override string ToString() => "EA launch plan";
+}
 
 public static class EaLaunch
 {
-    public const string BfnContentId = "194814";
-    public const string MohpaContentId = "1019521";
-    public static bool Supports(string contentId) => contentId is BfnContentId or MohpaContentId;
-
-    /// <summary>Titles of the games <see cref="Supports"/> accepts; game titles stay out of the translated catalog.</summary>
-    private static readonly string[] s_supportedTitles = ["Plants vs. Zombies: Battle for Neighborville", "Medal of Honor: Pacific Assault"];
-    public static string CompatibilityNotice => UiStrings.Format(UiStrings.EaCompatibilityNoticeFormat, string.Join(", ", s_supportedTitles));
-
-    public static EaLaunchPlan Resolve(EaOffer offer, EaInstalledGame installed)
+    /// <param name="battlelogArguments">Battlelog's join parameters, or null to open the game itself.</param>
+    public static EaLaunchPlan Resolve(EaOffer offer, EaInstalledGame installed, string? battlelogArguments = null)
     {
-        if (!Supports(offer.ContentId)) throw new EaLaunchException(CompatibilityNotice);
+        var title = EaTitles.Find(offer.ContentId) ?? throw new EaLaunchException(UiStrings.EaLaunchFailed);
+        if (battlelogArguments is not null && title.Battlelog is null) throw new EaLaunchException(UiStrings.EaLaunchFailed);
         if (installed.NeedsRepair || installed.SetupPending) throw new EaLaunchException(UiStrings.RepairRequired);
         var root = EaPaths.Root(installed.InstallPath);
         var manifest = ReadManifest(EaPaths.Resolve(root, installed.ManifestPath));
-        if (!manifest.ContentIds.Contains(offer.ContentId, StringComparer.Ordinal))
+        if (!manifest.BelongsTo(offer))
             throw new InvalidDataException("The installation belongs to a different EA game.");
+        var (executable, arguments) = battlelogArguments is null && title.MenuExecutable is { } menu
+            ? (EaPaths.Resolve(root, menu), title.MenuArguments)
+            : FromManifest(manifest, root, title, battlelogArguments);
+        if (!File.Exists(executable)) throw new EaLaunchException(UiStrings.RepairRequired);
+        return new EaLaunchPlan(executable, arguments, root, title, manifest.ContentIds);
+    }
+
+    private static (string Executable, string Arguments) FromManifest(EaManifest manifest, string root, EaTitle title, string? battlelogArguments)
+    {
         foreach (var launcher in manifest.Launchers.OrderBy(item => item.Trial).ThenBy(IsSetupTool).ThenBy(item => item.Uid, StringComparer.Ordinal))
         {
             var executable = EaPaths.Resolve(root, RelativeExecutable(launcher.FilePath));
-            if (File.Exists(executable))
-                return new EaLaunchPlan(executable, LaunchArguments(launcher, executable, offer.ContentId), root, offer.ContentId, installed.Locale);
+            if (!File.Exists(executable)) continue;
+            if (battlelogArguments is null) return (executable, LaunchArguments(launcher, executable, title.ContentId));
+            if (Path.GetFileName(executable).Equals(title.Battlelog!.Launcher, StringComparison.OrdinalIgnoreCase))
+                return (executable, launcher.Arguments + " " + battlelogArguments);
         }
         throw new EaLaunchException(UiStrings.RepairRequired);
     }
@@ -61,10 +72,10 @@ public static class EaLaunch
     private static string LaunchArguments(EaManifestLauncher launcher, string executable, string contentId)
     {
         if (launcher.Elevated) throw new EaLaunchException(UiStrings.EaElevationRequired);
-        if (contentId == BfnContentId &&
+        if (contentId == EaTitles.BfnContentId &&
             !Path.GetFileName(executable).Equals("EAAntiCheat.GameServiceLauncher.exe", StringComparison.OrdinalIgnoreCase))
             throw new EaLaunchException(UiStrings.RepairRequired);
-        return contentId == MohpaContentId && launcher.Uid == "2-2" ? launcher.Arguments + " nolauncher" : launcher.Arguments;
+        return contentId == EaTitles.MohpaContentId && launcher.Uid == "2-2" ? launcher.Arguments + " nolauncher" : launcher.Arguments;
     }
 
     public static string RunToPlayCode(DateOnly date)

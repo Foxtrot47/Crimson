@@ -23,7 +23,8 @@ public sealed class EaLsxServer : IAsyncDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private readonly TcpListener _listener;
     private readonly TcpListener _secondary;
-    private readonly EaOffer _offer;
+    private readonly HashSet<string> _contentIds;
+    private readonly TaskCompletionSource _gameConnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly EaLsxSession _session;
     private readonly Func<IPEndPoint, IPEndPoint, bool> _isGameClient;
     private readonly object _sync = new();
@@ -34,18 +35,22 @@ public sealed class EaLsxServer : IAsyncDisposable
     public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
     public int SecondaryPort => ((IPEndPoint)_secondary.LocalEndpoint).Port;
 
+    /// <summary>Completes once the game has passed the SDK handshake.</summary>
+    public Task GameConnected => _gameConnected.Task;
+
     /// <summary>Completes, possibly faulted, as soon as either listener stops accepting.</summary>
     public Task Completion { get; }
 
     /// <param name="isGameClient">Receives the server's local endpoint and the client's remote endpoint of an accepted
     /// loopback connection; returns whether the connecting process belongs to the game.</param>
-    public EaLsxServer(EaSession session, EaOffer offer, EaInstalledGame installed,
-        Func<CancellationToken, Task<string>> getAuthCode, Func<IPEndPoint, IPEndPoint, bool> isGameClient,
-        int port = 3216, int secondaryPort = 3217)
+    /// <param name="contentIds">The content IDs of the installed package, any of which the game may present.</param>
+    public EaLsxServer(EaSession session, EaOffer offer, EaInstalledGame installed, IEnumerable<string> contentIds,
+        EaSdkServices services, Func<IPEndPoint, IPEndPoint, bool> isGameClient, int port = 3216, int secondaryPort = 3217)
     {
-        if (offer.ContentId != EaLaunch.BfnContentId) throw new NotSupportedException("This title's LSX protocol is not supported.");
-        _offer = offer;
-        _session = new EaLsxSession(session, offer, installed, getAuthCode);
+        if (EaTitles.Find(offer.ContentId) is not { UsesSdk: true } title)
+            throw new NotSupportedException("This title's LSX protocol is not supported.");
+        _contentIds = [offer.OfferId, offer.ContentId, .. contentIds];
+        _session = new EaLsxSession(session, offer, title, installed, services);
         _isGameClient = isGameClient;
         _listener = new TcpListener(IPAddress.Loopback, port) { ExclusiveAddressUse = true };
         _secondary = new TcpListener(IPAddress.Loopback, secondaryPort) { ExclusiveAddressUse = true };
@@ -118,6 +123,7 @@ public sealed class EaLsxServer : IAsyncDisposable
     {
         var frames = new Frames(stream);
         if (await Authenticate(stream, frames) is not { } codec) return;
+        _gameConnected.TrySetResult();
         while (!_lifetime.IsCancellationRequested)
         {
             var packet = EaLsxProtocol.Decode(await frames.Read(_lifetime.Token), codec);
@@ -138,7 +144,7 @@ public sealed class EaLsxServer : IAsyncDisposable
         var id = (string?)request.Attribute("id");
         var proof = request.Elements().SingleOrDefault();
         if (request.Name != "Request" || proof?.Name != "ChallengeResponse" || !EaLsxProtocol.RequestId(id) ||
-            !EaLsxProtocol.CheckChallenge(proof, key, _offer)) return null;
+            !EaLsxProtocol.CheckChallenge(proof, key, _contentIds)) return null;
         var encrypted = EaLsxProtocol.EncryptChallenge((string)proof.Attribute("key")!);
         await stream.WriteAsync(EaLsxProtocol.Packet(new XElement("Response", new XAttribute("sender", "EALS"),
             new XAttribute("id", id!), new XElement("ChallengeAccepted", new XAttribute("response", encrypted))), terminated: true), startup.Token);

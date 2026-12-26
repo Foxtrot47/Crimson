@@ -36,7 +36,7 @@ internal sealed class EaTestContext : IAsyncDisposable
     {
         OfferId = "test-offer",
         Title = "Test Game",
-        ContentId = EaLaunch.MohpaContentId,
+        ContentId = EaTitles.MohpaContentId,
         DisplayType = "FullGame",
         Platform = "PCWIN",
         PackageType = "DownloadInPlace",

@@ -7,6 +7,7 @@ using Crimson.Models;
 namespace Crimson.Providers;
 
 /// <summary>Shell-facing catalog data for one owned game. Providers decide which fields they publish.</summary>
+/// <param name="LaunchNotice">Why Crimson cannot start this game even once it is installed; null when it can.</param>
 public sealed record LauncherGameDetails(
     string? CoverImageUrl = null,
     string? LandscapeImageUrl = null,
@@ -14,7 +15,8 @@ public sealed record LauncherGameDetails(
     string? Description = null,
     string? InstalledVersion = null,
     DateTimeOffset? LastUpdatedAt = null,
-    string? LogoImageUrl = null);
+    string? LogoImageUrl = null,
+    string? LaunchNotice = null);
 
 /// <summary>
 /// Optional provider capability: playtime, running state, catalog details and public store

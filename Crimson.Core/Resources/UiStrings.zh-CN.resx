@@ -1334,8 +1334,8 @@
   <data name="UpdateDownloadedFormat" xml:space="preserve">
     <value>Crimson {0} 已下载，将在下次重启 Crimson 时安装。</value>
   </data>
-  <data name="EaCompatibilityNoticeFormat" xml:space="preserve">
-    <value>独立启动目前支持 {0}。其他游戏可以安装或导入，但尚不支持其启动协议。</value>
+  <data name="EaLaunchNotSupported" xml:space="preserve">
+    <value>Crimson 尚不支持启动此游戏。</value>
     <comment>EA launch compatibility.</comment>
   </data>
   <data name="EaCloseRunningClients" xml:space="preserve">

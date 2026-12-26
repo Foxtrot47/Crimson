@@ -1,7 +1,10 @@
 #Requires -Version 7.0
 param(
   [Parameter(Mandatory)]
-  [string]$BootstrapPath
+  [string]$BootstrapPath,
+
+  # Optional: EADesktop.exe 13.809.0.6322. Adds the key that reads EA's signed licenses, which Unravel Two needs to start.
+  [string]$EaDesktopPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,6 +13,20 @@ Set-StrictMode -Version Latest
 $source = Get-Item -LiteralPath $BootstrapPath
 if ($source.PSIsContainer -or $source.Length -gt 65536) {
   throw 'Expected a POC application bootstrap smaller than 64 KiB.'
+}
+
+$licenseKey = $null
+if ($EaDesktopPath) {
+  if ((Get-FileHash -LiteralPath $EaDesktopPath -Algorithm SHA256).Hash -ne '6EC60C4D45A0A6CDE311A0DD26C529026E0384E7F05BC9877D7A56AC53B1840B') {
+    throw 'The license key can only be read from EADesktop.exe 13.809.0.6322.'
+  }
+  $licenseKey = [byte[]]::new(16)
+  $stream = [IO.File]::OpenRead((Resolve-Path -LiteralPath $EaDesktopPath).Path)
+  try {
+    $stream.Position = 23254200
+    $stream.ReadExactly($licenseKey, 0, 16)
+  }
+  finally { $stream.Dispose() }
 }
 
 $plain = $null
@@ -35,6 +52,7 @@ try {
     productionPcSignKeys = $keys
     clientSecret = $secret
   }
+  if ($null -ne $licenseKey) { $client['licenseKey'] = [Convert]::ToBase64String($licenseKey) }
   $directory = Join-Path (Split-Path $PSScriptRoot -Parent) '.local'
   [IO.Directory]::CreateDirectory($directory) | Out-Null
   $destination = Join-Path $directory 'ea-client.json'

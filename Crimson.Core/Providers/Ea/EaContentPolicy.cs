@@ -14,6 +14,9 @@ public sealed class EaContentPolicy : IProviderContentPolicy
         (Domain(uri, "ea.com") || Domain(uri, "origin.com") || Domain(uri, "origin-a.akamaihd.net") ||
          Domain(uri, "origin-a.akamaihd.net.edgesuite.net"));
 
+    /// <summary>Signed cloud save objects live in S3.</summary>
+    internal static bool IsCloudStorageUri(Uri uri) => Secure(uri) && Domain(uri, "amazonaws.com");
+
     public static bool IsStoreUri(Uri uri) => Secure(uri) && (Domain(uri, "ea.com") || Domain(uri, "origin.com"));
     private static bool Secure(Uri uri) => uri.IsAbsoluteUri && uri.Scheme == Uri.UriSchemeHttps &&
         uri.IsDefaultPort && string.IsNullOrEmpty(uri.UserInfo);

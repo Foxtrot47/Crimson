@@ -117,7 +117,7 @@ public sealed class EaArchiveTests
             return Task.FromResult(descriptor with { Uri = new Uri("https://download.dm.origin.com/new.zip") });
         }, CancellationToken.None))
         using (var archive = new EaArchive(stream, EaTestContext.Offer))
-            Assert.Equal("1019521", Assert.Single(archive.Manifest.ContentIds));
+            Assert.Equal(EaTitles.MohpaContentId, Assert.Single(archive.Manifest.ContentIds));
         Assert.Equal(1, renewals);
 
         context.CdnResponse = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(context.Package) };
@@ -137,7 +137,7 @@ public sealed class EaArchiveTests
         using (var stream = new EaRangeStream(context.Cdn, descriptor, _ => Task.FromResult(descriptor), CancellationToken.None)
                { RetryDelay = TimeSpan.Zero })
         using (var archive = new EaArchive(stream, EaTestContext.Offer))
-            Assert.Equal("1019521", Assert.Single(archive.Manifest.ContentIds));
+            Assert.Equal(EaTitles.MohpaContentId, Assert.Single(archive.Manifest.ContentIds));
         Assert.Equal(2, context.RangeRequests);
 
         context.CdnResponse = request => Stalled(request, context.Package.Length);

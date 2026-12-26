@@ -12,6 +12,22 @@ public sealed class EaMetadataTests
     private const string Landscape = "https://app-images.ea.com/games/test/wide.jpg";
     private const string Screenshot = "https://app-images.ea.com/games/test/screenshot.jpg";
 
+    [Theory]
+    [InlineData(EaTitles.MohpaContentId, true)]
+    [InlineData("unsupported", false)]
+    public async Task A_game_that_cannot_start_says_so_outside_its_description(string contentId, bool startable)
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        var cached = await context.Catalog.Get();
+        await EaCatalogTests.WriteCache(context, cached with { Offers = [cached.Offers[0] with { ContentId = contentId, Metadata = null }] });
+        var library = Library(context, new EaCatalog(context.Auth, context.Api, context.ProviderRoot, context.Protector));
+        await library.GetLibraryData();
+        var details = library.GetGameDetails(EaTestContext.App)!;
+        Assert.Null(details.Description);
+        Assert.Equal(startable, details.LaunchNotice is null);
+    }
+
     [Fact]
     public async Task Public_metadata_populates_library_and_details_and_survives_restart_offline()
     {
@@ -313,7 +329,7 @@ public sealed class EaMetadataTests
 
     private sealed class UnusedRuntime : IEaRuntime
     {
-        public Task<IEaRunningGame> Start(EaSession session, EaOffer offer, EaInstalledGame installed, CancellationToken ct) =>
+        public Task<IEaRunningGame> Start(EaSession session, EaOffer offer, EaInstalledGame installed, string? battlelogArguments, CancellationToken ct) =>
             throw new NotSupportedException();
     }
 }

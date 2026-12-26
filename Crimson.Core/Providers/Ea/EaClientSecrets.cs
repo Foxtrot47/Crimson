@@ -15,6 +15,9 @@ public sealed class EaClientSecrets
     public required IReadOnlyList<byte[]> ProductionPcSignKeys { get; init; }
     public required string ClientSecret { get; init; }
 
+    /// <summary>Reads the game token inside EA's signed licenses. Optional: only titles that exchange an SDK ticket need it.</summary>
+    public byte[]? LicenseKey { get; init; }
+
     public override string ToString() => "EA application credentials";
 
     internal static EaClientSecrets FromPrivateJson(string json)
@@ -27,10 +30,13 @@ public sealed class EaClientSecrets
             throw new FormatException("EA secret store holds an invalid signing key.");
         var secret = root.GetProperty("clientSecret").GetString();
         if (string.IsNullOrEmpty(secret)) throw new FormatException("EA secret store has no client secret.");
+        var licenseKey = root.TryGetProperty("licenseKey", out var value) ? value.GetBytesFromBase64() : null;
+        if (licenseKey is not (null or { Length: 16 })) throw new FormatException("EA secret store holds an invalid license key.");
         return new EaClientSecrets
         {
             ProductionPcSignKeys = keys,
             ClientSecret = secret,
+            LicenseKey = licenseKey,
         };
     }
 }
