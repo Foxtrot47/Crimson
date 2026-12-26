@@ -1382,6 +1382,14 @@
     <value>EA アカウントを再接続してから、ゲームを起動してください。</value>
     <comment>EA launch account error.</comment>
   </data>
+  <data name="EaMultiplayerUnreliable" xml:space="preserve">
+    <value>EA のサーバーの問題により、マルチプレイが動作しない場合があります。</value>
+    <comment>EA multiplayer warning.</comment>
+  </data>
+  <data name="EaServerDidNotRespond" xml:space="preserve">
+    <value>サーバーが応答しなかったため、ゲームが終了しました。EA のサーバー側の問題です。もう一度参加するか、別のサーバーを選んでください。</value>
+    <comment>EA server join failure.</comment>
+  </data>
   <data name="EaServiceUnreachable" xml:space="preserve">
     <value>EA に接続できませんでした。接続を確認して再試行してください。</value>
     <comment>EA launch network error.</comment>

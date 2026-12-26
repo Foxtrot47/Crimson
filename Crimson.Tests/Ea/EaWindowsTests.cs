@@ -1,4 +1,5 @@
 using System.Security.Cryptography.X509Certificates;
+using Crimson.Models;
 using Crimson.Providers.Ea;
 
 namespace Crimson.Tests.Ea;
@@ -23,6 +24,53 @@ public sealed class EaWindowsTests
     [InlineData("CN=Electronic Arts, C=US", false)]
     public void Only_EAs_own_organization_may_sign_the_setup_program(string subject, bool trusted) =>
         Assert.Equal(trusted, EaInstallPlatform.IsEa(new X500DistinguishedName(subject)));
+
+    [Theory]
+    [InlineData(ActionType.Install)]
+    [InlineData(ActionType.Repair)]
+    [InlineData(ActionType.Update)]
+    public void Setup_installs_PunkBuster_when_the_package_offers_it(ActionType action)
+    {
+        var manifest = EaManifest.Parse("""
+            <game gameVersion="1.6.0.1" manifestVersion="2.1">
+              <contentIDs><contentID>71067</contentID></contentIDs>
+              <metadata>
+                <localeInfo locale="en_US"><optinstall optFlag="-Opt:InstallPB" /></localeInfo>
+                <localeInfo locale="fr_FR"><optinstall optFlag="-Opt:InstallPB" /></localeInfo>
+              </metadata>
+              <executable><filePath>/__Installer/touchup.exe</filePath><parameters>install -locale {locale} -installPath "{installLocation}"</parameters></executable>
+            </game>
+            """);
+        var installed = new EaInstalledGame { OfferId = "bf3", InstallPath = @"E:\Games\BF3", ManifestPath = "installerdata.xml", Locale = "en_US" };
+        Assert.Equal("""install -locale en_US -installPath "E:\Games\BF3" -Opt:InstallPB""", EaInstallPlatform.TouchupArguments(manifest, installed, action));
+    }
+
+    [Theory]
+    [InlineData("-1073741819", true)]
+    [InlineData("0", false)]
+    public async Task A_crash_while_joining_is_told_apart_from_a_normal_exit(string exitCode, bool crashed)
+    {
+        var folder = Directory.CreateTempSubdirectory("crimson-ea-game-");
+        try
+        {
+            var name = "crimson-fake-game-" + Guid.NewGuid().ToString("N");
+            var game = Path.Combine(folder.FullName, name + ".exe");
+            File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), game);
+            var appeared = new TaskCompletionSource();
+            var watch = EaSessionHost.Watch([name], new EaProcessOwnership(folder.FullName), Task.CompletedTask, appeared);
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(game, $"/c ping -n 3 127.0.0.1 >nul & exit {exitCode}")
+            { UseShellExecute = false, CreateNoWindow = true })!;
+            await appeared.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.Equal(crashed, (await watch.WaitAsync(TimeSpan.FromSeconds(60))).CrashedEarly);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(119, true)]
+    [InlineData(121, false)]
+    public void A_crash_in_a_running_match_does_not_blame_the_server(int seconds, bool joining) =>
+        Assert.Equal(joining, new EaSessionHost.EaGameExit(unchecked((int)0xC0000005), TimeSpan.FromSeconds(seconds)).CrashedEarly);
 
     [Fact]
     public async Task Signature_checks_work_when_Crimson_was_started_from_another_PowerShell_version()

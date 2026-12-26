@@ -128,6 +128,12 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
     private bool _hasLaunchNotice;
 
     [ObservableProperty]
+    private string _serviceNotice = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasServiceNotice;
+
+    [ObservableProperty]
     private bool _hasGameDescription;
 
     [ObservableProperty]
@@ -570,6 +576,8 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
         IsStoreDetailsUnavailable = false;
         LaunchNotice = details?.LaunchNotice ?? string.Empty;
         HasLaunchNotice = LaunchNotice.Length > 0;
+        ServiceNotice = details?.ServiceNotice ?? string.Empty;
+        HasServiceNotice = ServiceNotice.Length > 0;
         ApplyDescription(details?.Description, game.AppTitle);
         ApplyLocalGameDetails(details);
     }

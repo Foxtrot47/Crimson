@@ -72,7 +72,8 @@ revalidates completed files. Partial individual files restart rather than resumi
 mid-file. Cancelling a first install removes the files it wrote; cancelling an update
 or repair leaves a recorded, repairable installation.
 Touchup finalization is not interrupted after it starts and can request administrator
-approval. Exit codes 3010 and 1641 (restart needed) count as success; the code is logged.
+approval. It also installs the extra components an older package offers, such as Battlefield 3's
+PunkBuster service, which its online servers require. Exit codes 3010 and 1641 (restart needed) count as success; the code is logged.
 Desktop and Start menu shortcuts use the normal Crimson launch protocol.
 Completed setup is not restored as unfinished work if Crimson closes during
 finalization. Interrupted moves resume setup at the recorded destination rather than
@@ -87,7 +88,7 @@ These are deliberately title-specific launch paths, not general EA compatibility
 | --- | --- | --- |
 | Plants vs. Zombies: Battle for Neighborville | EA-issued machine-bound license; signed EA AntiCheat launcher; loopback LSX challenge/session; fresh EA game-auth codes. | The reference POC reached an online public hub. Crimson's port still requires live account/game validation on the target machine. |
 | Medal of Honor: Pacific Assault | EA-issued legacy machine-bound license; DiP launcher and its `nolauncher` switch; run-to-play environment. | The reference POC launched the game. Crimson's port still requires live account/game validation on the target machine. |
-| Battlefield 3 | EA-issued license for EA Access DRM (`Core\awc.dll`), which has its own machine hash and stores the signature as Base64; `bf3.exe -webMode SPOFFLINE` for the campaign. | Crimson started it to the title screen on a real account. Multiplayer and co-op, which Battlelog starts, are not implemented. |
+| Battlefield 3 | EA-issued license for EA Access DRM (`Core\awc.dll`), which has its own machine hash and stores the signature as Base64; `bf3.exe -webMode SPOFFLINE` for the campaign or `BF3WebHelper.exe` for a Battlelog launch. | Crimson started the campaign to the title screen on a real account. Battlelog joins still require live validation. |
 | Battlefield 4 | EA-issued legacy machine-bound license; `bf4.exe` for the game's own menu or `BFLauncher.exe` for a Battlelog join; loopback SDK session. | The reference POC played from the native menu. Crimson's port still requires live validation of the menu and of Battlelog joins. |
 | Unravel Two | EA-issued machine-bound license; the game trades an SDK ticket for a second license. Needs the optional [license key](#build-provisioning) in the build. | Crimson's port still requires live account/game validation on the target machine. |
 
@@ -114,16 +115,27 @@ display. Do not replace Crimson's binaries while the independent helper is using
 
 ### Battlelog
 
-Battlefield 4 servers are joined from [Battlelog](https://battlelog.battlefield.com),
+Battlefield 3 and 4 servers are joined from [Battlelog](https://battlelog.battlefield.com),
 which hands the join to a launcher on `127.0.0.1:3215`. Crimson listens there only while
-it is running, an EA account is connected and Battlefield 4 is installed. Requests are
-answered only when they come from Battlelog's own pages, and they can only query or start
-that game. If another EA client holds the port, Crimson logs a warning and tries again when
-the library changes.
+it is running, an EA account is connected and one of these games is installed. Requests are
+answered only when they come from Battlelog's own pages. They can query or start those games
+and ping up to 20 public game server addresses at a time. If another EA client holds the port,
+Crimson logs a warning and tries again when the library changes.
+
+No browser plugin is needed. The browser may ask once whether Battlelog can reach apps on this
+device; joins need that permission. After the launch, the game's own web helper reports its
+progress to the page on port 4219. Battlefield 3's helper also starts the game, and Crimson
+closes it when the game ends. Battlefield 3 1.6.0.1 includes the maps of every expansion, and
+Crimson reports those to Battlelog as installed.
+
+EA's servers sometimes leave the server's host account out of a Battlefield 3 join. The game then
+crashes while connecting (`0xc0000005` in `bf3.exe`), and Battlelog shows no reason. It happens with
+EA's own app too, and Crimson cannot prevent it. The game page warns about it, and when the game
+crashes this way within two minutes of a Battlelog launch, Crimson says that the server did not respond.
 
 Join parameters carry sign-in credentials. They reach the session host over standard input
-and are never logged. Battlelog is told that a launch worked only after the game has
-connected to Crimson's SDK server.
+and are never logged. Battlelog is told that a launch worked only after Battlefield 4 has
+connected to Crimson's SDK server, or Battlefield 3, which has no SDK connection, is running.
 
 ## Cloud saves
 

@@ -120,7 +120,8 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
             Description: Description(offer),
             InstalledVersion: installed?.Version, LastUpdatedAt: installed?.InstalledAt,
             LogoImageUrl: offer.Metadata?.LogoImageUrl,
-            LaunchNotice: CanStart(offer) ? null : UiStrings.EaLaunchNotSupported);
+            LaunchNotice: CanStart(offer) ? null : UiStrings.EaLaunchNotSupported,
+            ServiceNotice: EaTitles.Find(offer.ContentId)?.Battlelog is { ServersFailJoins: true } ? UiStrings.EaMultiplayerUnreliable : null);
     }
     public Task<long?> GetGamePlaytimeSeconds(string appName, CancellationToken cancellationToken = default)
     {
@@ -164,7 +165,7 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
 
     public Task<bool> LaunchApp(string appName) => Launch(appName, null);
 
-    /// <summary>Joins the server Battlelog picked. Succeeds only once the game has connected to Crimson.</summary>
+    /// <summary>Joins the server Battlelog picked. Succeeds only once the game itself is up.</summary>
     internal Task<bool> LaunchFromBattlelog(string appName, string arguments) => Launch(appName, arguments);
 
     private async Task<bool> Launch(string appName, string? battlelogArguments)
@@ -233,7 +234,8 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             _log.Warning("EA game session failed ({ErrorType})", error.GetType().Name);
-            Notify(() => GameFailed?.Invoke(new GameId(EaLauncherProvider.ProviderId, id).ToString(), UiStrings.EaLaunchFailed));
+            var message = error is EaLaunchException ? error.Message : UiStrings.EaLaunchFailed;
+            Notify(() => GameFailed?.Invoke(new GameId(EaLauncherProvider.ProviderId, id).ToString(), message));
         }
         finally
         {

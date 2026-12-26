@@ -27,22 +27,31 @@ public static class EaLaunch
         var manifest = ReadManifest(EaPaths.Resolve(root, installed.ManifestPath));
         if (!manifest.BelongsTo(offer))
             throw new InvalidDataException("The installation belongs to a different EA game.");
-        var (executable, arguments) = battlelogArguments is null && title.MenuExecutable is { } menu
-            ? (EaPaths.Resolve(root, menu), title.MenuArguments)
-            : FromManifest(manifest, root, title, battlelogArguments);
+        var (executable, arguments) = battlelogArguments is not null ? FromBattlelog(manifest, root, title.Battlelog!, battlelogArguments)
+            : title.MenuExecutable is { } menu ? (EaPaths.Resolve(root, menu), title.MenuArguments)
+            : FromManifest(manifest, root, title);
         if (!File.Exists(executable)) throw new EaLaunchException(UiStrings.RepairRequired);
         return new EaLaunchPlan(executable, arguments, root, title, manifest.ContentIds);
     }
 
-    private static (string Executable, string Arguments) FromManifest(EaManifest manifest, string root, EaTitle title, string? battlelogArguments)
+    private static (string Executable, string Arguments) FromBattlelog(EaManifest manifest, string root, EaBattlelogTitle battlelog, string arguments)
+    {
+        foreach (var launcher in manifest.Launchers.OrderBy(item => item.Trial))
+        {
+            var executable = EaPaths.Resolve(root, RelativeExecutable(launcher.FilePath));
+            if (Path.GetFileName(executable).Equals(battlelog.Launcher, StringComparison.OrdinalIgnoreCase))
+                return (executable, launcher.Arguments + " " + arguments);
+        }
+        // Battlefield 3's package lists no launchers at all.
+        return (EaPaths.Resolve(root, battlelog.Launcher), arguments);
+    }
+
+    private static (string Executable, string Arguments) FromManifest(EaManifest manifest, string root, EaTitle title)
     {
         foreach (var launcher in manifest.Launchers.OrderBy(item => item.Trial).ThenBy(IsSetupTool).ThenBy(item => item.Uid, StringComparer.Ordinal))
         {
             var executable = EaPaths.Resolve(root, RelativeExecutable(launcher.FilePath));
-            if (!File.Exists(executable)) continue;
-            if (battlelogArguments is null) return (executable, LaunchArguments(launcher, executable, title.ContentId));
-            if (Path.GetFileName(executable).Equals(title.Battlelog!.Launcher, StringComparison.OrdinalIgnoreCase))
-                return (executable, launcher.Arguments + " " + battlelogArguments);
+            if (File.Exists(executable)) return (executable, LaunchArguments(launcher, executable, title.ContentId));
         }
         throw new EaLaunchException(UiStrings.RepairRequired);
     }

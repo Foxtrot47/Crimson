@@ -17,6 +17,7 @@ internal static class EaSessionHost
 {
     private static readonly TimeSpan s_startupLimit = TimeSpan.FromMinutes(2);
     private const int MaximumCommandLength = 64 * 1024;
+    private sealed class EaJoinException() : Exception("The game crashed while joining a server.");
     public static int Run() => RunAsync().GetAwaiter().GetResult();
     private static async Task<int> RunAsync()
     {
@@ -75,13 +76,20 @@ internal static class EaSessionHost
             stage = "launch";
             if (await ReadCommand(startup.Token) != "launch") return 1;
             RequireAccount(await sessions.Load(startup.Token), request.AccountId);
+            var battlelog = request.BattlelogArguments is null ? null : plan.Title.Battlelog;
+            var lingers = battlelog is { LauncherOutlivesGame: true };
+            // One left over from an earlier session would still hold its port and keep the new one from starting.
+            if (lingers) ownership.TerminateAll();
             using var game = new WindowsGameProcessLauncher().Start(CreateStartInfo(plan)) ?? throw new IOException("EA game process could not start.");
             started = ownership;
-            var completion = plan.Title.Processes.Count > 0 ? Watch(plan.Title.Processes, ownership, game.Exited) : game.Exited;
-            if (request.BattlelogArguments is not null && lsx is not null)
+            var appeared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var watch = plan.Title.Processes.Count > 0
+                ? Watch(plan.Title.Processes, ownership, lingers ? Task.CompletedTask : game.Exited, appeared) : null;
+            var completion = watch ?? game.Exited;
+            if (battlelog is not null)
             {
                 stage = "connect";
-                await WaitForGame(lsx, completion);
+                await WaitForGame(lsx?.GameConnected ?? appeared.Task, completion, lsx?.Completion);
             }
             await Status(EaHostStatus.Started);
             stage = "game";
@@ -92,6 +100,8 @@ internal static class EaSessionHost
                 throw new IOException("The EA SDK server stopped.");
             }
             await completion;
+            if (battlelog is { ServersFailJoins: true } && watch is not null && (await watch).CrashedEarly) throw new EaJoinException();
+            if (lingers) ownership.TerminateAll();
             await Status(EaHostStatus.Finished);
             return 0;
         }
@@ -128,6 +138,7 @@ internal static class EaSessionHost
     {
         SocketException when stage == "sdk" => EaHostFailure.Conflict, // ports 3216/3217 are held by another EA client
         _ when stage == "bridge" => EaHostFailure.Connection,
+        EaJoinException => EaHostFailure.Server,
         EaAuthException or EaApiException { RequiresSignIn: true } => EaHostFailure.Account,
         UnauthorizedAccessException => EaHostFailure.Permission,
         TimeoutException when stage is "game" or "connect" => EaHostFailure.StartTimeout,
@@ -147,10 +158,10 @@ internal static class EaSessionHost
         return false;
     }
 
-    /// <summary>Battlelog is told the launch worked only when the game really connected.</summary>
-    private static async Task WaitForGame(EaLsxServer lsx, Task completion)
+    /// <summary>Battlelog is told the launch worked only when the game is really up.</summary>
+    private static async Task WaitForGame(Task ready, Task completion, Task? bridge)
     {
-        if (await Task.WhenAny(lsx.GameConnected, completion, lsx.Completion) == lsx.GameConnected) return;
+        if (await Task.WhenAny(bridge is null ? [ready, completion] : [ready, completion, bridge]) == ready) return;
         if (completion.IsCompleted) await completion;
         throw new IOException("The EA game ended before it connected.");
     }
@@ -159,8 +170,9 @@ internal static class EaSessionHost
     /// A launcher or activation tool starts the game and exits. The game must appear within two minutes once the launcher is gone; a
     /// launcher still waiting on a first-run or elevation prompt keeps the session alive.
     /// </summary>
-    private static async Task Watch(IReadOnlyList<string> names, EaProcessOwnership ownership, Task launcherExited)
+    internal static async Task<EaGameExit> Watch(IReadOnlyList<string> names, EaProcessOwnership ownership, Task launcherExited, TaskCompletionSource appeared)
     {
+        using var game = new EaGameExitProbe();
         var started = Stopwatch.StartNew();
         var lastActive = TimeSpan.Zero;
         var seen = false;
@@ -169,15 +181,59 @@ internal static class EaSessionHost
             var active = false;
             foreach (var process in names.SelectMany(Process.GetProcessesByName))
             {
-                using (process) active = active || ownership.MayBeOwned(process.Id);
+                using (process)
+                {
+                    if (!ownership.MayBeOwned(process.Id)) continue;
+                    active = true;
+                    game.Follow(process.Id);
+                }
             }
             seen |= active;
+            if (active) appeared.TrySetResult();
             if (active || !launcherExited.IsCompleted) lastActive = started.Elapsed;
             var idle = started.Elapsed - lastActive;
-            if (seen && !active && idle >= TimeSpan.FromSeconds(5)) return;
+            if (seen && !active && idle >= TimeSpan.FromSeconds(5)) return game.Result;
             if (!seen && idle > s_startupLimit) throw new TimeoutException("The EA game did not start.");
             await Task.Delay(500);
         }
+    }
+
+    /// <param name="Code">Null when Windows did not let the helper read it.</param>
+    internal readonly record struct EaGameExit(int? Code, TimeSpan Lifetime)
+    {
+        private const int AccessViolation = unchecked((int)0xC0000005);
+        private static readonly TimeSpan s_joining = TimeSpan.FromMinutes(2);
+
+        /// <summary>A crash soon after the start, while the game is still joining; one in a running match comes later.</summary>
+        public bool CrashedEarly => Code == AccessViolation && Lifetime < s_joining;
+    }
+
+    /// <summary>Keeps a handle to the first game process, because its exit code is gone once every handle is closed.</summary>
+    private sealed class EaGameExitProbe : IDisposable
+    {
+        private Process? _process;
+
+        public void Follow(int id)
+        {
+            if (_process is not null) return;
+            try
+            {
+                _process = Process.GetProcessById(id);
+                _ = _process.SafeHandle;
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        }
+
+        public EaGameExit Result
+        {
+            get
+            {
+                try { return _process is { HasExited: true } ? new(_process.ExitCode, _process.ExitTime - _process.StartTime) : default; }
+                catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { return default; }
+            }
+        }
+
+        public void Dispose() => _process?.Dispose();
     }
 
     /// <summary>Console input reads synchronously and ignores tokens, so the read runs aside and only the wait is bounded.</summary>

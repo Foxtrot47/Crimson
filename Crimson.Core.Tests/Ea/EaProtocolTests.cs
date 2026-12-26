@@ -221,7 +221,7 @@ public sealed class EaProtocolTests
     }
 
     [Fact]
-    public async Task Battlefield_3_starts_its_campaign_although_its_package_names_no_launcher()
+    public async Task Battlefield_3_starts_its_campaign_and_joins_although_its_package_names_no_launcher()
     {
         await using var context = new EaTestContext();
         Directory.CreateDirectory(Path.Combine(context.GameRoot, "__Installer"));
@@ -235,6 +235,11 @@ public sealed class EaProtocolTests
         File.WriteAllText(Path.Combine(context.GameRoot, "bf3.exe"), "");
         var plan = EaLaunch.Resolve(offer, installed);
         Assert.Equal(("bf3.exe", "-webMode SPOFFLINE"), (Path.GetFileName(plan.Executable), plan.Arguments));
+
+        Assert.Throws<EaLaunchException>(() => EaLaunch.Resolve(offer, installed, "-webMode MP"));
+        File.WriteAllText(Path.Combine(context.GameRoot, "BF3WebHelper.exe"), "");
+        var join = EaLaunch.Resolve(offer, installed, "-webMode MP");
+        Assert.Equal(("BF3WebHelper.exe", "-webMode MP"), (Path.GetFileName(join.Executable), join.Arguments));
     }
 
     [Fact]

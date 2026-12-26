@@ -94,6 +94,31 @@ public sealed class EaBattlelogTests
     }
 
     [Fact]
+    public async Task Server_pings_reach_only_public_addresses()
+    {
+        var pinged = new List<string>();
+        await using var server = new EaBattlelogServer((_, _) => [Ready], (_, _) => Task.FromResult(true), 0)
+        {
+            Ping = address =>
+            {
+                lock (pinged) pinged.Add(address.ToString());
+                return Task.FromResult<long?>(address.ToString() == "8.8.8.8" ? 24 : null);
+            }
+        };
+        const string local = "127.0.0.1,10.1.2.3,172.16.0.1,192.168.1.1,169.254.1.1,100.64.0.1,::1,router";
+        var reply = await Send(server.Port, $"/ping/gameservers?ipAddrList={Uri.EscapeDataString("8.8.8.8,172.32.0.1," + local)}", HttpMethod.Post);
+        var times = reply.Body!.Value.EnumerateArray().ToDictionary(item => item.GetProperty("ip").GetString()!, item => item.GetProperty("time").GetInt32());
+        Assert.Equal((10, 24, -1, -1), (times.Count, times["8.8.8.8"], times["172.32.0.1"], times["192.168.1.1"]));
+        Assert.Equal(["172.32.0.1", "8.8.8.8"], pinged.Order(StringComparer.Ordinal));
+
+        var tooMany = string.Join(',', Enumerable.Range(1, 21).Select(last => "8.8.4." + last));
+        foreach (var list in new[] { "", local, tooMany })
+            Assert.Equal(HttpStatusCode.BadRequest,
+                (await Send(server.Port, $"/ping/gameservers?ipAddrList={Uri.EscapeDataString(list)}", HttpMethod.Post)).Status);
+        Assert.Equal(2, pinged.Count);
+    }
+
+    [Fact]
     public async Task A_stopped_bridge_frees_its_port_at_once()
     {
         var server = new EaBattlelogServer((_, _) => [Ready], (_, _) => Task.FromResult(true), 0);
@@ -129,6 +154,28 @@ public sealed class EaBattlelogTests
 
         await context.Auth.Logout();
         Assert.Equal(0, bridge.Port);
+    }
+
+    [Fact]
+    public async Task Battlelog_hears_of_the_expansions_in_the_Battlefield_3_folder_but_cannot_launch_them()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        var cached = await context.Catalog.Get();
+        await EaCatalogTests.WriteCache(context, cached with { Offers = [cached.Offers[0] with { ContentId = EaTitles.Bf3ContentId }] });
+        var catalog = new EaCatalog(context.Auth, context.Api, context.ProviderRoot, context.Protector);
+        var library = new EaLibrary(context.Auth, catalog, context.Installed, new Runtime(), Serilog.Core.Logger.None);
+        await using var bridge = new EaBattlelog(context.Auth, catalog, library, Serilog.Core.Logger.None, port: 0);
+        await library.GetLibraryData();
+        Directory.CreateDirectory(Path.Combine(context.GameRoot, "Data", "Win32", "Levels", "XP1_001"));
+        await context.Installed.Save(new EaInstalledGame
+        { OfferId = "test-offer", InstallPath = context.GameRoot, ManifestPath = "__Installer/installerdata.xml", Locale = "en_US" }, CancellationToken.None);
+
+        var offers = (await Send(bridge.Port, "/game/status?masterTitleId=50182")).Body!.Value.GetProperty("offers").EnumerateArray()
+            .Select(offer => (offer.GetProperty("offerId").GetString(), offer.GetProperty("contentType").GetString(), offer.GetProperty("state").GetString()));
+        Assert.Equal([("test-offer", "BASE_GAME", "INSTALLED"), ("OFB-EAST:41331", "PDLC", "INSTALLED")], offers);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await Send(bridge.Port, "/game/launch?offerIds=OFB-EAST:41331&cmdParams=-join", HttpMethod.Post)).Status);
     }
 
     [Fact]

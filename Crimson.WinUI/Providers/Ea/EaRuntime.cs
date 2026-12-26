@@ -19,7 +19,7 @@ public sealed class EaRuntime(EaClientSecrets client, ILogger log) : IEaRuntime
 {
     private static readonly TimeSpan s_startLimit = TimeSpan.FromSeconds(30);
 
-    /// <summary>A Battlelog launch counts as started once the game connects; the helper gives up on its own before this.</summary>
+    /// <summary>A Battlelog launch counts as started once the game itself is up; the helper gives up on its own before this.</summary>
     private static readonly TimeSpan s_connectLimit = TimeSpan.FromMinutes(3);
     internal const string HostArgument = "--ea-session-host";
     internal const string HostEventName = @"Local\Crimson.Ea.SessionHost";
@@ -108,6 +108,7 @@ public sealed class EaRuntime(EaClientSecrets client, ILogger log) : IEaRuntime
             EaHostFailure.Permission => UiStrings.EaLaunchAccessDenied,
             EaHostFailure.StartTimeout => UiStrings.UbisoftGameRegistrationTimedOut,
             EaHostFailure.Connection => UiStrings.UbisoftGameConnectionFailed,
+            EaHostFailure.Server => UiStrings.EaServerDidNotRespond,
             _ => UiStrings.EaLaunchFailed
         });
     }
@@ -134,7 +135,7 @@ public sealed class EaRuntime(EaClientSecrets client, ILogger log) : IEaRuntime
 }
 
 /// <summary>Why the session host failed, reported over its standard output.</summary>
-internal enum EaHostFailure { Generic, Conflict, Account, Network, License, Permission, StartTimeout, Connection }
+internal enum EaHostFailure { Generic, Conflict, Account, Network, License, Permission, StartTimeout, Connection, Server }
 
 /// <summary>
 /// The session host's line protocol on standard output: <c>ready</c>, <c>started</c> and <c>finished</c>, or

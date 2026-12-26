@@ -45,7 +45,25 @@ public enum EaMachineBinding
     AccessDrm
 }
 
-public sealed record EaBattlelogTitle(string MasterTitleId, string Launcher);
+public sealed record EaBattlelogTitle(string MasterTitleId, string Launcher)
+{
+    /// <summary>
+    /// The launcher stays to relay the game's status to Battlelog's page, and can outlive a game that never opens its status pipe.
+    /// </summary>
+    public bool LauncherOutlivesGame { get; init; }
+
+    /// <summary>
+    /// EA's servers often leave the server's host account out of a join. The game then crashes while connecting, also when EA's own app
+    /// started it.
+    /// </summary>
+    public bool ServersFailJoins { get; init; }
+
+    /// <summary>
+    /// Expansions that are part of the game's own package: the offer Battlelog knows each by, and one of its map folders. Battlelog
+    /// refuses servers whose rotation needs an expansion the player owns but does not have.
+    /// </summary>
+    public IReadOnlyList<(string OfferId, string MapFolder)> Expansions { get; init; } = [];
+}
 
 public static class EaTitles
 {
@@ -69,7 +87,20 @@ public static class EaTitles
             MachineBinding = EaMachineBinding.AccessDrm,
             Processes = ["bf3"],
             MenuExecutable = "bf3.exe",
-            MenuArguments = "-webMode SPOFFLINE"
+            MenuArguments = "-webMode SPOFFLINE",
+            Battlelog = new EaBattlelogTitle("50182", "BF3WebHelper.exe")
+            {
+                LauncherOutlivesGame = true,
+                ServersFailJoins = true,
+                Expansions =
+                [
+                    ("OFB-EAST:41331", "Data/Win32/Levels/XP1_001"), // Back to Karkand
+                    ("OFB-EAST:50631", "Data/Win32/Levels/XP2_Factory"), // Close Quarters
+                    ("OFB-EAST:51080", "Data/Win32/Levels/XP3_Alborz"), // Armored Kill
+                    ("OFB-EAST:55172", "Data/Win32/Levels/XP4_FD"), // Aftermath
+                    ("OFB-EAST:109546437", "Data/Win32/Levels/XP5_001") // End Game
+                ]
+            }
         },
         new(Bf4ContentId)
         {

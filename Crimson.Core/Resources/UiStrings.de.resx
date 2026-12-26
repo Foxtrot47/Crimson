@@ -1382,6 +1382,14 @@
     <value>Verbinde dein EA-Konto erneut und starte dann das Spiel.</value>
     <comment>EA launch account error.</comment>
   </data>
+  <data name="EaMultiplayerUnreliable" xml:space="preserve">
+    <value>Der Mehrspielermodus funktioniert wegen Problemen mit den EA-Servern möglicherweise nicht.</value>
+    <comment>EA multiplayer warning.</comment>
+  </data>
+  <data name="EaServerDidNotRespond" xml:space="preserve">
+    <value>Der Server hat nicht geantwortet, daher wurde das Spiel beendet. Das Problem liegt bei den EA-Servern. Versuche es erneut oder wähle einen anderen Server.</value>
+    <comment>EA server join failure.</comment>
+  </data>
   <data name="EaServiceUnreachable" xml:space="preserve">
     <value>EA ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.</value>
     <comment>EA launch network error.</comment>

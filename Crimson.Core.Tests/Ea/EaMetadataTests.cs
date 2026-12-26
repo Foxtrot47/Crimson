@@ -28,6 +28,21 @@ public sealed class EaMetadataTests
         Assert.Equal(startable, details.LaunchNotice is null);
     }
 
+    [Theory]
+    [InlineData(EaTitles.Bf3ContentId, true)]
+    [InlineData(EaTitles.Bf4ContentId, false)]
+    [InlineData("unsupported", false)]
+    public async Task Only_games_whose_servers_fail_joins_warn_about_multiplayer(string contentId, bool warns)
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        var cached = await context.Catalog.Get();
+        await EaCatalogTests.WriteCache(context, cached with { Offers = [cached.Offers[0] with { ContentId = contentId }] });
+        var library = Library(context, new EaCatalog(context.Auth, context.Api, context.ProviderRoot, context.Protector));
+        await library.GetLibraryData();
+        Assert.Equal(warns, library.GetGameDetails(EaTestContext.App)!.ServiceNotice is not null);
+    }
+
     [Fact]
     public async Task Public_metadata_populates_library_and_details_and_survives_restart_offline()
     {

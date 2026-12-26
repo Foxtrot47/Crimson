@@ -343,6 +343,13 @@
                     </Grid>
                 </Border>
 
+                <InfoBar
+                    IsClosable="False"
+                    IsOpen="True"
+                    Message="{x:Bind ViewModel.ServiceNotice, Mode=OneWay}"
+                    Severity="Warning"
+                    Visibility="{x:Bind ViewModel.HasServiceNotice, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+
                 <StackPanel
                     Spacing="12"
                     Visibility="{x:Bind ViewModel.HasScreenshots, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">

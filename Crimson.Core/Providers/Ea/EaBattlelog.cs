@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -80,7 +81,12 @@ public sealed class EaBattlelog : IAsyncDisposable
             (offerIds.Count == 0 || offerIds.Contains(game.Offer.OfferId)))
         .Select(game => new EaBattlelogOffer(game.Offer.OfferId, game.Offer.ContentId, game.Offer.Title,
             _library.GetGameDetails(AppName(game.Offer.OfferId))?.InstalledVersion ?? "",
-            game.Game.CanLaunch, _library.IsRunning(AppName(game.Offer.OfferId)))).ToArray();
+            game.Game.CanLaunch, _library.IsRunning(AppName(game.Offer.OfferId)))
+        {
+            Expansions = game.Game.LocalAppState is { } installed
+                ? game.Title.Expansions.Where(expansion => Directory.Exists(Path.Combine(installed.InstallPath, expansion.MapFolder)))
+                    .Select(expansion => expansion.OfferId).ToArray() : []
+        }).ToArray();
 
     private Task<bool> Launch(string offerId, string parameters) => _library.LaunchFromBattlelog(AppName(offerId), parameters);
     private static string AppName(string offerId) => new GameId(EaLauncherProvider.ProviderId, offerId).ToString();
@@ -93,7 +99,11 @@ public sealed class EaBattlelog : IAsyncDisposable
     }
 }
 
-internal sealed record EaBattlelogOffer(string OfferId, string ContentId, string Title, string Version, bool CanLaunch, bool Running);
+internal sealed record EaBattlelogOffer(string OfferId, string ContentId, string Title, string Version, bool CanLaunch, bool Running)
+{
+    /// <summary>Offers of the expansions installed with the game. They are reported, but never launched.</summary>
+    public IReadOnlyList<string> Expansions { get; init; } = [];
+}
 
 /// <summary>The loopback HTTP service itself: one request per connection.</summary>
 internal sealed class EaBattlelogServer : IAsyncDisposable
@@ -101,12 +111,17 @@ internal sealed class EaBattlelogServer : IAsyncDisposable
     private const string Origin = "https://battlelog.battlefield.com";
     private const string CompatibilityVersion = "13.809.0.6322";
     private const int MaximumClients = 16;
+    private const int MaximumPings = 20; // what Battlelog sends at once
     private const int MaximumHeaderBytes = 32 * 1024;
     internal const int MaximumTargetLength = 16 * 1024;
     private static readonly TimeSpan s_requestTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan s_pingTimeout = TimeSpan.FromSeconds(1);
 
     /// <summary>How long a status request waits for a pending launch; Battlelog asks again.</summary>
     internal TimeSpan StatusWait { get; init; } = TimeSpan.FromSeconds(25);
+
+    /// <summary>Round trip in milliseconds, or null when the server did not answer.</summary>
+    internal Func<IPAddress, Task<long?>> Ping { get; init; } = SendPing;
 
     private readonly Func<string, IReadOnlyCollection<string>, IReadOnlyList<EaBattlelogOffer>> _offers;
     private readonly Func<string, string, Task<bool>> _launch;
@@ -214,6 +229,7 @@ internal sealed class EaBattlelogServer : IAsyncDisposable
             ("GET", _) when request.Path.StartsWith(statusPath, StringComparison.Ordinal) => await LaunchStatus(request.Path[statusPath.Length..]),
             ("GET", _) => (404, Error("NOT_FOUND")),
             ("POST", "/game/launch") => BeginLaunch(query.GetValueOrDefault("offerIds", ""), query.GetValueOrDefault("cmdParams", "")),
+            ("POST", "/ping/gameservers") => await PingServers(query.GetValueOrDefault("ipAddrList", "")),
             _ => (405, Error("METHOD_NOT_ALLOWED"))
         };
     }
@@ -227,19 +243,66 @@ internal sealed class EaBattlelogServer : IAsyncDisposable
         if (offers.Count == 0) return (404, Error("OFFERS_NOT_FOUND"));
         return (200, json =>
         {
+            json.WriteStartObject();
             json.WriteStartArray("offers");
-            foreach (var offer in offers) Write(json, offer);
+            foreach (var offer in offers)
+            {
+                Write(json, offer, "BASE_GAME");
+                foreach (var expansion in offer.Expansions) Write(json, offer with { OfferId = expansion, ContentId = "", Running = false }, "PDLC");
+            }
+            json.WriteEndArray();
+            json.WriteEndObject();
+        });
+    }
+
+    /// <summary>Battlelog sorts servers and picks matches by these times, and retries the ones that come back negative.</summary>
+    private async Task<(int, Action<Utf8JsonWriter>)> PingServers(string list)
+    {
+        var servers = list.Split(',', StringSplitOptions.RemoveEmptyEntries);
+        var addresses = servers.Select(server => IPAddress.TryParse(server, out var address) && IsPublic(address) ? address : null).ToArray();
+        if (servers.Length > MaximumPings || addresses.All(address => address is null)) return (400, Error("NO_VALID_ADDRESSES"));
+        var times = await Task.WhenAll(addresses.Select(address => address is null ? Task.FromResult<long?>(null) : Ping(address)));
+        return (200, json =>
+        {
+            json.WriteStartArray();
+            foreach (var (server, time) in servers.Zip(times))
+            {
+                json.WriteStartObject();
+                json.WriteString("ip", server);
+                json.WriteNumber("time", time ?? -1);
+                json.WriteEndObject();
+            }
             json.WriteEndArray();
         });
     }
 
-    private static void Write(Utf8JsonWriter json, EaBattlelogOffer offer)
+    /// <summary>A web page must not be able to probe this computer or its local network.</summary>
+    private static bool IsPublic(IPAddress address) => address.AddressFamily == AddressFamily.InterNetwork && address.GetAddressBytes() switch
+    {
+        [0 or 10 or 127 or >= 224, ..] or [169, 254, ..] or [192, 168, ..] => false,
+        [172, var second, ..] => second is < 16 or > 31,
+        [100, var second, ..] => second is < 64 or > 127,
+        _ => true
+    };
+
+    private static async Task<long?> SendPing(IPAddress address)
+    {
+        try
+        {
+            using var ping = new Ping();
+            var reply = await ping.SendPingAsync(address, s_pingTimeout);
+            return reply.Status == IPStatus.Success ? reply.RoundtripTime : null;
+        }
+        catch (PingException) { return null; }
+    }
+
+    private static void Write(Utf8JsonWriter json, EaBattlelogOffer offer, string contentType)
     {
         json.WriteStartObject();
         json.WriteString("offerId", offer.OfferId);
         json.WriteString("contentId", offer.ContentId);
         json.WriteString("displayName", offer.Title);
-        json.WriteString("contentType", "BASE_GAME");
+        json.WriteString("contentType", contentType);
         json.WriteString("state", offer.CanLaunch ? "INSTALLED" : "UNKNOWN");
         json.WriteString("playState", !offer.CanLaunch ? "NOT_PLAYABLE" : offer.Running ? "PLAYING" : "READY_TO_PLAY");
         json.WriteString("updateAvailable", "false");
@@ -281,7 +344,12 @@ internal sealed class EaBattlelogServer : IAsyncDisposable
     }
 
     private static Action<Utf8JsonWriter> Error(string code) => Text("error", code);
-    private static Action<Utf8JsonWriter> Text(string name, string value) => json => json.WriteString(name, value);
+    private static Action<Utf8JsonWriter> Text(string name, string value) => json =>
+    {
+        json.WriteStartObject();
+        json.WriteString(name, value);
+        json.WriteEndObject();
+    };
 
     private static byte[] Response(int status, Action<Utf8JsonWriter>? body, bool trusted)
     {
@@ -289,9 +357,7 @@ internal sealed class EaBattlelogServer : IAsyncDisposable
         if (body is not null)
         {
             using var json = new Utf8JsonWriter(content);
-            json.WriteStartObject();
             body(json);
-            json.WriteEndObject();
         }
         var header = new StringBuilder().Append("HTTP/1.1 ").Append(status).Append(' ').Append((HttpStatusCode)status)
             .Append("\r\nContent-Type: text/plain\r\nCache-Control: no-cache\r\nConnection: close\r\nContent-Length: ").Append(content.Length);

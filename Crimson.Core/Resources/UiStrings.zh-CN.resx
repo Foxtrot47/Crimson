@@ -1382,6 +1382,14 @@
     <value>请重新连接你的 EA 帐户，然后启动游戏。</value>
     <comment>EA launch account error.</comment>
   </data>
+  <data name="EaMultiplayerUnreliable" xml:space="preserve">
+    <value>由于 EA 服务器问题，多人游戏可能无法使用。</value>
+    <comment>EA multiplayer warning.</comment>
+  </data>
+  <data name="EaServerDidNotRespond" xml:space="preserve">
+    <value>服务器没有响应，游戏已关闭。这是 EA 服务器的问题。请重新加入或选择其他服务器。</value>
+    <comment>EA server join failure.</comment>
+  </data>
   <data name="EaServiceUnreachable" xml:space="preserve">
     <value>无法连接 EA。请检查网络连接后重试。</value>
     <comment>EA launch network error.</comment>

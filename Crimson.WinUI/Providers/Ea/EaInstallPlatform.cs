@@ -98,7 +98,7 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
         .Where(name => !name.HasMultipleElements && name.GetSingleElementType().Value == OrganizationOid)
         .Select(name => name.GetSingleElementValue()).ToArray() is ["Electronic Arts" or "Electronic Arts, Inc." or "Electronic Arts Inc."];
 
-    private static string TouchupArguments(EaManifest manifest, EaInstalledGame installed, ActionType action)
+    internal static string TouchupArguments(EaManifest manifest, EaInstalledGame installed, ActionType action)
     {
         var template = action switch
         {
@@ -107,7 +107,8 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
             _ => manifest.Touchup.InstallArguments
         };
         if (string.IsNullOrEmpty(template)) template = manifest.Touchup.InstallArguments;
-        var arguments = template.Replace("{locale}", manifest.ResolveLocale(installed.Locale), StringComparison.Ordinal)
+        var arguments = string.Join(' ', [template, .. manifest.SetupOptions])
+            .Replace("{locale}", manifest.ResolveLocale(installed.Locale), StringComparison.Ordinal)
             .Replace("{installLocation}", installed.InstallPath, StringComparison.Ordinal);
         if (arguments.Contains('{') || arguments.Contains('}')) throw new InvalidDataException("Unsupported EA touchup arguments.");
         return arguments;

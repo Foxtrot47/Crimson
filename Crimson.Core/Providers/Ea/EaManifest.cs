@@ -22,6 +22,8 @@ public sealed class EaManifest
     public required IReadOnlyList<string> Locales { get; init; }
     public required IReadOnlyList<EaManifestLauncher> Launchers { get; init; }
     public required EaTouchup Touchup { get; init; }
+    /// <summary>Setup arguments for extra components, such as PunkBuster. Setup leaves out a component whose argument is missing.</summary>
+    public IReadOnlyList<string> SetupOptions { get; init; } = [];
     /// <summary>Files that belong to a language: any other language leaves them out.</summary>
     private IReadOnlyDictionary<string, string[]> LocaleFilters { get; init; } = new Dictionary<string, string[]>();
     /// <summary>Files a language leaves out, which is how packages from before DiP 4.0 describe the same thing.</summary>
@@ -56,7 +58,9 @@ public sealed class EaManifest
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
                 LocaleExclusions = ReadLocalePaths(locales, "exclude"),
                 Launchers = ReadLaunchers(root),
-                Touchup = ReadTouchup(Child(root, "executable"))
+                Touchup = ReadTouchup(Child(root, "executable")),
+                SetupOptions = locales.SelectMany(node => Children(node, "optinstall")).Select(node => (string?)node.Attribute("optFlag"))
+                    .OfType<string>().Where(option => option.Length > 0).Distinct(StringComparer.Ordinal).ToArray()
             },
             _ => throw new InvalidDataException("The package has no supported EA installation manifest.")
         };

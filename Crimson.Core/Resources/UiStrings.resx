@@ -1735,6 +1735,14 @@
     <value>Connect your EA account again, then start the game.</value>
     <comment>Used by: Crimson.WinUI/Providers/Ea/EaRuntime.cs; launch error: the EA session expired or the signed-in account changed while starting the game.</comment>
   </data>
+  <data name="EaMultiplayerUnreliable" xml:space="preserve">
+    <value>Multiplayer might not work because of problems with EA's servers.</value>
+    <comment>Used by: Crimson.Core/Providers/Ea/EaLibrary.cs; warning card on the game page.</comment>
+  </data>
+  <data name="EaServerDidNotRespond" xml:space="preserve">
+    <value>The server didn't respond, so the game closed. This is a problem with EA's servers. Try joining again or pick another server.</value>
+    <comment>Used by: Crimson.WinUI/Providers/Ea/EaRuntime.cs; the game crashed while joining a server from Battlelog.</comment>
+  </data>
   <data name="EaServiceUnreachable" xml:space="preserve">
     <value>EA could not be reached. Check your connection and try again.</value>
     <comment>Used by: Crimson.WinUI/Providers/Ea/EaRuntime.cs; launch error: EA's services did not respond while starting the game.</comment>
