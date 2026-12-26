@@ -145,49 +145,6 @@ internal sealed class UbisoftReconnectingSource(UbisoftContentConnector connecto
     }
 }
 
-/// <summary>Stops workers between slices while paused; in-flight slices finish.</summary>
-internal sealed class UbisoftPauseGate
-{
-    private readonly object _sync = new();
-    private TaskCompletionSource _open = CreateOpen();
-
-    internal bool IsPaused { get; private set; }
-
-    internal void Pause()
-    {
-        lock (_sync)
-        {
-            if (IsPaused) return;
-            IsPaused = true;
-            _open = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        }
-    }
-
-    internal void Resume()
-    {
-        lock (_sync)
-        {
-            if (!IsPaused) return;
-            IsPaused = false;
-            _open.TrySetResult();
-        }
-    }
-
-    internal Task WaitAsync(CancellationToken ct)
-    {
-        Task open;
-        lock (_sync) open = _open.Task;
-        return open.IsCompleted ? Task.CompletedTask : open.WaitAsync(ct);
-    }
-
-    private static TaskCompletionSource CreateOpen()
-    {
-        var source = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        source.SetResult();
-        return source;
-    }
-}
-
 /// <summary>
 /// Resume state of one transfer in <c>&lt;install&gt;/.Crimson/ubisoft-progress.json</c>: finished files and the
 /// finished slices of files still in progress, for one manifest. <see cref="Fresh"/> marks a first install, whose
@@ -333,7 +290,7 @@ internal sealed class UbisoftDownloadEngine(
     IUbisoftCdn cdn,
     UbisoftCompression compression,
     bool isCompressed,
-    UbisoftPauseGate pause,
+    PauseGate pause,
     ILogger log)
 {
     internal const int SignBatch = 64;
@@ -778,7 +735,7 @@ internal static class UbisoftFileVerifier
     /// whose SHA-1 differs. <paramref name="hashed"/> receives each file's size once checked.
     /// </summary>
     internal static async Task<IReadOnlyList<UbisoftManifestFile>> FindDamagedAsync(string root,
-        IReadOnlyList<UbisoftManifestFile> files, Action<long> hashed, UbisoftPauseGate pause, CancellationToken ct)
+        IReadOnlyList<UbisoftManifestFile> files, Action<long> hashed, PauseGate pause, CancellationToken ct)
     {
         var damaged = new ConcurrentBag<UbisoftManifestFile>();
         await Parallel.ForEachAsync(files, new ParallelOptions { MaxDegreeOfParallelism = Parallelism, CancellationToken = ct },
