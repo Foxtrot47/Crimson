@@ -149,10 +149,15 @@ internal sealed class EaTestContext : IAsyncDisposable
             return MetadataResponse is not null ? await MetadataResponse(request, ct) :
                 Json(new { data = new { gameHubCollection = new { items = Array.Empty<object>() } } });
         }
+        if (query.Contains("JitUrlRequest") && DownloadRefused)
+            return Json(new { data = new { jitUrl = (object?)null }, errors = new[] { new { message = "past its fulfillment date", extensions = new { code = "FORBIDDEN" } } } });
         if (query.Contains("JitUrlRequest"))
             return Json(new { data = new { jitUrl = new { url = "https://download.dm.origin.com/synthetic.zip", archiveSize = Package.Length } } });
         throw new InvalidOperationException("Unexpected synthetic EA API request.");
     }
+
+    /// <summary>Answers download requests the way EA does for an owned offer it no longer delivers.</summary>
+    internal bool DownloadRefused { get; set; }
 
     internal async Task<OperationSnapshot> Run(InstallItem item)
     {
@@ -213,7 +218,8 @@ internal sealed class EaTestContext : IAsyncDisposable
     {
         internal int Setups;
         internal Func<Task>? OnSetup;
-        public Task<IReadOnlyList<string>> FindInstallFolders(CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
+        internal IReadOnlyList<string> InstallFolders { get; set; } = [];
+        public Task<IReadOnlyList<string>> FindInstallFolders(CancellationToken ct) => Task.FromResult(InstallFolders);
         public Task RunTouchup(EaManifest manifest, EaInstalledGame installed, ActionType action, CancellationToken ct)
         {
             Setups++;

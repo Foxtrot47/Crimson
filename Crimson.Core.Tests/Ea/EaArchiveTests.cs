@@ -22,6 +22,36 @@ public sealed class EaArchiveTests
         Assert.DoesNotContain("patch.eapatch", files);
     }
 
+    [Fact]
+    public void Pre_DiP_manifests_list_what_each_language_leaves_out()
+    {
+        var manifest = EaManifest.Parse("""
+            <game gameVersion="1.6.0.1" manifestVersion="2.1">
+              <contentIDs><contentID>70619</contentID><contentID>71067</contentID></contentIDs>
+              <metadata>
+                <localeInfo locale="en_US"><title>Game</title><exclude>/Data/Loc/fr.*</exclude></localeInfo>
+                <localeInfo locale="fr_FR"><title>Jeu</title><exclude>/Data/Loc/en.*</exclude></localeInfo>
+              </metadata>
+              <executable><filePath>/__Installer/touchup.exe</filePath><parameters>install -locale {locale}</parameters></executable>
+            </game>
+            """);
+        using var zip = new ZipArchive(new MemoryStream(EaTestContext.Zip(new Dictionary<string, byte[]>
+        { ["game.exe"] = [1], ["Data/Loc/en.sb"] = [2], ["Data/Loc/fr.sb"] = [3] })));
+        Assert.Equal(["game.exe", "Data/Loc/fr.sb"], manifest.SelectFiles(zip, "fr-FR").Select(entry => entry.FullName));
+        Assert.Equal(("1.6.0.1", "/__Installer/touchup.exe", "install -locale {locale}"),
+            (manifest.Version, manifest.Touchup.FilePath, manifest.Touchup.InstallArguments));
+        Assert.Equal(["en_US", "fr_FR"], manifest.Locales);
+        Assert.True(manifest.BelongsTo(EaTestContext.Offer with { ContentId = "71067" }));
+    }
+
+    [Theory]
+    [InlineData("1019521", true)]
+    [InlineData("1019521_oa", true)]
+    [InlineData("1019521_beta", false)]
+    [InlineData("", false)]
+    public void Trial_offers_use_the_full_games_package(string contentId, bool belongs) =>
+        Assert.Equal(belongs, EaManifest.Parse(EaTestContext.Manifest).BelongsTo(EaTestContext.Offer with { ContentId = contentId }));
+
     [Theory]
     [InlineData("en-GB", "en_GB")]
     [InlineData("zh-HK", "zh_TW")]
@@ -87,7 +117,7 @@ public sealed class EaArchiveTests
             return Task.FromResult(descriptor with { Uri = new Uri("https://download.dm.origin.com/new.zip") });
         }, CancellationToken.None))
         using (var archive = new EaArchive(stream, EaTestContext.Offer))
-            Assert.Equal(EaLaunch.MohpaContentId, Assert.Single(archive.Manifest.ContentIds));
+            Assert.Equal("1019521", Assert.Single(archive.Manifest.ContentIds));
         Assert.Equal(1, renewals);
 
         context.CdnResponse = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(context.Package) };
@@ -107,7 +137,7 @@ public sealed class EaArchiveTests
         using (var stream = new EaRangeStream(context.Cdn, descriptor, _ => Task.FromResult(descriptor), CancellationToken.None)
                { RetryDelay = TimeSpan.Zero })
         using (var archive = new EaArchive(stream, EaTestContext.Offer))
-            Assert.Equal(EaLaunch.MohpaContentId, Assert.Single(archive.Manifest.ContentIds));
+            Assert.Equal("1019521", Assert.Single(archive.Manifest.ContentIds));
         Assert.Equal(2, context.RangeRequests);
 
         context.CdnResponse = request => Stalled(request, context.Package.Length);
@@ -132,6 +162,205 @@ public sealed class EaArchiveTests
         { RequestTimeout = Timeout.InfiniteTimeSpan, RetryDelay = TimeSpan.Zero };
         Assert.ThrowsAny<OperationCanceledException>(() => stream.Read(new byte[1]));
         Assert.Equal(1, context.RangeRequests);
+    }
+
+    [Fact]
+    public async Task A_transfer_reads_ahead_in_parallel_and_delivers_the_bytes_in_order()
+    {
+        var bytes = RandomBytes(40);
+        using var cdn = new Cdn(bytes) { Delay = TimeSpan.FromMilliseconds(20) };
+        var reported = 0L;
+        using var stream = cdn.Open(transferred: count => Interlocked.Add(ref reported, count));
+        stream.BeginTransfer();
+        Assert.Equal(bytes, await ReadToEnd(stream));
+        Assert.InRange(cdn.MostAtOnce, 8, EaRangeStream.Concurrency);
+        Assert.Equal((41, (long)bytes.Length), (cdn.Requests, reported));
+    }
+
+    [Fact]
+    public void Listing_a_package_and_jumping_between_files_fetch_only_what_is_read()
+    {
+        using var cdn = new Cdn(RandomBytes(40));
+        using var stream = cdn.Open();
+        stream.ReadExactly(new byte[2 * 1024 * 1024]);
+        Assert.Equal(2, cdn.Requests);
+        stream.BeginTransfer();
+        foreach (var block in new[] { 10, 20, 30 })
+        {
+            stream.Position = block * 1024 * 1024;
+            stream.ReadExactly(new byte[10]);
+        }
+        Assert.Equal(5, cdn.Requests);
+    }
+
+    [Fact]
+    public async Task A_large_file_after_a_jump_is_fetched_at_full_speed_from_its_first_block()
+    {
+        using var cdn = new Cdn(RandomBytes(100)) { StallFromBlock = 0 };
+        var stream = cdn.Open();
+        stream.BeginTransfer();
+        stream.Position = 20 * 1024 * 1024;
+        stream.Expect(50 * 1024 * 1024);
+        var reading = Task.Run(() => stream.ReadByte());
+        await WaitUntil(() => cdn.Active == EaRangeStream.Concurrency);
+        stream.Dispose();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reading);
+    }
+
+    [Fact]
+    public async Task A_slow_block_or_a_busy_reader_does_not_hold_up_the_other_connections()
+    {
+        var release = new TaskCompletionSource();
+        var bytes = RandomBytes(100);
+        // The first block after the read-ahead has reached its full size, so everything behind it is already allowed.
+        using var cdn = new Cdn(bytes) { SlowBlock = 70, Release = release.Task };
+        using var stream = cdn.Open();
+        stream.BeginTransfer();
+        var reading = ReadToEnd(stream);
+        // The reader is stuck on block 70, and one connection with it; the other fifteen fetch the rest of the package.
+        await WaitUntil(() => cdn.Requests == 101 && cdn.Active == 1);
+        Assert.False(reading.IsCompleted);
+        release.SetResult();
+        Assert.Equal(bytes, await reading);
+
+        using var idle = new Cdn(bytes);
+        using var unread = idle.Open();
+        unread.BeginTransfer();
+        await Task.Run(() => unread.ReadExactly(new byte[10 * 1024 * 1024]));
+        // Nobody reads on, yet the buffer fills up and stops at its limit.
+        await WaitUntil(() => idle.Requests == 9 + EaRangeStream.TransferBlocks && idle.Active == 0);
+    }
+
+    [Fact]
+    public async Task Pausing_stops_new_requests_until_it_resumes()
+    {
+        var bytes = RandomBytes(100);
+        var pause = new PauseGate();
+        using var cdn = new Cdn(bytes) { Delay = TimeSpan.FromMilliseconds(10) };
+        using var stream = cdn.Open(pause: pause);
+        stream.BeginTransfer();
+        await Task.Run(() => stream.ReadExactly(new byte[7 * 1024 * 1024]));
+        pause.Pause();
+        await WaitUntil(() => cdn.Active == 0);
+        await Task.Delay(100);
+        var requests = cdn.Requests;
+        var rest = ReadToEnd(stream);
+        await Task.Delay(100);
+        Assert.Equal(requests, cdn.Requests);
+        pause.Resume();
+        Assert.Equal(bytes[(7 * 1024 * 1024)..], await rest);
+    }
+
+    private static async Task WaitUntil(Func<bool> condition)
+    {
+        for (var wait = 0; wait < 500 && !condition(); wait++) await Task.Delay(10);
+        Assert.True(condition());
+    }
+
+    [Fact]
+    public async Task Requests_refused_together_renew_the_url_once()
+    {
+        var bytes = RandomBytes(30);
+        using var cdn = new Cdn(bytes) { Delay = TimeSpan.FromMilliseconds(20), ExpireAfter = 20 };
+        using var stream = cdn.Open();
+        stream.BeginTransfer();
+        Assert.Equal(bytes, await ReadToEnd(stream));
+        Assert.Equal(1, cdn.Renewals);
+    }
+
+    [Fact]
+    public async Task Closing_the_package_stops_the_requests_in_flight()
+    {
+        using var cdn = new Cdn(RandomBytes(40)) { StallFromBlock = 7 };
+        var stream = cdn.Open();
+        stream.BeginTransfer();
+        stream.ReadExactly(new byte[7 * 1024 * 1024]);
+        await WaitUntil(() => cdn.Active > 0);
+        stream.Dispose();
+        await WaitUntil(() => cdn.Active == 0);
+    }
+
+    [Fact]
+    public void A_slow_download_that_keeps_moving_does_not_time_out()
+    {
+        using var cdn = new Cdn(RandomBytes(0)) { Trickle = TimeSpan.FromMilliseconds(100) };
+        using var stream = cdn.Open(timeout: TimeSpan.FromMilliseconds(600));
+        stream.ReadExactly(new byte[cdn.Bytes.Length]);
+        Assert.Equal(1, cdn.Requests);
+    }
+
+    private static byte[] RandomBytes(int mebibytes)
+    {
+        var bytes = new byte[mebibytes * 1024 * 1024 + 123];
+        new Random(7).NextBytes(bytes);
+        return bytes;
+    }
+
+    private static Task<byte[]> ReadToEnd(Stream stream) => Task.Run(() =>
+    {
+        using var output = new MemoryStream();
+        stream.CopyTo(output);
+        return output.ToArray();
+    });
+
+    /// <summary>Serves ranges of one package asynchronously and watches how many are requested at once.</summary>
+    private sealed class Cdn(byte[] bytes) : HttpMessageHandler
+    {
+        private readonly object _sync = new();
+        internal byte[] Bytes => bytes;
+        internal TimeSpan Delay { get; init; }
+        /// <summary>This block and the ones after it are never answered. Parallel requests arrive in any order, so counting them would not do.</summary>
+        internal int StallFromBlock { get; init; } = int.MaxValue;
+        /// <summary>Requests after this many are refused until the URL is renewed.</summary>
+        internal int ExpireAfter { get; init; } = int.MaxValue;
+        /// <summary>Block that is answered only after <see cref="Release"/>.</summary>
+        internal int SlowBlock { get; init; } = -1;
+        internal Task Release { get; init; } = Task.CompletedTask;
+        /// <summary>Delay before each of ten parts of a response body.</summary>
+        internal TimeSpan? Trickle { get; init; }
+        internal int Requests;
+        internal int Active;
+        internal int MostAtOnce;
+        internal int Renewals;
+
+        internal EaRangeStream Open(Action<int>? transferred = null, TimeSpan? timeout = null, PauseGate? pause = null)
+        {
+            var descriptor = new EaDownloadDescriptor(new Uri("https://download.dm.origin.com/old.zip"), bytes.Length);
+            return new EaRangeStream(new HttpClient(this, disposeHandler: false), descriptor, _ =>
+            {
+                Interlocked.Increment(ref Renewals);
+                return Task.FromResult(descriptor with { Uri = new Uri("https://download.dm.origin.com/new.zip") });
+            }, CancellationToken.None, transferred, pause: pause) { RetryDelay = TimeSpan.Zero, RequestTimeout = timeout ?? TimeSpan.FromSeconds(30) };
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            int number;
+            lock (_sync) { number = ++Requests; MostAtOnce = Math.Max(MostAtOnce, ++Active); }
+            try
+            {
+                var from = request.Headers.Range!.Ranges.Single().From;
+                await Task.Delay(from >= StallFromBlock * 1024L * 1024 ? Timeout.InfiniteTimeSpan : Delay, ct);
+                if (from == SlowBlock * 1024L * 1024) await Release.WaitAsync(ct);
+                if (number > ExpireAfter && request.RequestUri!.AbsolutePath == "/old.zip") return new HttpResponseMessage(HttpStatusCode.Forbidden);
+                var response = EaTestContext.Range(request, bytes);
+                if (Trickle is not { } pause) return response;
+                var range = response.Content.Headers.ContentRange;
+                response.Content = new StreamContent(new TricklingStream(await response.Content.ReadAsByteArrayAsync(ct), pause));
+                response.Content.Headers.ContentRange = range;
+                return response;
+            }
+            finally { lock (_sync) Active--; }
+        }
+    }
+
+    private sealed class TricklingStream(byte[] bytes, TimeSpan pause) : MemoryStream(bytes)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(pause, cancellationToken);
+            return Read(buffer.Span[..Math.Min(buffer.Length, (int)Length / 10 + 1)]);
+        }
     }
 
     private static HttpResponseMessage Stalled(HttpRequestMessage request, long length)

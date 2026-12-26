@@ -1703,6 +1703,10 @@
     <value>EA game registration and prerequisites require administrator approval. Repair the game to retry setup.</value>
     <comment>EA signed Touchup elevation notice and pending-setup error.</comment>
   </data>
+  <data name="EaNoLongerOffersThisGameForDownload" xml:space="preserve">
+    <value>EA no longer offers this game for download.</value>
+    <comment>EA install: EA refuses a download address for an owned offer, such as a replaced pre-order.</comment>
+  </data>
   <data name="EaFolderNotEmpty" xml:space="preserve">
     <value>Choose an empty folder for a new EA installation, or import the existing game.</value>
     <comment>EA fresh install refused to overwrite a nonempty directory.</comment>

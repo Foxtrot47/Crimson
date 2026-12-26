@@ -168,6 +168,8 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
             await EaFile.WriteAtomic(PendingPath, JsonSerializer.Serialize(PendingOperation.From(job), EaJsonContext.Default.PendingOperation),
                 job.Cancellation.Token);
             Publish(job.Item);
+            // A restored job can stay paused for hours; it must not hold a thread meanwhile.
+            await job.Pause.WaitAsync(job.Cancellation.Token);
             Check(job);
             if (_isRunning(job.Item.AppName)) throw new EaLaunchException(UiStrings.FinishOperationsBeforePlaying);
             SetPhase(job, OperationPhase.Preparing);
@@ -188,7 +190,7 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         {
             // Timeouts and dropped connections are failures the user can retry, never a silent cancellation.
             _log.Warning("EA installation operation failed ({ErrorType})", error.GetType().Name);
-            job.Item.Failure = job.AccountChanged ? AccountChangedFailure() : Failure(error);
+            job.Item.Failure = job.AccountChanged ? AccountChangedFailure() : OperationFailureClassifier.Classify(error);
             Finish(job, ActionStatus.Failed);
         }
     }
@@ -243,8 +245,8 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         job.Item.Location = root;
         PrepareRoot(root, job.Item.Action, isRecorded: installed is not null);
         using var archive = await OpenArchive(offer, ct,
-            bytes => { job.Item.DownloadedSizeMiB += bytes / MiB; job.Item.TransferRates.RecordDownload(bytes); Progress(job); },
-            () => Check(job));
+            bytes => RecordDownload(job.Item, bytes),
+            () => Check(job), job.Pause);
         var transfer = SelectPackage(job, archive, offer.OfferId, root, installed);
         // An import is recorded only once it finishes: one that stops early can simply be started again.
         if (transfer.IsImport) await RequireInstalledManifest(root, offer, ct);
@@ -365,7 +367,7 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         var created = false;
         try
         {
-            using (var source = transfer.Entries[index].Open())
+            using (var source = transfer.Archive.Open(transfer.Entries[index]))
             using (var destination = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 created = true;
@@ -657,8 +659,7 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
     }
     private static async Task RequireInstalledManifest(string folder, EaOffer offer, CancellationToken ct)
     {
-        if (await ReadInstalledManifest(folder, offer.ManifestPath, ct) is not { } manifest ||
-            !manifest.ContentIds.Contains(offer.ContentId, StringComparer.Ordinal))
+        if (await ReadInstalledManifest(folder, offer.ManifestPath, ct) is not { } manifest || !manifest.BelongsTo(offer))
             throw new InvalidDataException("The selected folder does not contain this EA game.");
     }
     private void RequireExclusiveFolder(string root, string offerId)
@@ -681,12 +682,13 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
             ReportSecondaryFailure(item, OperationFailureClassifier.Classify(error));
         }
     }
-    private async Task<EaArchive> OpenArchive(EaOffer offer, CancellationToken ct, Action<int>? transferred = null, Action? wait = null)
+    private async Task<EaArchive> OpenArchive(EaOffer offer, CancellationToken ct, Action<int>? transferred = null, Action? wait = null,
+        PauseGate? pause = null)
     {
         var descriptor = await _api.GetDownload(await _auth.RequireSession(ct), offer.OfferId, ct);
         var (timeout, delay) = (CdnRequestTimeout, CdnRetryDelay);
         return await Task.Run(() => new EaArchive(new EaRangeStream(_cdn, descriptor,
-            async token => await _api.GetDownload(await _auth.RequireSession(token), offer.OfferId, token), ct, transferred, wait)
+            async token => await _api.GetDownload(await _auth.RequireSession(token), offer.OfferId, token), ct, transferred, wait, pause)
         { RequestTimeout = timeout, RetryDelay = delay }, offer), ct);
     }
     /// <summary>
@@ -741,6 +743,8 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         var result = new List<ImportCandidate>();
         foreach (var folder in await _platform.FindInstallFolders(cancellationToken))
         {
+            // Another offer of the same game, such as its trial, matches a folder that is already recorded.
+            if (_store.Games.Any(game => EaPaths.Overlap(Path.TrimEndingDirectorySeparator(folder), game.InstallPath))) continue;
             // Offers almost always share one manifest path, so each folder's manifest is read and parsed once.
             var manifests = new Dictionary<string, EaManifest?>(StringComparer.OrdinalIgnoreCase);
             foreach (var offer in catalog.Offers.Where(offer => offer.CanInstall && _store.Find(offer.OfferId) is null))
@@ -751,7 +755,7 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
                     catch (Exception error) when (error is not OperationCanceledException) { manifest = null; }
                     manifests[offer.ManifestPath] = manifest;
                 }
-                if (manifest?.ContentIds.Contains(offer.ContentId, StringComparer.Ordinal) == true)
+                if (manifest?.BelongsTo(offer) == true)
                     result.Add(new ImportCandidate(new GameId("ea", offer.OfferId).ToString(), offer.Title, folder));
             }
         }
@@ -765,7 +769,7 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
             await RequireInstalledManifest(installPath, offer, cancellationToken);
             return null;
         }
-        catch (Exception error) when (error is not OperationCanceledException) { return Failure(error); }
+        catch (Exception error) when (error is not OperationCanceledException) { return OperationFailureClassifier.Classify(error); }
     }
 
     public void PauseInstall()
@@ -775,7 +779,7 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         {
             if (_current is not { Finished: false } job || job.Item.Status is not (ActionStatus.Processing or ActionStatus.OnGoing) ||
                 job.Item.Phase is not (OperationPhase.Transferring or OperationPhase.Verifying)) return;
-            job.Resume.Reset();
+            job.Pause.Pause();
             job.Item.Status = ActionStatus.Paused;
             item = job.Item;
             item.TransferRates.SetTransferring(false);
@@ -792,7 +796,7 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
             job.Item.Status = ActionStatus.Processing;
             item = job.Item;
             item.TransferRates.SetTransferring(item.Phase == OperationPhase.Transferring);
-            job.Resume.Set();
+            job.Pause.Resume();
         }
         Publish(item);
     }
@@ -875,7 +879,7 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
             CreateStartMenuShortcut = failed.CreateStartMenuShortcut
         });
     }
-    public void ReportPreparationFailure(string appName, ActionType action, Exception exception) => ReportPreparationFailure(appName, action, Failure(exception));
+    public void ReportPreparationFailure(string appName, ActionType action, Exception exception) => ReportPreparationFailure(appName, action, OperationFailureClassifier.Classify(exception));
     public void ReportPreparationFailure(string appName, ActionType action, OperationFailure failure)
     {
         EaLauncherProvider.NativeId(appName);
@@ -888,12 +892,11 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         Notify(OperationError, OperationSnapshot.From(install) with { Failure = failure });
         Publish(install);
     }
-    private static OperationFailure Failure(Exception error) => error is EaOperationException ea ? ea.Failure : OperationFailureClassifier.Classify(error);
     private static OperationFailure AccountChangedFailure() => new(OperationFailureKind.Unknown, "ea_account_changed",
         UiStrings.TheOperationStoppedUnexpectedly, UiStrings.Format(UiStrings.SignInToStoreFormat, "EA"), true);
     private void Check(Job job)
     {
-        job.Resume.Wait(job.Cancellation.Token);
+        job.Pause.WaitAsync(job.Cancellation.Token).GetAwaiter().GetResult();
         job.Cancellation.Token.ThrowIfCancellationRequested();
         if (_auth.Generation != job.Generation || _auth.Session?.Identity.UserId != job.Owner)
         {
@@ -907,11 +910,17 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         {
             if (job.Item.Phase == phase) return;
             job.Item.Phase = phase;
-            if (phase == OperationPhase.Finalizing) job.Resume.Set();
-            if (!job.UserCancelled) job.Item.Status = job.Resume.IsSet ? ActionStatus.Processing : ActionStatus.Paused;
-            job.Item.TransferRates.SetTransferring(phase == OperationPhase.Transferring && job.Resume.IsSet && !job.UserCancelled);
+            if (phase == OperationPhase.Finalizing) job.Pause.Resume();
+            if (!job.UserCancelled) job.Item.Status = job.Pause.IsPaused ? ActionStatus.Paused : ActionStatus.Processing;
+            job.Item.TransferRates.SetTransferring(phase == OperationPhase.Transferring && !job.Pause.IsPaused && !job.UserCancelled);
         }
         Publish(job.Item);
+    }
+    /// <summary>Called from every connection as its bytes arrive.</summary>
+    private void RecordDownload(InstallItem item, int bytes)
+    {
+        item.TransferRates.RecordDownload(bytes);
+        lock (_sync) item.DownloadedSizeMiB += bytes / MiB;
     }
     private void SampleRates(InstallItem item)
     {
@@ -976,13 +985,20 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         internal InstallItem ToItem() => new(AppName, Action, Location)
         { MoveLocation = MoveLocation!, Languages = Languages, CreateDesktopShortcut = DesktopShortcut, CreateStartMenuShortcut = StartMenuShortcut };
     }
-    internal sealed class Job(InstallItem item, string owner, int generation, bool paused) : IDisposable
+    internal sealed class Job : IDisposable
     {
-        public InstallItem Item { get; } = item;
-        public string Owner { get; } = owner;
-        public int Generation { get; } = generation;
+        public Job(InstallItem item, string owner, int generation, bool paused)
+        {
+            Item = item;
+            Owner = owner;
+            Generation = generation;
+            if (paused) Pause.Pause();
+        }
+        public InstallItem Item { get; }
+        public string Owner { get; }
+        public int Generation { get; }
         public CancellationTokenSource Cancellation { get; } = new();
-        public ManualResetEventSlim Resume { get; } = new(!paused);
+        public PauseGate Pause { get; } = new();
         public Stopwatch Clock { get; } = Stopwatch.StartNew();
         public TimeSpan LastProgress { get; set; }
         public long CompletedBytes { get; set; }
@@ -991,7 +1007,7 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         /// <summary>Only a user's cancel ends the job as Cancelled.</summary>
         public bool UserCancelled { get; set; }
         public bool AccountChanged { get; set; }
-        public void Dispose() { Cancellation.Dispose(); Resume.Dispose(); }
+        public void Dispose() => Cancellation.Dispose();
     }
     /// <summary>One package operation: the files it compares or writes, and the ownership established so far.</summary>
     private sealed class PackageTransfer(Job job, EaArchive archive, IReadOnlyList<EaInstalledFile> previousFiles)

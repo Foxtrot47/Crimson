@@ -22,38 +22,69 @@ public sealed class EaManifest
     public required IReadOnlyList<string> Locales { get; init; }
     public required IReadOnlyList<EaManifestLauncher> Launchers { get; init; }
     public required EaTouchup Touchup { get; init; }
+    /// <summary>Files that belong to a language: any other language leaves them out.</summary>
     private IReadOnlyDictionary<string, string[]> LocaleFilters { get; init; } = new Dictionary<string, string[]>();
+    /// <summary>Files a language leaves out, which is how packages from before DiP 4.0 describe the same thing.</summary>
+    private IReadOnlyDictionary<string, string[]> LocaleExclusions { get; init; } = new Dictionary<string, string[]>();
+
+    public bool BelongsTo(EaOffer offer) =>
+        ContentIds.Contains(offer.ContentId, StringComparer.Ordinal) || ContentIds.Contains(offer.PackageContentId, StringComparer.Ordinal);
 
     public static EaManifest Parse(string xml)
     {
         using var reader = XmlReader.Create(new StringReader(xml),
             new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = MaximumBytes });
         var root = XDocument.Load(reader).Root;
-        if (root?.Name.LocalName != "DiPManifest" || Child(root, "installMetaData") is not { } metadata)
-            throw new InvalidDataException("The package has no DiP installation manifest.");
-        var filters = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
-        foreach (var group in Children(Child(metadata, "localeFilters"), "includes"))
+        return root?.Name.LocalName switch
         {
-            if ((string?)group.Attribute("locale") is not { Length: > 0 } locale) continue;
-            filters[locale] = Children(group, "include").Select(node => node.Value.Trim()).Where(value => value.Length > 0).ToArray();
-        }
-        var touchup = Child(root, "touchup");
-        return new EaManifest
-        {
-            Version = (string?)Child(Child(root, "buildMetaData"), "gameVersion")?.Attribute("version") ?? "",
-            ContentIds = Children(Child(root, "contentIDs"), "contentID").Select(node => node.Value.Trim()).ToArray(),
-            Locales = Text(metadata, "locales").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
-            LocaleFilters = filters,
-            Launchers = Children(Child(root, "runtime"), "launcher").Select(node => new EaManifestLauncher(
-                (string?)node.Attribute("uid") ?? "",
-                Children(node, "name").FirstOrDefault(name => (string?)name.Attribute("locale") == "en_US")?.Value ??
-                    Children(node, "name").FirstOrDefault()?.Value ?? "",
-                Text(node, "filePath"), Text(node, "parameters"), True(Text(node, "executeElevated")), True(Text(node, "trial")))).ToArray(),
-            Touchup = new EaTouchup(Text(touchup, "filePath"), Text(touchup, "parameters"),
-                Text(touchup, "updateParameters"), Text(touchup, "repairParameters"))
+            "DiPManifest" when Child(root, "installMetaData") is { } metadata => new EaManifest
+            {
+                Version = (string?)Child(Child(root, "buildMetaData"), "gameVersion")?.Attribute("version") ?? "",
+                ContentIds = ReadContentIds(root),
+                Locales = Text(metadata, "locales").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                LocaleFilters = ReadLocalePaths(Children(Child(metadata, "localeFilters"), "includes"), "include"),
+                Launchers = ReadLaunchers(root),
+                Touchup = ReadTouchup(Child(root, "touchup"))
+            },
+            // Manifest versions 2.x and 3.0, which older games such as Battlefield 3 still ship.
+            "game" when Children(Child(root, "metadata"), "localeInfo").ToArray() is var locales => new EaManifest
+            {
+                Version = (string?)root.Attribute("gameVersion") ?? "",
+                ContentIds = ReadContentIds(root),
+                Locales = locales.Select(node => (string?)node.Attribute("locale")).OfType<string>().Where(locale => locale.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                LocaleExclusions = ReadLocalePaths(locales, "exclude"),
+                Launchers = ReadLaunchers(root),
+                Touchup = ReadTouchup(Child(root, "executable"))
+            },
+            _ => throw new InvalidDataException("The package has no supported EA installation manifest.")
         };
     }
+
+    private static string[] ReadContentIds(XElement root) =>
+        Children(Child(root, "contentIDs"), "contentID").Select(node => node.Value.Trim()).ToArray();
+
+    private static Dictionary<string, string[]> ReadLocalePaths(IEnumerable<XElement> groups, string name)
+    {
+        var paths = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in groups)
+        {
+            if ((string?)group.Attribute("locale") is not { Length: > 0 } locale) continue;
+            paths[locale] = Children(group, name).Select(node => node.Value.Trim()).Where(value => value.Length > 0).ToArray();
+        }
+        return paths;
+    }
+
+    private static EaManifestLauncher[] ReadLaunchers(XElement root) =>
+        Children(Child(root, "runtime"), "launcher").Select(node => new EaManifestLauncher(
+            (string?)node.Attribute("uid") ?? "",
+            Children(node, "name").FirstOrDefault(name => (string?)name.Attribute("locale") == "en_US")?.Value ??
+                Children(node, "name").FirstOrDefault()?.Value ?? "",
+            Text(node, "filePath"), Text(node, "parameters"), True(Text(node, "executeElevated")), True(Text(node, "trial")))).ToArray();
+
+    private static EaTouchup ReadTouchup(XElement? node) =>
+        new(Text(node, "filePath"), Text(node, "parameters"), Text(node, "updateParameters"), Text(node, "repairParameters"));
 
     public string ResolveLocale(string requested)
     {
@@ -96,6 +127,7 @@ public sealed class EaManifest
     /// <summary>Files no locale filter names are shared by every language.</summary>
     private bool AppliesTo(string path, string locale)
     {
+        if (LocaleExclusions.TryGetValue(locale, out var excluded) && excluded.Any(pattern => Matches(path, pattern))) return false;
         var languages = LocaleFilters.Where(pair => pair.Value.Any(pattern => Matches(path, pattern))).Select(pair => pair.Key).ToArray();
         return languages.Length == 0 || languages.Contains(locale, StringComparer.OrdinalIgnoreCase);
     }

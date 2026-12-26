@@ -1350,6 +1350,10 @@
     <value>El registro y los requisitos del juego de EA necesitan permiso de administrador. Repara el juego para volver a intentar la configuración.</value>
     <comment>EA setup elevation.</comment>
   </data>
+  <data name="EaNoLongerOffersThisGameForDownload" xml:space="preserve">
+    <value>EA ya no ofrece este juego para descargar.</value>
+    <comment>EA install: offer withdrawn from download.</comment>
+  </data>
   <data name="EaFolderNotEmpty" xml:space="preserve">
     <value>Elige una carpeta vacía para una nueva instalación de EA o importa el juego existente.</value>
     <comment>EA nonempty install folder.</comment>

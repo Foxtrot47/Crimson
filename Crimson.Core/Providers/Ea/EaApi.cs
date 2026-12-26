@@ -8,6 +8,8 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Crimson.Models;
+using Crimson.Resources;
 
 namespace Crimson.Providers.Ea;
 
@@ -45,6 +47,8 @@ public sealed record EaOffer
     public EaGameMetadata? Metadata { get; init; }
     public bool Downloadable { get; init; }
     public bool IsBaseGame => DisplayType is "FullGame" or "Game Only";
+    /// <summary>Trial and EA Play offers mark their content ID with <c>_oa</c> but download the full game's package.</summary>
+    public string PackageContentId => ContentId.EndsWith("_oa", StringComparison.Ordinal) ? ContentId[..^3] : ContentId;
     public bool CanInstall => IsBaseGame && Downloadable &&
         (Platform is "PC" or "PCWIN" or "Windows") && (PackageType is "DownloadInPlace" or "DiP" or "DIP" or "Download-in-Place");
 }
@@ -251,7 +255,14 @@ public sealed class EaApi(HttpClient http)
 
     public async Task<EaDownloadDescriptor> GetDownload(EaSession session, string offerId, CancellationToken ct)
     {
-        var data = await GraphQl(session.Tokens.AccessToken, DownloadQuery, writer => writer.WriteString("offerId", offerId), ct);
+        JsonElement data;
+        try { data = await GraphQl(session.Tokens.AccessToken, DownloadQuery, writer => writer.WriteString("offerId", offerId), ct); }
+        catch (EaApiException error) when (error.StatusCode == HttpStatusCode.Forbidden)
+        {
+            // Owned but withdrawn, such as a pre-order offer that a later one replaced.
+            throw new EaOperationException(new OperationFailure(OperationFailureKind.Manifest, "ea_not_downloadable",
+                UiStrings.EaNoLongerOffersThisGameForDownload, UiStrings.PleaseTryAgain, false));
+        }
         var raw = Object(data, "jitUrl");
         if (!Uri.TryCreate(Text(raw, "url"), UriKind.Absolute, out var uri) ||
             !EaContentPolicy.IsDownloadUri(uri) || !raw.TryGetProperty("archiveSize", out var size) ||
@@ -297,7 +308,7 @@ public sealed class EaApi(HttpClient http)
         using var json = await ReadJson(response, ct);
         if (json.RootElement.TryGetProperty("errors", out var errors) &&
             errors.ValueKind is not JsonValueKind.Null && (errors.ValueKind != JsonValueKind.Array || errors.GetArrayLength() != 0))
-            throw new InvalidDataException("EA returned a GraphQL error.");
+            throw IsForbidden(errors) ? new EaApiException(HttpStatusCode.Forbidden) : new InvalidDataException("EA returned a GraphQL error.");
         if (!json.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("EA returned no GraphQL data.");
         return data.Clone();
@@ -309,6 +320,9 @@ public sealed class EaApi(HttpClient http)
         try { return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct); }
         catch (HttpRequestException) { throw new HttpRequestException("The EA service could not be reached."); }
     }
+
+    private static bool IsForbidden(JsonElement errors) => errors.ValueKind == JsonValueKind.Array &&
+        errors.EnumerateArray().Any(error => Text(Object(error, "extensions"), "code") == "FORBIDDEN");
 
     private static async Task<JsonDocument> ReadJson(HttpResponseMessage response, CancellationToken ct)
     {

@@ -1350,6 +1350,10 @@
     <value>La registrazione e i prerequisiti del gioco EA richiedono l'approvazione dell'amministratore. Ripara il gioco per riprovare la configurazione.</value>
     <comment>EA setup elevation.</comment>
   </data>
+  <data name="EaNoLongerOffersThisGameForDownload" xml:space="preserve">
+    <value>EA non offre più questo gioco per il download.</value>
+    <comment>EA install: offer withdrawn from download.</comment>
+  </data>
   <data name="EaFolderNotEmpty" xml:space="preserve">
     <value>Scegli una cartella vuota per una nuova installazione EA oppure importa il gioco esistente.</value>
     <comment>EA nonempty install folder.</comment>

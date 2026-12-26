@@ -1350,6 +1350,10 @@
     <value>EA 游戏注册和必需组件需要管理员批准。请修复游戏以重新运行安装设置。</value>
     <comment>EA setup elevation.</comment>
   </data>
+  <data name="EaNoLongerOffersThisGameForDownload" xml:space="preserve">
+    <value>EA 已不再提供此游戏的下载。</value>
+    <comment>EA install: offer withdrawn from download.</comment>
+  </data>
   <data name="EaFolderNotEmpty" xml:space="preserve">
     <value>请为新的 EA 游戏安装选择一个空文件夹，或导入现有游戏。</value>
     <comment>EA nonempty install folder.</comment>

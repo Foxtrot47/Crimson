@@ -9,24 +9,43 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Crimson.Core;
 
 namespace Crimson.Providers.Ea;
 
+/// <summary>
+/// A package on EA's CDN as a seekable stream. During a transfer, workers fetch the blocks ahead of the reader and take the next one
+/// as soon as they finish one, so neither unpacking nor a single slow block holds up the other connections. Finished blocks wait in
+/// memory until the reader has passed them.
+/// </summary>
 internal sealed class EaRangeStream(
     HttpClient http, EaDownloadDescriptor descriptor, Func<CancellationToken, Task<EaDownloadDescriptor>> renew,
-    CancellationToken ct, Action<int>? transferred = null, Action? waitForResume = null) : Stream
+    CancellationToken ct, Action<int>? transferred = null, Action? waitForResume = null, PauseGate? pause = null) : Stream
 {
     private const int BlockSize = 1024 * 1024;
     private const int Attempts = 3;
+    internal const int Concurrency = 16;
+    /// <summary>Blocks kept in memory during a transfer: requested, or finished and not read yet.</summary>
+    internal const int TransferBlocks = 64;
+    private const int CachedMetadataBlocks = 16;
+    /// <summary>What reading the package's directory and manifest may cost; a transfer has no limit.</summary>
+    private const long MaximumMetadataBytes = 64L * 1024 * 1024;
     internal static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(60);
     internal static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromSeconds(1);
-    private readonly Dictionary<long, byte[]> _blocks = [];
+    private readonly object _sync = new();
+    private readonly Dictionary<long, Block> _blocks = [];
+    private readonly Queue<Block> _pending = [];
+    private int _workers;
+    private readonly SemaphoreSlim _renewal = new(1, 1);
     private readonly long _length = descriptor.ArchiveSize;
-    private EaDownloadDescriptor _descriptor = descriptor;
+    private volatile EaDownloadDescriptor _descriptor = descriptor;
     private long _position;
-    private long _fetched;
-    public long MaximumBytes { get; set; } = 64L * 1024 * 1024;
-    /// <summary>Covers the whole request, body included, so a stalled CDN cannot hang the job.</summary>
+    private long _requested;
+    private long _currentBlock = -1;
+    private int _readAhead;
+    private long _expected;
+    private bool _transferring;
+    /// <summary>How long a request may go without receiving anything, so a stalled CDN cannot hang the job.</summary>
     internal TimeSpan RequestTimeout { get; init; } = DefaultRequestTimeout;
     internal TimeSpan RetryDelay { get; init; } = DefaultRetryDelay;
     public override bool CanRead => true;
@@ -46,19 +65,7 @@ internal sealed class EaRangeStream(
         {
             ct.ThrowIfCancellationRequested();
             waitForResume?.Invoke();
-            var index = _position / BlockSize;
-            if (!_blocks.TryGetValue(index, out var block))
-            {
-                var start = index * BlockSize;
-                var end = Math.Min(Length, start + BlockSize) - 1;
-                if (end - start + 1 > MaximumBytes - _fetched)
-                    throw new InvalidDataException("EA package metadata exceeds the read limit.");
-                block = Fetch(start, end).GetAwaiter().GetResult();
-                _fetched += block.Length;
-                transferred?.Invoke(block.Length);
-                if (_blocks.Count >= 16) _blocks.Remove(_blocks.Keys.First());
-                _blocks[index] = block;
-            }
+            var block = GetBlock(_position / BlockSize);
             var within = (int)(_position % BlockSize);
             var take = Math.Min(count - read, block.Length - within);
             block.AsSpan(within, take).CopyTo(buffer[read..]);
@@ -68,40 +75,151 @@ internal sealed class EaRangeStream(
         return read;
     }
 
-    private async Task<byte[]> Fetch(long start, long end)
+    /// <summary>Switches from reading the package's directory to downloading its files.</summary>
+    public void BeginTransfer() => _transferring = true;
+
+    /// <summary>Announces how much will be read from wherever the reader goes next.</summary>
+    public void Expect(long bytes) => _expected = bytes;
+
+    private byte[] GetBlock(long index)
+    {
+        Block block;
+        lock (_sync)
+        {
+            if (index != _currentBlock) MoveTo(index);
+            block = _blocks[index];
+        }
+        try { return block.Source.Task.GetAwaiter().GetResult(); }
+        catch
+        {
+            lock (_sync) _blocks.Remove(index);
+            _currentBlock = -1;
+            throw;
+        }
+    }
+
+    private void MoveTo(long index)
+    {
+        // Fetching only the announced file after a jump, and more once reading goes on past it, keeps the repair of a few small
+        // files from downloading what lies between them.
+        var continues = index == _currentBlock + 1 || _blocks.ContainsKey(index);
+        var wanted = continues ? _readAhead * 4 + 3 : _expected / BlockSize;
+        _readAhead = _transferring ? (int)Math.Min(TransferBlocks - 1, wanted) : 0;
+        Evict(index);
+        for (var next = index; next <= index + _readAhead && next * BlockSize < Length; next++)
+            if (!_blocks.ContainsKey(next)) Enqueue(next);
+        _currentBlock = index;
+    }
+
+    private void Evict(long index)
+    {
+        if (!_transferring)
+        {
+            if (_blocks.Count >= CachedMetadataBlocks && !_blocks.ContainsKey(index)) _blocks.Remove(_blocks.Keys.First());
+            return;
+        }
+        foreach (var (key, block) in _blocks)
+        {
+            if (key >= index && key < index + TransferBlocks) continue;
+            // After a jump the connections are needed elsewhere.
+            block.Cancellation.Cancel();
+            _blocks.Remove(key);
+        }
+    }
+
+    private void Enqueue(long index)
+    {
+        var start = index * BlockSize;
+        var end = Math.Min(Length, start + BlockSize) - 1;
+        if (!_transferring && end - start + 1 > MaximumMetadataBytes - _requested)
+            throw new InvalidDataException("EA package metadata exceeds the read limit.");
+        _requested += end - start + 1;
+        var block = new Block(start, end);
+        _blocks[index] = block;
+        _pending.Enqueue(block);
+        if (_workers >= Concurrency) return;
+        _workers++;
+        _ = Task.Run(Work, CancellationToken.None);
+    }
+
+    private async Task Work()
+    {
+        while (TakePending() is { } block)
+        {
+            try
+            {
+                using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, block.Cancellation.Token);
+                if (pause is not null) await pause.WaitAsync(stop.Token).ConfigureAwait(false);
+                block.Source.SetResult(await Fetch(block.Start, block.End, stop.Token).ConfigureAwait(false));
+            }
+            catch (OperationCanceledException) { block.Source.SetCanceled(CancellationToken.None); }
+            catch (Exception error)
+            {
+                block.Source.SetException(error);
+                // A block that is never read must not surface its failure as an unobserved exception.
+                _ = block.Source.Task.Exception;
+            }
+        }
+    }
+
+    /// <summary>The next block in package order, or null when the calling worker is no longer needed.</summary>
+    private Block? TakePending()
+    {
+        lock (_sync)
+        {
+            while (_pending.TryDequeue(out var block))
+                if (!block.Cancellation.IsCancellationRequested) return block;
+            _workers--;
+            return null;
+        }
+    }
+
+    private async Task<byte[]> Fetch(long start, long end, CancellationToken token)
     {
         var renewed = false;
         for (var attempt = 1; ; attempt++)
         {
-            if (!EaContentPolicy.IsDownloadUri(_descriptor.Uri)) throw new InvalidDataException("Untrusted EA download destination.");
+            var current = _descriptor;
+            if (!EaContentPolicy.IsDownloadUri(current.Uri)) throw new InvalidDataException("Untrusted EA download destination.");
             byte[]? bytes;
-            try
-            {
-                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                deadline.CancelAfter(RequestTimeout);
-                bytes = await Request(start, end, deadline.Token).ConfigureAwait(false);
-            }
-            catch (Exception error) when (!ct.IsCancellationRequested && error is HttpRequestException or IOException or OperationCanceledException)
+            try { bytes = await Request(current.Uri, start, end, token).ConfigureAwait(false); }
+            catch (Exception error) when (!token.IsCancellationRequested && error is HttpRequestException or IOException or OperationCanceledException)
             {
                 // A deadline or dropped connection is a network failure, never the caller's cancellation. The inner
                 // exception is dropped because its message can carry the signed download URL.
                 if (attempt >= Attempts) throw new HttpRequestException("The EA package could not be downloaded.");
-                await Task.Delay(RetryDelay * attempt, ct).ConfigureAwait(false);
+                await Task.Delay(RetryDelay * attempt, token).ConfigureAwait(false);
                 continue;
             }
             if (bytes is not null) return bytes;
             if (renewed) throw new HttpRequestException("The EA package URL could not be renewed.");
             renewed = true;
             attempt--;
-            _descriptor = await renew(ct).ConfigureAwait(false);
-            if (_descriptor.ArchiveSize != Length) throw new InvalidDataException("The EA package changed during download.");
+            await Renew(current, token).ConfigureAwait(false);
         }
     }
 
-    /// <summary>The requested range, or null when the signed URL was refused and must be renewed.</summary>
-    private async Task<byte[]?> Request(long start, long end, CancellationToken token)
+    /// <summary>Requests in flight are refused together when the signed URL expires; the first one renews it for all.</summary>
+    private async Task Renew(EaDownloadDescriptor refused, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, _descriptor.Uri);
+        await _renewal.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (!ReferenceEquals(_descriptor, refused)) return;
+            var renewed = await renew(token).ConfigureAwait(false);
+            if (renewed.ArchiveSize != Length) throw new InvalidDataException("The EA package changed during download.");
+            _descriptor = renewed;
+        }
+        finally { _renewal.Release(); }
+    }
+
+    /// <summary>The requested range, or null when the signed URL was refused and must be renewed.</summary>
+    private async Task<byte[]?> Request(Uri uri, long start, long end, CancellationToken cancellation)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        deadline.CancelAfter(RequestTimeout);
+        var token = deadline.Token;
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
         request.Headers.Range = new RangeHeaderValue(start, end);
         request.Headers.TryAddWithoutValidation("Accept-Encoding", "identity");
         request.Headers.TryAddWithoutValidation("User-Agent", EaApi.UserAgent);
@@ -114,7 +232,16 @@ internal sealed class EaRangeStream(
             throw new InvalidDataException("The EA CDN returned an invalid byte range.");
         var bytes = new byte[checked((int)(end - start + 1))];
         await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-        await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+        for (var received = 0; received < bytes.Length;)
+        {
+            var read = await stream.ReadAsync(bytes.AsMemory(received), token).ConfigureAwait(false);
+            if (read == 0) throw new EndOfStreamException();
+            received += read;
+            // Blocks of parallel requests land in bursts, so the transfer rate needs the bytes as they arrive.
+            transferred?.Invoke(read);
+            // Parallel requests share the line, so a slow one is fine as long as it keeps moving.
+            deadline.CancelAfter(RequestTimeout);
+        }
         var extra = new byte[1];
         if (await stream.ReadAsync(extra, token).ConfigureAwait(false) != 0)
             throw new InvalidDataException("The EA CDN returned too many bytes.");
@@ -139,6 +266,25 @@ internal sealed class EaRangeStream(
     public override void Flush() { }
     public override void SetLength(long value) => throw new NotSupportedException();
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+    /// <summary>Stops the requests still in flight.</summary>
+    protected override void Dispose(bool disposing)
+    {
+        lock (_sync)
+        {
+            foreach (var block in _blocks.Values) block.Cancellation.Cancel();
+            _blocks.Clear();
+        }
+        base.Dispose(disposing);
+    }
+
+    private sealed class Block(long start, long end)
+    {
+        public long Start { get; } = start;
+        public long End { get; } = end;
+        public TaskCompletionSource<byte[]> Source { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public CancellationTokenSource Cancellation { get; } = new();
+    }
 }
 
 /// <summary>Archive directory metadata that outlives the archive stream.</summary>
@@ -165,14 +311,20 @@ internal sealed class EaArchive : IDisposable
             using var buffer = new MemoryStream();
             CopyChecked(source, buffer, entry, CancellationToken.None);
             Manifest = EaManifest.Parse(Encoding.UTF8.GetString(buffer.ToArray()).TrimStart('\uFEFF'));
-            if (!string.IsNullOrEmpty(offer.ContentId) && !Manifest.ContentIds.Contains(offer.ContentId, StringComparer.Ordinal))
+            if (!string.IsNullOrEmpty(offer.ContentId) && !Manifest.BelongsTo(offer))
                 throw new InvalidDataException("The EA package belongs to a different game.");
             ManifestPath = path;
         }
         catch { Zip.Dispose(); stream.Dispose(); throw; }
     }
 
-    public void EnableTransfer() => _stream.MaximumBytes = long.MaxValue;
+    public void EnableTransfer() => _stream.BeginTransfer();
+
+    public Stream Open(ZipArchiveEntry entry)
+    {
+        _stream.Expect(entry.CompressedLength);
+        return entry.Open();
+    }
 
     internal static void CopyChecked(Stream input, Stream output, ZipArchiveEntry entry, CancellationToken ct,
         Action<int>? progress = null, Action? waitForResume = null)

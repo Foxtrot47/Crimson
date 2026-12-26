@@ -259,6 +259,23 @@ public sealed class EaInstallerTests
     }
 
     [Fact]
+    public async Task A_trial_installation_is_found_until_its_folder_is_recorded()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        await WriteOutdatedGame(context.GameRoot);
+        context.InstallPlatform.InstallFolders = [context.GameRoot];
+        Directory.CreateDirectory(Path.Combine(context.ProviderRoot, "library"));
+        await EaCatalogTests.WriteCache(context, new EaCatalogSnapshot("test-user", DateTimeOffset.UtcNow,
+            [EaTestContext.Offer with { ContentId = EaTestContext.Offer.ContentId + "_oa" }]));
+        Assert.Equal(EaTestContext.App, Assert.Single(await context.Installer.DiscoverImportCandidates()).AppName);
+
+        await context.Installed.Save(new EaInstalledGame
+        { OfferId = "full-game", InstallPath = context.GameRoot, ManifestPath = "__Installer/installerdata.xml", Locale = "en_US" }, CancellationToken.None);
+        Assert.Empty(await context.Installer.DiscoverImportCandidates());
+    }
+
+    [Fact]
     public async Task An_interrupted_operation_is_restored_after_a_late_sign_in()
     {
         await using var context = new EaTestContext();
@@ -484,7 +501,8 @@ public sealed class EaInstallerTests
             new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot))).Status);
         Assert.True(delayed);
         var samples = last!.TransferHistory!;
-        Assert.InRange(samples.Count, 2, samples[^1].Seconds + 1);
+        // One more than the seconds counted allows for a late timer; sampling with the progress updates would give several times that.
+        Assert.InRange(samples.Count, 2, samples[^1].Seconds + 2);
     }
 
     private static void CancelDuringSetup(EaTestContext context, Action? beforeCancel = null) =>
@@ -579,6 +597,18 @@ public sealed class EaInstallerTests
         };
         foreach (var (path, contents) in files) entries[path] = Encoding.UTF8.GetBytes(contents);
         return EaTestContext.Zip(entries);
+    }
+
+    [Fact]
+    public async Task An_offer_EA_no_longer_delivers_says_so_instead_of_blaming_the_package()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        context.DownloadRefused = true;
+        var dialog = await Assert.ThrowsAnyAsync<Exception>(() => context.Installer.GetInstallLanguages(EaTestContext.App));
+        Assert.Equal("ea_not_downloadable", OperationFailureClassifier.Classify(dialog).Code);
+        var install = await context.Run(new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot));
+        Assert.Equal((ActionStatus.Failed, "ea_not_downloadable"), (install.Status, install.Failure?.Code));
     }
 
     [Fact]

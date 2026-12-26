@@ -1350,6 +1350,10 @@
     <value>EA ゲームの登録と必要なコンポーネントの設定には管理者の承認が必要です。ゲームを修復して設定を再試行してください。</value>
     <comment>EA setup elevation.</comment>
   </data>
+  <data name="EaNoLongerOffersThisGameForDownload" xml:space="preserve">
+    <value>EA はこのゲームのダウンロード提供を終了しました。</value>
+    <comment>EA install: offer withdrawn from download.</comment>
+  </data>
   <data name="EaFolderNotEmpty" xml:space="preserve">
     <value>新しい EA ゲームのインストールには空のフォルダーを選択するか、既存のゲームをインポートしてください。</value>
     <comment>EA nonempty install folder.</comment>

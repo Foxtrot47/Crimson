@@ -1350,6 +1350,10 @@
     <value>Die EA-Spielregistrierung und Voraussetzungen benötigen Administratorrechte. Repariere das Spiel, um die Einrichtung erneut zu versuchen.</value>
     <comment>EA setup elevation.</comment>
   </data>
+  <data name="EaNoLongerOffersThisGameForDownload" xml:space="preserve">
+    <value>EA bietet dieses Spiel nicht mehr zum Herunterladen an.</value>
+    <comment>EA install: offer withdrawn from download.</comment>
+  </data>
   <data name="EaFolderNotEmpty" xml:space="preserve">
     <value>Wähle für eine neue EA-Installation einen leeren Ordner oder importiere das vorhandene Spiel.</value>
     <comment>EA nonempty install folder.</comment>

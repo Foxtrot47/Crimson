@@ -4,17 +4,21 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
 using Crimson.Core;
 using Crimson.Models;
 using Crimson.Resources;
 using Microsoft.Win32;
+using Serilog;
 
 namespace Crimson.Providers.Ea;
 
-public sealed class EaInstallPlatform(ElevationNotice elevation) : IEaInstallPlatform
+public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : IEaInstallPlatform
 {
+    private const string OrganizationOid = "2.5.4.10";
+
     public Task<IReadOnlyList<string>> FindInstallFolders(CancellationToken ct) => Task.Run<IReadOnlyList<string>>(() =>
     {
         var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -55,18 +59,44 @@ public sealed class EaInstallPlatform(ElevationNotice elevation) : IEaInstallPla
                 UiStrings.EaElevationRequired, UiStrings.RetryTheRepairIfItFailsAgainReportTheProblem, true));
         // Do not cancel a signed installer halfway through its registry/prerequisite updates.
         await process.WaitForExitAsync();
-        if (process.ExitCode != 0) throw new IOException("The EA touchup installer failed.");
+        log.Information("EA setup exited with code {ExitCode}", process.ExitCode);
+        // 3010 and 1641: setup succeeded and Windows needs a restart.
+        if (process.ExitCode is not (0 or 3010 or 1641)) throw new IOException("The EA touchup installer failed.");
     }
 
-    private static async Task RequireEaSignature(string file, CancellationToken ct)
+    private async Task RequireEaSignature(string file, CancellationToken ct)
     {
-        var trusted = await EaWindows.PowerShell("""
+        try
+        {
+            if (await IsSignedByEa(file, ct)) return;
+        }
+        catch (IOException)
+        {
+            log.Warning("EA setup did not start: Windows PowerShell could not check its signature");
+            throw;
+        }
+        throw new InvalidDataException("The EA touchup signature did not verify.");
+    }
+
+    internal static async Task<bool> IsSignedByEa(string file, CancellationToken ct)
+    {
+        var signer = await EaWindows.PowerShell("""
             $ErrorActionPreference = 'Stop'
             $signature = Get-AuthenticodeSignature -LiteralPath $env:CRIMSON_EA_FILE
-            if ($signature.Status -eq 'Valid' -and $signature.SignerCertificate.Subject -match 'O="?Electronic Arts') { 'valid' }
+            if ($signature.Status -eq 'Valid') { [Convert]::ToBase64String($signature.SignerCertificate.RawData) }
             """, ct, file);
-        if (trusted != "valid") throw new InvalidDataException("The EA touchup signature did not verify.");
+        if (signer.Length == 0) return false;
+        using var certificate = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(signer));
+        return IsEa(certificate.SubjectName);
     }
+
+    /// <summary>
+    /// Compares the whole organization, the part a certificate authority vouches for. Setup can run as administrator, so neither a
+    /// longer company name nor a common name that merely contains EA's may pass.
+    /// </summary>
+    internal static bool IsEa(X500DistinguishedName subject) => subject.EnumerateRelativeDistinguishedNames()
+        .Where(name => !name.HasMultipleElements && name.GetSingleElementType().Value == OrganizationOid)
+        .Select(name => name.GetSingleElementValue()).ToArray() is ["Electronic Arts" or "Electronic Arts, Inc." or "Electronic Arts Inc."];
 
     private static string TouchupArguments(EaManifest manifest, EaInstalledGame installed, ActionType action)
     {

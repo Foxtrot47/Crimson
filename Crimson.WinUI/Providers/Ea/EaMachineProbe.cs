@@ -135,6 +135,9 @@ internal static class EaWindows
         };
         foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(script)) })
             start.ArgumentList.Add(argument);
+        // Started from a PowerShell 7 terminal, Crimson inherits module paths whose modules Windows PowerShell cannot load.
+        // Without the variable it uses its own.
+        start.Environment.Remove("PSModulePath");
         if (file is not null) start.Environment["CRIMSON_EA_FILE"] = file;
         using var process = Process.Start(start) ?? throw new IOException("The Windows EA prerequisite could not start.");
         try

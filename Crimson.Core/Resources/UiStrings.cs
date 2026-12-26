@@ -103,6 +103,7 @@ public static class UiStrings
     public static string EaLaunchFailed => Get(nameof(EaLaunchFailed));
     public static string EaLicenseUnavailable => Get(nameof(EaLicenseUnavailable));
     public static string EaMoveSameVolume => Get(nameof(EaMoveSameVolume));
+    public static string EaNoLongerOffersThisGameForDownload => Get(nameof(EaNoLongerOffersThisGameForDownload));
     public static string EaReconnectAccount => Get(nameof(EaReconnectAccount));
     public static string EaResolveFileConflict => Get(nameof(EaResolveFileConflict));
     public static string EaServiceUnreachable => Get(nameof(EaServiceUnreachable));
