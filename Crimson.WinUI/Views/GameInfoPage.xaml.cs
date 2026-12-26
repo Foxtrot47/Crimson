@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Crimson.Core;
 using Crimson.Providers;
 using Crimson.Models;
+using Crimson.Utils;
 using Crimson.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -125,7 +126,7 @@ public sealed partial class GameInfoPage : Page
     {
         if (_isScreenshotDialogOpen ||
             sender is not Button { Tag: StoreProductImage screenshot } ||
-            !EpicEndpointPolicy.TryGetContentUri(screenshot.Url, out var uri))
+            !Uri.TryCreate(screenshot.Url, UriKind.Absolute, out var uri) || !ArtworkTrust.IsTrusted(uri))
             return;
 
         ExpandedScreenshotImage.Opacity = 0;
