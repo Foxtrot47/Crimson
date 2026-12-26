@@ -168,7 +168,8 @@ Frontends can implement `ILauncherConfigurationFrontend` when a provider genuine
 user-supplied settings; Ubisoft does not.
 
 The EA provider registers `EaAuthentication`, `EaCatalog`, `EaLibrary`, `EaInstallManager`,
-`EaContentPolicy` and `EaFrontend`; `EaLauncherProvider` exposes its `EaStore`. Its Windows
+`EaCloudSaves`, `EaBattlelog`, `EaContentPolicy` and `EaFrontend`; `EaLauncherProvider`
+exposes its `EaStore`. `EaTitles` holds everything specific to one playable game. Its Windows
 adapter provides machine identity, signed Touchup execution, WebView2 and the independent
 `EADesktop.exe` session host. `Crimson.Core.Tests/Ea` uses synthetic accounts/packages and
 loopback SDK connections; it does not require EA credentials, proprietary executables or

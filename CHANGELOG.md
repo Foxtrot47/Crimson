@@ -5,8 +5,10 @@ Release notes are taken from the matching entry here, so every release needs one
 ## [Unreleased]
 
 - Connect an EA account on EA's own sign-in page; EA Desktop is not required. Owned base games join the combined library with EA's covers, descriptions and screenshots.
-- Install, update, verify, repair, import, move and uninstall downloadable EA games, with language selection, pause, resume and cancel.
-- Plants vs. Zombies: Battle for Neighborville and Medal of Honor: Pacific Assault start from Crimson. Other EA games can be installed but not played yet.
+- Install, update, verify, repair, import, move and uninstall downloadable EA games, with parallel downloads, language selection, pause, resume and cancel.
+- Plants vs. Zombies: Battle for Neighborville, Medal of Honor: Pacific Assault, Battlefield 3 (campaign), Battlefield 4 and Unravel Two start from Crimson. Other EA games can be installed but not played yet.
+- Join Battlefield 4 servers from the Battlelog website while Crimson is running.
+- EA cloud saves sync before launch and after exit, with a backup before any local save is replaced and a prompt when both sides changed.
 - The embedded EA store opens alongside the Epic and Ubisoft stores.
 - Cover art keeps its proportions instead of being stretched. Portrait covers fill the card; square and wide ones sit on a blurred background.
 

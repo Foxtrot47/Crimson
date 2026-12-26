@@ -48,7 +48,10 @@ retained offline. UI-language changes refresh localized metadata; pre-artwork ca
 are upgraded on the next library load. Public cross-store search and separate DLC
 management are not implemented yet.
 
-Downloadable Windows DiP offers (EA's current `DownloadInPlace` package type) support:
+Downloadable Windows DiP offers (EA's current `DownloadInPlace` package type) support the
+operations below. Both manifest formats are read: `DiPManifest` 4.0, and the `game` format
+(versions 2.x and 3.0) that Battlefield 3, Bad Company 2 and Need for Speed Rivals still
+ship. Trial and EA Play offers, whose content ID ends in `_oa`, use the full game's package.
 
 | Operation | Behavior |
 | --- | --- |
@@ -59,13 +62,18 @@ Downloadable Windows DiP offers (EA's current `DownloadInPlace` package type) su
 | Move | Move to a new folder on the **same drive**, then rerun setup. Overlapping EA installation folders are refused. |
 | Uninstall | Remove recorded game files and shortcuts, leaving unrelated files such as local saves alone. |
 
+Downloads use up to 16 parallel range requests, like the other stores. Each connection takes
+the next 1 MiB block as soon as it finishes one; up to 64 MiB wait in memory while the files
+are unpacked in package order. Blocks already in flight still arrive after a pause.
+
 The shared downloads queue supports progress, transfer graphs, pause, resume and
 cancellation. The active operation is restored paused after shutdown; resume
 revalidates completed files. Partial individual files restart rather than resuming
 mid-file. Cancelling a first install removes the files it wrote; cancelling an update
 or repair leaves a recorded, repairable installation.
 Touchup finalization is not interrupted after it starts and can request administrator
-approval. Desktop and Start menu shortcuts use the normal Crimson launch protocol.
+approval. Exit codes 3010 and 1641 (restart needed) count as success; the code is logged.
+Desktop and Start menu shortcuts use the normal Crimson launch protocol.
 Completed setup is not restored as unfinished work if Crimson closes during
 finalization. Interrupted moves resume setup at the recorded destination rather than
 trying to move the folder again. Cancelled layout-changing updates remain repairable
@@ -79,15 +87,18 @@ These are deliberately title-specific launch paths, not general EA compatibility
 | --- | --- | --- |
 | Plants vs. Zombies: Battle for Neighborville | EA-issued machine-bound license; signed EA AntiCheat launcher; loopback LSX challenge/session; fresh EA game-auth codes. | The reference POC reached an online public hub. Crimson's port still requires live account/game validation on the target machine. |
 | Medal of Honor: Pacific Assault | EA-issued legacy machine-bound license; DiP launcher and its `nolauncher` switch; run-to-play environment. | The reference POC launched the game. Crimson's port still requires live account/game validation on the target machine. |
+| Battlefield 3 | EA-issued license for EA Access DRM (`Core\awc.dll`), which has its own machine hash and stores the signature as Base64; `bf3.exe -webMode SPOFFLINE` for the campaign. | Crimson started it to the title screen on a real account. Multiplayer and co-op, which Battlelog starts, are not implemented. |
+| Battlefield 4 | EA-issued legacy machine-bound license; `bf4.exe` for the game's own menu or `BFLauncher.exe` for a Battlelog join; loopback SDK session. | The reference POC played from the native menu. Crimson's port still requires live validation of the menu and of Battlelog joins. |
+| Unravel Two | EA-issued machine-bound license; the game trades an SDK ticket for a second license. Needs the optional [license key](#build-provisioning) in the build. | Crimson's port still requires live account/game validation on the target machine. |
 
 Other owned titles can be listed and, when their package is supported, installed or
-imported, but **Play remains disabled**. Battlelog handoffs, Unravel's diagnostic SDK
-license exchange, EA cloud saves, friends, overlay, achievements and broader SDK
-facilities are not implemented.
+imported, but **Play remains disabled**. Without the license key, Unravel Two is one of
+them. Friends, overlay, achievements and broader SDK facilities are not implemented;
+Crimson leaves those SDK requests unanswered.
 
 Before launch, close the official EA app/Origin and any previous EA helper/game
-session. BFN needs loopback ports **3216 and 3217** available. Crimson does not stop
-other applications or disable anti-cheat.
+session. Every title except Pacific Assault and Battlefield 3 needs loopback ports
+**3216 and 3217** available. Crimson does not stop other applications or disable anti-cheat.
 
 `EADesktop.exe` beside `Crimson.exe` is a second copy of **Crimson's own apphost**, not
 the genuine EA client. It enters a headless session-host mode before WinUI startup,
@@ -101,6 +112,39 @@ is detected after Crimson restarts; EA launches and file operations remain block
 until it finishes, although the game is not reattached to the new window's status
 display. Do not replace Crimson's binaries while the independent helper is using them.
 
+### Battlelog
+
+Battlefield 4 servers are joined from [Battlelog](https://battlelog.battlefield.com),
+which hands the join to a launcher on `127.0.0.1:3215`. Crimson listens there only while
+it is running, an EA account is connected and Battlefield 4 is installed. Requests are
+answered only when they come from Battlelog's own pages, and they can only query or start
+that game. If another EA client holds the port, Crimson logs a warning and tries again when
+the library changes.
+
+Join parameters carry sign-in credentials. They reach the session host over standard input
+and are never logged. Battlelog is told that a launch worked only after the game has
+connected to Crimson's SDK server.
+
+## Cloud saves
+
+Cloud saves apply to playable games whose catalog entry contains `saveFileCriteria`. The
+rules are matched the way the EA app matches them; criteria with unknown syntax turn cloud
+saves off for that game rather than risk syncing the wrong files.
+
+| When | Behavior |
+| --- | --- |
+| Before launch | Downloads the cloud state if only the cloud changed. If both sides changed, Crimson asks which to keep. |
+| After exit | Uploads the local state if it changed. The game stays marked as running until the upload ends. If every local save is gone, nothing is synced; the cloud copy is restored before the next launch. |
+
+EA treats all saves of a game as one state, so a sync goes one way for all files. Downloads
+are checked against the size and MD5 in EA's manifest before any local file changes, and a
+cloud name outside the game's save rules stops the sync. Replaced or removed files are
+backed up first; the latest five backups per account and game are kept. A failed sync never
+blocks playing and is retried at the next launch or exit.
+
+The upload runs in the main app. If Crimson is closed while the game runs, those saves are
+uploaded after the next session instead.
+
 ## Storage
 
 EA provider data lives in `%LOCALAPPDATA%\Crimson\providers\ea`:
@@ -112,6 +156,8 @@ EA provider data lives in `%LOCALAPPDATA%\Crimson\providers\ea`:
 | `installed.json` | Install locations, versions, language, CRC/file ownership and repair/setup state. |
 | `pending.json` | The active installation operation, without tokens or signed URLs. |
 | `license-backups\*.dat` | Protected copies of licenses replaced during launch. |
+| `cloudsaves\<account>\<game>.json` | The cloud state this computer last matched; hashed names. |
+| `savegames-backup\<account>\<game>\<timestamp>\` | Local saves replaced or removed by a cloud download. |
 
 EA-issued `.dlf` licenses go to
 `%PROGRAMDATA%\Electronic Arts\EA Services\License`. Their DSA signatures are verified
@@ -136,6 +182,10 @@ This writes `.local\ea-client.json`, ignored by Git. It does not open the POC's 
 cookie, library or license stores. The bootstrap must be decryptable by the current
 Windows account. No Python or EA Desktop executable is needed.
 
+Unravel Two also needs the key that reads the game token in EA's signed licenses. Add
+`-EaDesktopPath '<path to EADesktop.exe>'` to read it from build 13.809.0.6322; other builds
+are refused. Without it everything else works and Unravel Two cannot be played.
+
 WinUI builds embed that JSON as `Crimson.Ea.ClientCredentials.json` in `Crimson.dll`.
 Both the main app and the headless session host read the resource. Portable and MSIX
 packages include it automatically; do not ship the loose input file. Builds fail
@@ -146,7 +196,8 @@ CI and release workflows read the same application-only JSON from the
 `EA_CLIENT_CREDENTIALS_JSON` repository secret (see [RELEASING.md](RELEASING.md#ea-application-credentials)).
 Other builds can set `-p:EaClientCredentialsPath=<absolute-path>` to an equivalent private input.
 The import script maps the POC fields to schema `1`,
-`productionPcSignKeys` (base64-encoded 32-byte keys) and `clientSecret`.
+`productionPcSignKeys` (base64-encoded 32-byte keys), `clientSecret` and the optional
+`licenseKey` (base64-encoded, 16 bytes).
 Never commit that file or log its contents. Embedded application keys are recoverable
 from a distributed binary; they are not a secure place to put account tokens.
 
@@ -154,16 +205,20 @@ from a distributed binary; they are not a secure place to put account tokens.
 
 The portable EA suite uses synthetic OAuth/GraphQL responses, in-memory DiP packages,
 real filesystem operations, generated test signatures and ephemeral loopback LSX
-listeners. Windows process tests cover the child-only launch environment. Portable
-publish and MSIX packaging both include the headless helper.
+listeners. Cloud saves run against an in-memory lock service and object store, and the
+Battlelog bridge over real loopback HTTP. Windows process tests cover the child-only launch
+environment. Portable publish and MSIX packaging both include the headless helper.
 
 Live account sign-in and owned title names have been validated with a real account.
 The public metadata queries and actual cover/screenshot image responses have also
 been exercised without account credentials. Metadata regressions cover projection,
 old-cache upgrades, offline persistence, optional failures, URL rejection, locale
 changes and account changes while requests are in flight.
-Public package metadata was checked for Battlefield V, BFN, MOHPA and Unravel Two;
-all currently report `PCWIN`, `DownloadInPlace` and a Windows-style manifest path.
+The packages of all 27 installable offers on a real account were opened from EA's CDN with
+the production code: manifest, language selection, file paths and the signature of the setup
+program. One, a replaced Battlefield 2042 pre-order, is refused by EA and reported as no
+longer offered for download. Medal of Honor: Pacific Assault was then installed, verified,
+damaged, repaired and uninstalled in full, without running its setup program.
 The synthetic installation/import lifecycle uses that same wire format. Installation
 regressions also cover file/directory transitions, preservation of untracked files,
 cancelled updates, interrupted moves and shutdown during successful setup.
@@ -178,5 +233,5 @@ dotnet test .\Crimson.Core.Tests\Crimson.Core.Tests.csproj -c Release --filter "
 dotnet test .\Crimson.Tests\Crimson.Tests.csproj -c Debug -p:Platform=x64 --filter "FullyQualifiedName~GameProcessTreeTrackingTests"
 ```
 
-These checks do not substitute for live downloads, signed Touchup execution,
-anti-cheat startup or gameplay validation with an owned game.
+These checks do not substitute for live downloads, signed Touchup execution, cloud save
+syncs with a real account, anti-cheat startup or gameplay validation with an owned game.

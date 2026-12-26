@@ -76,7 +76,7 @@ The EA application credentials embedded in `Crimson.dll` are a build-time config
 
 The EA provider embeds application-only OAuth credentials and `pc_sign` keys (schema `1`, see [EA_INTEGRATION.md](EA_INTEGRATION.md#build-provisioning)). They are never committed. Builds of `Crimson.WinUI` fail early when they are missing.
 
-- **CI and release workflows** read the `EA_CLIENT_CREDENTIALS_JSON` repository secret. Its value is the complete contents of a provisioned `.local\ea-client.json`, for example `gh secret set EA_CLIENT_CREDENTIALS_JSON < .local\ea-client.json`. The CI build writes it to the runner's temporary directory and passes that path through `EaClientCredentialsPath`. Pull requests from forks receive no secrets, so their Windows build job fails; the portable core job still runs.
+- **CI and release workflows** read the `EA_CLIENT_CREDENTIALS_JSON` repository secret. Its value is the complete contents of a provisioned `.local\ea-client.json`, for example `Get-Content .local\ea-client.json -Raw | gh secret set EA_CLIENT_CREDENTIALS_JSON`. The CI build writes it to the runner's temporary directory and passes that path through `EaClientCredentialsPath`. Pull requests from forks receive no secrets, so their Windows build job fails; the portable core job still runs.
 - **`build-release.ps1`** uses `EA_CLIENT_CREDENTIALS_JSON` when set, otherwise `EaClientCredentialsPath`, otherwise `.local\ea-client.json`. It validates the schema without printing the value, writes the secret to a temporary file only for the build, deletes it during cleanup, and verifies that the portable output and both MSIX variants contain `EADesktop.exe` as a copy of `Crimson.exe` and no loose credential file.
 
 ## Store display name
