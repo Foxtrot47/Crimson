@@ -225,6 +225,11 @@ internal sealed class EaTestContext : IAsyncDisposable
             Setups++;
             return OnSetup?.Invoke() ?? Task.CompletedTask;
         }
+        internal Func<string, Task> OnUnlock { get; set; } = _ => Task.CompletedTask;
+        public Task UnlockFolder(string folder, CancellationToken ct) => OnUnlock(folder);
+        internal Func<string, bool>? OnCleanup { get; set; }
+        public Task<bool> RunCleanup(EaInstalledGame installed, CancellationToken ct) =>
+            Task.FromResult(OnCleanup?.Invoke(installed.InstallPath) ?? true);
     }
     private sealed class Shortcuts(EaTestContext context) : IGameShortcutManager
     {

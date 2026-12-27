@@ -20,8 +20,12 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
     private const string OrganizationOid = "2.5.4.10";
 
     public Task<IReadOnlyList<string>> FindInstallFolders(CancellationToken ct) => Task.Run<IReadOnlyList<string>>(() =>
+        Registrations(ct).Select(game => game.Folder).Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), ct);
+
+    /// <summary>EA games in Windows' list of installed apps.</summary>
+    private static List<(string Folder, string? UninstallCommand)> Registrations(CancellationToken ct)
     {
-        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var games = new List<(string, string?)>();
         foreach (var hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser })
         foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
         {
@@ -35,14 +39,14 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
                     using var game = uninstall!.OpenSubKey(name);
                     if (game?.GetValue("Publisher") is string publisher &&
                         publisher.Contains("Electronic Arts", StringComparison.OrdinalIgnoreCase) &&
-                        game.GetValue("InstallLocation") is string folder && Path.IsPathFullyQualified(folder) && Directory.Exists(folder))
-                        folders.Add(Path.GetFullPath(folder));
+                        game.GetValue("InstallLocation") is string folder && Path.IsPathFullyQualified(folder))
+                        games.Add((Path.GetFullPath(folder), game.GetValue("UninstallString") as string));
                 }
                 catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException or IOException) { }
             }
         }
-        return folders.ToArray();
-    }, ct);
+        return games;
+    }
 
     public async Task RunTouchup(EaManifest manifest, EaInstalledGame installed, ActionType action, CancellationToken ct)
     {
@@ -59,10 +63,70 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
                 UiStrings.EaElevationRequired, UiStrings.RetryTheRepairIfItFailsAgainReportTheProblem, true));
         // Do not cancel a signed installer halfway through its registry/prerequisite updates.
         await process.WaitForExitAsync();
-        log.Information("EA setup exited with code {ExitCode}", process.ExitCode);
+        log.Information("EA setup exited with code {ExitCode}; details are in InstallLog.txt beside it", process.ExitCode);
         // 3010 and 1641: setup succeeded and Windows needs a restart.
-        if (process.ExitCode is not (0 or 3010 or 1641)) throw new IOException("The EA touchup installer failed.");
+        if (process.ExitCode is not (0 or 3010 or 1641))
+            throw new EaOperationException(new OperationFailure(OperationFailureKind.Unknown, "ea_setup_failed",
+                UiStrings.EaSetupFailed, UiStrings.RetryTheOperationIfItFailsAgainReportTheProblem, true));
     }
+
+    public async Task<bool> RunCleanup(EaInstalledGame installed, CancellationToken ct)
+    {
+        if (FindCleanup(installed.InstallPath, ct) is not { } file) return true;
+        using var fileLock = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        await RequireEaSignature(file, ct);
+        ct.ThrowIfCancellationRequested();
+        // The program removes its own folder afterwards, so it must not be the working directory.
+        var cleanup = new ProcessStartInfo(file, "uninstall_game -autologging")
+        { UseShellExecute = true, WorkingDirectory = Environment.SystemDirectory };
+        using var process = await StartElevated(cleanup, UiStrings.EaCleanupRequired, ct)
+            ?? throw new EaOperationException(new OperationFailure(OperationFailureKind.Permission, "ea_cleanup_declined",
+                UiStrings.EaCleanupRequired, UiStrings.RetryTheOperationIfItFailsAgainReportTheProblem, true));
+        await process.WaitForExitAsync();
+        log.Information("EA cleanup exited with code {ExitCode}", process.ExitCode);
+        // Older versions also exit with 0 when the user answers No; the registration goes last, so only its absence means done.
+        return FindCleanup(installed.InstallPath, CancellationToken.None) is null;
+    }
+
+    private static string? FindCleanup(string root, CancellationToken ct)
+    {
+        root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        return Registrations(ct).Where(game => Path.TrimEndingDirectorySeparator(game.Folder).Equals(root, StringComparison.OrdinalIgnoreCase))
+            .Select(game => CleanupProgram(game.UninstallCommand)).FirstOrDefault(File.Exists);
+    }
+
+    /// <summary>
+    /// The program of an uninstall command, when it is EA's cleanup in the shared folder only administrators can write to. The script
+    /// beside it is not signed, so a copy anywhere else is not trusted.
+    /// </summary>
+    internal static string? CleanupProgram(string? command)
+    {
+        if (command?.Split('"') is not ["", var program, var arguments] || !Path.IsPathFullyQualified(program) ||
+            !arguments.TrimStart().StartsWith("uninstall_game", StringComparison.Ordinal)) return null;
+        program = Path.GetFullPath(program);
+        var parent = Path.GetDirectoryName(Path.GetDirectoryName(program));
+        return Path.GetFileName(program).Equals("Cleanup.exe", StringComparison.OrdinalIgnoreCase) &&
+            new[] { Environment.SpecialFolder.CommonProgramFiles, Environment.SpecialFolder.CommonProgramFilesX86 }
+                .Any(folder => Path.Combine(Environment.GetFolderPath(folder), "EAInstaller").Equals(parent, StringComparison.OrdinalIgnoreCase))
+            ? program : null;
+    }
+
+    public async Task UnlockFolder(string folder, CancellationToken ct)
+    {
+        var unlock = UnlockCommand(folder);
+        unlock.UseShellExecute = true;
+        using var process = await StartElevated(unlock, UiStrings.EaUnlockRequired, ct)
+            ?? throw new EaOperationException(new OperationFailure(OperationFailureKind.Permission, "ea_setup_folder_locked",
+                UiStrings.EaUnlockRequired, UiStrings.RetryTheOperationIfItFailsAgainReportTheProblem, true));
+        await process.WaitForExitAsync();
+        log.Information("EA setup folder unlock exited with code {ExitCode}", process.ExitCode);
+        if (process.ExitCode != 0) throw new UnauthorizedAccessException("The EA setup folder could not be unlocked.");
+    }
+
+    /// <summary>Replaces the permissions of the folder and everything in it with the ones inherited from its parent.</summary>
+    internal static ProcessStartInfo UnlockCommand(string folder) =>
+        new(Path.Combine(Environment.SystemDirectory, "icacls.exe"), $"\"{folder}\" /reset /T /Q")
+        { WindowStyle = ProcessWindowStyle.Hidden, CreateNoWindow = true };
 
     private async Task RequireEaSignature(string file, CancellationToken ct)
     {
@@ -117,22 +181,24 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
     /// <summary>Null when the installer needs elevation and the user declined it or it could not start.</summary>
     private async Task<Process?> StartTouchup(string file, string arguments, string folder, CancellationToken ct)
     {
-        try { return Process.Start(new ProcessStartInfo(file, arguments) { UseShellExecute = false, WorkingDirectory = folder }); }
+        var setup = new ProcessStartInfo(file, arguments) { UseShellExecute = false, WorkingDirectory = folder };
+        try { return Process.Start(setup); }
         catch (Win32Exception error) when (error.NativeErrorCode == 740)
         {
-            return await StartElevated(file, arguments, folder, ct);
+            setup.UseShellExecute = true;
+            return await StartElevated(setup, UiStrings.EaElevationRequired, ct);
         }
     }
 
-    private async Task<Process?> StartElevated(string file, string arguments, string folder, CancellationToken ct)
+    private async Task<Process?> StartElevated(ProcessStartInfo command, string reason, CancellationToken ct)
     {
+        command.Verb = "runas";
         Process? process = null;
-        await elevation.RunAsync(new[] { UiStrings.EaElevationRequired }, () =>
+        await elevation.RunAsync(new[] { reason }, () =>
         {
             try
             {
-                process = Process.Start(new ProcessStartInfo(file, arguments)
-                { UseShellExecute = true, Verb = "runas", WorkingDirectory = folder });
+                process = Process.Start(command);
                 return process is null ? ElevationOutcome.Failed : ElevationOutcome.Approved;
             }
             catch (Win32Exception exception) { return exception.NativeErrorCode == 1223 ? ElevationOutcome.Declined : ElevationOutcome.Failed; }

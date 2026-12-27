@@ -1703,6 +1703,18 @@
     <value>EA game registration and prerequisites require administrator approval. Repair the game to retry setup.</value>
     <comment>EA signed Touchup elevation notice and pending-setup error.</comment>
   </data>
+  <data name="EaCleanupRequired" xml:space="preserve">
+    <value>EA's uninstaller requires administrator approval and deletes the whole game folder.</value>
+    <comment>Used by: Crimson.WinUI/Providers/Ea/EaInstallPlatform.cs; elevation notice before uninstalling an EA game, and the error when it was declined.</comment>
+  </data>
+  <data name="EaSetupFailed" xml:space="preserve">
+    <value>EA's setup program failed. The game's files are in place and won't be downloaded again.</value>
+    <comment>Used by: Crimson.WinUI/Providers/Ea/EaInstallPlatform.cs; EA's Touchup.exe returned an error after the game files were written.</comment>
+  </data>
+  <data name="EaUnlockRequired" xml:space="preserve">
+    <value>EA's setup locked some of this game's files. Changing or removing them requires administrator approval.</value>
+    <comment>Used by: Crimson.WinUI/Providers/Ea/EaInstallPlatform.cs; elevation notice before uninstall, repair or update, and the error when it was declined.</comment>
+  </data>
   <data name="EaNoLongerOffersThisGameForDownload" xml:space="preserve">
     <value>EA no longer offers this game for download.</value>
     <comment>EA install: EA refuses a download address for an owned offer, such as a replaced pre-order.</comment>

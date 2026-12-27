@@ -1,4 +1,6 @@
+using System.Security.AccessControl;
 using System.Security.Cryptography.X509Certificates;
+using System.Security.Principal;
 using Crimson.Models;
 using Crimson.Providers.Ea;
 
@@ -71,6 +73,50 @@ public sealed class EaWindowsTests
     [InlineData(121, false)]
     public void A_crash_in_a_running_match_does_not_blame_the_server(int seconds, bool joining) =>
         Assert.Equal(joining, new EaSessionHost.EaGameExit(unchecked((int)0xC0000005), TimeSpan.FromSeconds(seconds)).CrashedEarly);
+
+    [Theory]
+    [InlineData(@"""{0}\EAInstaller\Battlefield 3\Cleanup.exe"" uninstall_game -autologging", true)]
+    [InlineData(@"""{0}\EAInstaller\..\Other\Cleanup.exe"" uninstall_game -autologging", false)]
+    [InlineData(@"""{0}\EAInstaller\Battlefield 3\Other.exe"" uninstall_game -autologging", false)]
+    [InlineData(@"""{0}\EAInstaller\Battlefield 3\Cleanup.exe"" install", false)]
+    [InlineData(@"""C:\Games\EAInstaller\Battlefield 3\Cleanup.exe"" uninstall_game -autologging", false)]
+    [InlineData(@"C:\WINDOWS\system32\pbsvc.exe -u", false)]
+    [InlineData(null, false)]
+    public void Only_EAs_cleanup_in_its_protected_folder_is_run(string? command, bool trusted)
+    {
+        foreach (var folder in new[] { Environment.SpecialFolder.CommonProgramFiles, Environment.SpecialFolder.CommonProgramFilesX86 })
+        {
+            var common = Environment.GetFolderPath(folder);
+            Assert.Equal(trusted ? Path.Combine(common, "EAInstaller", "Battlefield 3", "Cleanup.exe") : null,
+                EaInstallPlatform.CleanupProgram(command?.Replace("{0}", common, StringComparison.Ordinal)));
+        }
+    }
+
+    [Fact]
+    public async Task Unlocking_EAs_setup_folder_makes_its_files_removable_again()
+    {
+        var game = Directory.CreateTempSubdirectory("crimson ea game ");
+        try
+        {
+            var setup = game.CreateSubdirectory("__Installer");
+            var file = new FileInfo(Path.Combine(setup.CreateSubdirectory("vc").FullName, "setup.exe"));
+            await File.WriteAllTextAsync(file.FullName, "setup");
+            // What EA's setup does: no inheritance, and users may only read.
+            var access = new DirectorySecurity();
+            access.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            access.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.WorldSid, null), FileSystemRights.ReadAndExecute,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            setup.SetAccessControl(access);
+            Assert.Throws<UnauthorizedAccessException>(file.Delete);
+
+            using var unlock = System.Diagnostics.Process.Start(EaInstallPlatform.UnlockCommand(setup.FullName))!;
+            await unlock.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.Equal(0, unlock.ExitCode);
+            file.Delete();
+            setup.Delete(recursive: true);
+        }
+        finally { game.Delete(recursive: true); }
+    }
 
     [Fact]
     public async Task Signature_checks_work_when_Crimson_was_started_from_another_PowerShell_version()

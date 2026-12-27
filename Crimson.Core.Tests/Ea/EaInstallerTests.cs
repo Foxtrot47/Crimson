@@ -52,6 +52,92 @@ public sealed class EaInstallerTests
         Assert.False(notice.ShowErrorDialog);
     }
 
+    [Theory]
+    [InlineData(ActionType.Uninstall)]
+    [InlineData(ActionType.Repair)]
+    public async Task Files_locked_by_EAs_setup_are_unlocked_once_before_they_are_touched(ActionType action)
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot))).Status);
+        var setup = Path.Combine(context.GameRoot, "__Installer");
+        var game = Path.Combine(context.GameRoot, "game.exe");
+        foreach (var file in Directory.GetFiles(setup)) await File.WriteAllTextAsync(file, "damaged");
+        var locked = true;
+        context.PermissionCheck = folder => new InstallPermissionCheckResult(!locked || folder != setup);
+
+        // Declining the prompt must leave the game as it was.
+        context.InstallPlatform.OnUnlock = _ => throw new UnauthorizedAccessException();
+        Assert.Equal(ActionStatus.Failed, (await context.Run(new InstallItem(EaTestContext.App, action, ""))).Status);
+        Assert.True(File.Exists(game));
+        Assert.All(Directory.GetFiles(setup), file => Assert.Equal("damaged", File.ReadAllText(file)));
+
+        var unlocked = new List<string>();
+        context.InstallPlatform.OnUnlock = folder =>
+        {
+            unlocked.Add(folder);
+            locked = false;
+            return Task.CompletedTask;
+        };
+        Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, action, ""))).Status);
+        Assert.Equal([setup], unlocked);
+        Assert.Equal(action == ActionType.Repair, Directory.Exists(setup));
+    }
+
+    [Fact]
+    public async Task A_repair_that_leaves_EAs_setup_files_alone_does_not_ask_to_unlock_them()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot))).Status);
+        await File.WriteAllTextAsync(Path.Combine(context.GameRoot, "game.exe"), "damaged");
+        context.PermissionCheck = folder => new InstallPermissionCheckResult(!folder.EndsWith("__Installer", StringComparison.Ordinal));
+        context.InstallPlatform.OnUnlock = _ => throw new UnauthorizedAccessException();
+        Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Repair, ""))).Status);
+    }
+
+    [Fact]
+    public async Task Uninstall_runs_EAs_cleanup_before_removing_files_and_stops_when_the_user_answers_No()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot))).Status);
+        // PunkBuster's downloads do not count as somebody else's files.
+        Directory.CreateDirectory(Path.Combine(context.GameRoot, "pb"));
+        var game = Path.Combine(context.GameRoot, "game.exe");
+
+        context.InstallPlatform.OnCleanup = _ => false;
+        Assert.Equal(ActionStatus.Cancelled, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Uninstall, ""))).Status);
+        Assert.True(File.Exists(game));
+        Assert.False(context.Installed.Find("test-offer")!.NeedsRepair);
+
+        context.InstallPlatform.OnCleanup = folder =>
+        {
+            Assert.True(File.Exists(game));
+            Directory.Delete(folder, recursive: true);
+            return true;
+        };
+        Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Uninstall, ""))).Status);
+        Assert.Null(context.Installed.Find("test-offer"));
+        Assert.False(Directory.Exists(context.GameRoot));
+    }
+
+    [Fact]
+    public async Task EAs_cleanup_never_runs_on_a_folder_that_holds_something_else()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot))).Status);
+        var other = Path.Combine(Directory.CreateDirectory(Path.Combine(context.GameRoot, "Another Game")).FullName, "other.exe");
+        await File.WriteAllTextAsync(other, "other");
+        var cleanups = 0;
+        context.InstallPlatform.OnCleanup = _ => ++cleanups > 0;
+        Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Uninstall, ""))).Status);
+        Assert.Equal(0, cleanups);
+        Assert.True(File.Exists(other));
+        Assert.False(File.Exists(Path.Combine(context.GameRoot, "game.exe")));
+    }
+
     [Fact]
     public async Task A_partly_failed_uninstall_keeps_the_record_and_requires_repair()
     {

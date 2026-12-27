@@ -1350,6 +1350,18 @@
     <value>EA 游戏注册和必需组件需要管理员批准。请修复游戏以重新运行安装设置。</value>
     <comment>EA setup elevation.</comment>
   </data>
+  <data name="EaCleanupRequired" xml:space="preserve">
+    <value>EA 卸载程序需要管理员批准，并会删除整个游戏文件夹。</value>
+    <comment>EA uninstaller elevation.</comment>
+  </data>
+  <data name="EaSetupFailed" xml:space="preserve">
+    <value>EA 安装设置程序失败。游戏文件已就位，不会重新下载。</value>
+    <comment>EA setup failure.</comment>
+  </data>
+  <data name="EaUnlockRequired" xml:space="preserve">
+    <value>EA 安装程序锁定了此游戏的部分文件。更改或删除这些文件需要管理员批准。</value>
+    <comment>EA locked setup files.</comment>
+  </data>
   <data name="EaNoLongerOffersThisGameForDownload" xml:space="preserve">
     <value>EA 已不再提供此游戏的下载。</value>
     <comment>EA install: offer withdrawn from download.</comment>

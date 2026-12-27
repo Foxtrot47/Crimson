@@ -21,6 +21,13 @@ public interface IEaInstallPlatform
 {
     Task<IReadOnlyList<string>> FindInstallFolders(CancellationToken ct);
     Task RunTouchup(EaManifest manifest, EaInstalledGame installed, ActionType action, CancellationToken ct);
+    /// <summary>Gives a folder inside a game back the permissions of the game's own folder, which needs administrator approval.</summary>
+    Task UnlockFolder(string folder, CancellationToken ct);
+    /// <summary>
+    /// Runs the uninstaller EA's setup registered for this folder, if there is one. It deletes the whole folder and asks about saved
+    /// games itself. False when the user stopped it.
+    /// </summary>
+    Task<bool> RunCleanup(EaInstalledGame installed, CancellationToken ct);
 }
 
 internal sealed class EaOperationException(OperationFailure failure) : Exception(failure.Code)
@@ -32,6 +39,9 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
 {
     private const double MiB = 1024d * 1024d;
     private const string TemporaryPattern = ".crimson-ea-*.tmp";
+    private const string SetupFolder = "__Installer";
+    /// <summary>Folders EA's setup and PunkBuster add beside the package's own files.</summary>
+    private static readonly string[] s_setupFolders = ["Support", "pb"];
     private static readonly TimeSpan s_rateSampleInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan s_listingLifetime = TimeSpan.FromMinutes(2);
     private readonly EaAuthentication _auth;
@@ -354,8 +364,26 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
             }
             transfer.DamagedFiles++;
             if (transfer.IsImport) job.CompletedBytes += file.Size;
-            else WriteFile(transfer, index);
+            else
+            {
+                await UnlockSetupFolder(transfer, file.Path);
+                WriteFile(transfer, index);
+            }
         }
+    }
+
+    private async Task UnlockSetupFolder(PackageTransfer transfer, string relative)
+    {
+        if (transfer.SetupFolderUnlocked || !relative.StartsWith(SetupFolder + "/", StringComparison.OrdinalIgnoreCase)) return;
+        await UnlockSetupFolder(transfer.Root, transfer.Job.Cancellation.Token);
+        transfer.SetupFolderUnlocked = true;
+    }
+
+    /// <summary>EA's setup runs as administrator and leaves its own folder writable by administrators only.</summary>
+    private async Task UnlockSetupFolder(string root, CancellationToken ct)
+    {
+        var folder = EaPaths.Resolve(root, SetupFolder);
+        if (Directory.Exists(folder) && !_permissions.Check(folder).CanWrite) await _platform.UnlockFolder(folder, ct);
     }
 
     private void WriteFile(PackageTransfer transfer, int index)
@@ -403,7 +431,7 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
     {
         var job = transfer.Job;
         SetPhase(job, OperationPhase.Finalizing);
-        if (!transfer.IsImport) DeleteObsoleteFiles(transfer);
+        if (!transfer.IsImport) await DeleteObsoleteFiles(transfer);
         // Obsolete paths are gone, so the record lists only the current package.
         var record = transfer.Record with
         {
@@ -426,13 +454,15 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         await CreateShortcuts(job.Item);
     }
 
-    private static void DeleteObsoleteFiles(PackageTransfer transfer)
+    private async Task DeleteObsoleteFiles(PackageTransfer transfer)
     {
         var retained = transfer.Files.Select(file => file.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var old in transfer.PreviousFiles.Where(file => file.IsOwned && !retained.Contains(file.Path)))
         {
             var path = EaPaths.Resolve(transfer.Root, old.Path);
-            if (!Directory.Exists(path)) InstallPathPolicy.DeleteFile(transfer.Root, path);
+            if (Directory.Exists(path)) continue;
+            await UnlockSetupFolder(transfer, old.Path);
+            InstallPathPolicy.DeleteFile(transfer.Root, path);
         }
     }
 
@@ -522,9 +552,30 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
     {
         SetPhase(job, OperationPhase.Uninstalling);
         Check(job);
-        await RemoveInstalled(installed);
+        // First, because newer games unregister their anti-cheat with a program from the game folder.
+        if (!HasOtherContent(installed)) await RunCleanup(job, installed);
+        else _log.Information("EA cleanup skipped: the installation folder also holds files of something else");
+        await RemoveInstalled(installed, job.Cancellation.Token);
         RemoveShortcuts(job.Item);
     }
+
+    private async Task RunCleanup(Job job, EaInstalledGame installed)
+    {
+        if (await _platform.RunCleanup(installed, job.Cancellation.Token)) return;
+        job.UserCancelled = true;
+        throw new OperationCanceledException();
+    }
+
+    /// <summary>Whether the top level of the game's folder holds anything the game did not put there, which EA's cleanup would delete.</summary>
+    private static bool HasOtherContent(EaInstalledGame installed)
+    {
+        var root = EaPaths.Root(installed.InstallPath);
+        if (!Directory.Exists(root)) return false;
+        var known = installed.Files.Where(file => file.IsOwned).Select(file => EaPaths.Relative(file.Path).Split('/')[0])
+            .Concat(s_setupFolders).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return Directory.EnumerateFileSystemEntries(root).Any(entry => !known.Contains(Path.GetFileName(entry)));
+    }
+
     /// <summary>A cancelled first install removes the files it wrote and its record; other cancelled work stays repairable.</summary>
     private async Task RemoveCancelledInstall(InstallItem item)
     {
@@ -533,9 +584,9 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         {
             var installed = _store.Find(EaLauncherProvider.NativeId(item.AppName));
             if (installed is null) RemoveIfEmpty(item.Location);
-            else if (installed.InstallPending) await RemoveInstalled(installed);
+            else if (installed.InstallPending) await RemoveInstalled(installed, CancellationToken.None);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or EaOperationException)
         {
             // The record stays, so the remaining files can still be uninstalled.
             _log.Warning("EA cancelled-install cleanup failed ({ErrorType})", error.GetType().Name);
@@ -546,12 +597,13 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
             });
         }
     }
-    private async Task RemoveInstalled(EaInstalledGame installed)
+    private async Task RemoveInstalled(EaInstalledGame installed, CancellationToken ct)
     {
         var root = EaPaths.Root(installed.InstallPath);
         var others = _store.Games.Where(game => game.OfferId != installed.OfferId).ToArray();
         var shared = others.Where(game => game.InstallPath.Equals(root, StringComparison.OrdinalIgnoreCase)).SelectMany(game => game.Files)
             .Where(file => file.IsOwned).Select(file => file.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        await UnlockSetupFolder(root, ct);
         // Once removal starts it runs to the end: stopping between files would only leave a half-removed game.
         var removed = false;
         try
@@ -1023,6 +1075,7 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         public required HashSet<string> Owned { get; init; }
         public required EaInstalledGame Record { get; init; }
         public int DamagedFiles { get; set; }
+        public bool SetupFolderUnlocked { get; set; }
         public bool IsImport => Job.Item.Action == ActionType.Import;
         public string Root => Record.InstallPath;
     }

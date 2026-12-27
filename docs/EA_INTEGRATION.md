@@ -60,7 +60,7 @@ ship. Trial and EA Play offers, whose content ID ends in `_oa`, use the full gam
 | Verify | Check recorded file sizes and CRCs; mark damaged installations as needing repair. |
 | Import | Discover EA uninstall-registry locations or validate a selected folder against the owned content ID. Missing/damaged files are recorded for repair, not silently downloaded. |
 | Move | Move to a new folder on the **same drive**, then rerun setup. Overlapping EA installation folders are refused. |
-| Uninstall | Remove recorded game files and shortcuts, leaving unrelated files such as local saves alone. |
+| Uninstall | Run EA's own registered cleanup, then remove any recorded files and shortcuts that are left. |
 
 Downloads use up to 16 parallel range requests, like the other stores. Each connection takes
 the next 1 MiB block as soon as it finishes one; up to 64 MiB wait in memory while the files
@@ -74,6 +74,15 @@ or repair leaves a recorded, repairable installation.
 Touchup finalization is not interrupted after it starts and can request administrator
 approval. It also installs the extra components an older package offers, such as Battlefield 3's
 PunkBuster service, which its online servers require. Exit codes 3010 and 1641 (restart needed) count as success; the code is logged.
+Touchup also leaves the game's `__Installer` folder writable by administrators only. Uninstall, and a repair
+or update that has to change a file there, first asks for administrator approval to restore that folder's
+inherited permissions. Declining it leaves those files, and on uninstall the whole game, untouched.
+Uninstall first runs the signed `Cleanup.exe` that touchup registered under `Common Files\EAInstaller`, with administrator
+approval. It removes the Windows app entry, firewall rules and newer games' anti-cheat registration, deletes the
+whole game folder, and asks in its own dialogs before uninstalling and, for some games, before deleting saved games. Answering No
+to the uninstall leaves the game untouched; since the exit code does not report that, Crimson checks whether the app entry is gone.
+Cleanup is skipped, and only recorded files are removed, when no matching entry exists or when the top level of the folder holds
+anything the game did not put there. PunkBuster is shared between games and stays installed.
 Desktop and Start menu shortcuts use the normal Crimson launch protocol.
 Completed setup is not restored as unfinished work if Crimson closes during
 finalization. Interrupted moves resume setup at the recorded destination rather than

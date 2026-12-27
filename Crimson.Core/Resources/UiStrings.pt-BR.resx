@@ -1350,6 +1350,18 @@
     <value>O registro e os pré-requisitos do jogo da EA exigem aprovação do administrador. Repare o jogo para tentar a configuração novamente.</value>
     <comment>EA setup elevation.</comment>
   </data>
+  <data name="EaCleanupRequired" xml:space="preserve">
+    <value>O desinstalador da EA exige aprovação do administrador e exclui toda a pasta do jogo.</value>
+    <comment>EA uninstaller elevation.</comment>
+  </data>
+  <data name="EaSetupFailed" xml:space="preserve">
+    <value>O programa de configuração da EA falhou. Os arquivos do jogo já estão no lugar e não serão baixados novamente.</value>
+    <comment>EA setup failure.</comment>
+  </data>
+  <data name="EaUnlockRequired" xml:space="preserve">
+    <value>A instalação da EA bloqueou alguns arquivos deste jogo. Para alterá-los ou removê-los, é necessária a aprovação do administrador.</value>
+    <comment>EA locked setup files.</comment>
+  </data>
   <data name="EaNoLongerOffersThisGameForDownload" xml:space="preserve">
     <value>A EA não oferece mais este jogo para download.</value>
     <comment>EA install: offer withdrawn from download.</comment>

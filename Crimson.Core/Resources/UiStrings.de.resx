@@ -1350,6 +1350,18 @@
     <value>Die EA-Spielregistrierung und Voraussetzungen benötigen Administratorrechte. Repariere das Spiel, um die Einrichtung erneut zu versuchen.</value>
     <comment>EA setup elevation.</comment>
   </data>
+  <data name="EaCleanupRequired" xml:space="preserve">
+    <value>Das Deinstallationsprogramm von EA benötigt Administratorrechte und löscht den gesamten Spielordner.</value>
+    <comment>EA uninstaller elevation.</comment>
+  </data>
+  <data name="EaSetupFailed" xml:space="preserve">
+    <value>Das Setup-Programm von EA ist fehlgeschlagen. Die Spieldateien sind vorhanden und werden nicht erneut heruntergeladen.</value>
+    <comment>EA setup failure.</comment>
+  </data>
+  <data name="EaUnlockRequired" xml:space="preserve">
+    <value>Das EA-Setup hat einige Dateien dieses Spiels gesperrt. Zum Ändern oder Entfernen sind Administratorrechte erforderlich.</value>
+    <comment>EA locked setup files.</comment>
+  </data>
   <data name="EaNoLongerOffersThisGameForDownload" xml:space="preserve">
     <value>EA bietet dieses Spiel nicht mehr zum Herunterladen an.</value>
     <comment>EA install: offer withdrawn from download.</comment>

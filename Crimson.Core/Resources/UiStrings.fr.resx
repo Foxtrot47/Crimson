@@ -1350,6 +1350,18 @@
     <value>L'enregistrement et les prérequis du jeu EA nécessitent une autorisation administrateur. Réparez le jeu pour relancer la configuration.</value>
     <comment>EA setup elevation.</comment>
   </data>
+  <data name="EaCleanupRequired" xml:space="preserve">
+    <value>Le programme de désinstallation d'EA nécessite une autorisation administrateur et supprime tout le dossier du jeu.</value>
+    <comment>EA uninstaller elevation.</comment>
+  </data>
+  <data name="EaSetupFailed" xml:space="preserve">
+    <value>Le programme de configuration d'EA a échoué. Les fichiers du jeu sont en place et ne seront pas téléchargés à nouveau.</value>
+    <comment>EA setup failure.</comment>
+  </data>
+  <data name="EaUnlockRequired" xml:space="preserve">
+    <value>Le programme d'installation d'EA a verrouillé certains fichiers de ce jeu. Une autorisation administrateur est nécessaire pour les modifier ou les supprimer.</value>
+    <comment>EA locked setup files.</comment>
+  </data>
   <data name="EaNoLongerOffersThisGameForDownload" xml:space="preserve">
     <value>EA ne propose plus ce jeu au téléchargement.</value>
     <comment>EA install: offer withdrawn from download.</comment>
