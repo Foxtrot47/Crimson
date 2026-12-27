@@ -123,7 +123,7 @@ internal sealed class EaTestContext : IAsyncDisposable
             return Task.FromResult(CdnResponse?.Invoke(request) ??
                 Range(request, request.RequestUri!.AbsolutePath == "/addon.zip" ? AddonPackage : Package));
         }));
-        Api = new EaApi(Http);
+        Api = new EaApi(Http) { RetryDelay = TimeSpan.Zero };
         Auth = new EaAuthentication(Api, Sessions, Client, new Machine());
         Catalog = new EaCatalog(Auth, Api, ProviderRoot, Protector);
         Installed = new EaInstalledStore(ProviderRoot);
@@ -177,6 +177,7 @@ internal sealed class EaTestContext : IAsyncDisposable
             return MetadataResponse is not null ? await MetadataResponse(request, ct) :
                 Json(new { data = new { gameHubCollection = new { items = Array.Empty<object>() } } });
         }
+        if (query.Contains("JitUrlRequest")) BeforeDownload();
         if (query.Contains("JitUrlRequest") && DownloadRefused)
             return Json(new { data = new { jitUrl = (object?)null }, errors = new[] { new { message = "past its fulfillment date", extensions = new { code = "FORBIDDEN" } } } });
         if (query.Contains("JitUrlRequest"))
@@ -189,6 +190,7 @@ internal sealed class EaTestContext : IAsyncDisposable
 
     /// <summary>Answers download requests the way EA does for an owned offer it no longer delivers.</summary>
     internal bool DownloadRefused { get; set; }
+    internal Action BeforeDownload { get; set; } = () => { };
 
     internal async Task<OperationSnapshot> Run(InstallItem item)
     {

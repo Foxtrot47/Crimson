@@ -155,7 +155,7 @@ public sealed class EaCatalog(
         EaCatalogSnapshot fresh;
         try
         {
-            fresh = await api.GetCatalog(session, ct);
+            fresh = await (cached is null ? api.GetFirstCatalog(session, ct) : api.GetCatalog(session, ct));
             RequireCurrent(session, generation);
         }
         catch (Exception error) when (!force && cached is not null && !ct.IsCancellationRequested && IsServiceFailure(error))

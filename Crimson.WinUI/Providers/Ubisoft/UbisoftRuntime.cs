@@ -58,7 +58,7 @@ public sealed class UbisoftRuntime(UbisoftApi api, IUbisoftTickets tickets, Ubis
     internal static bool IsUnreachable(Exception error, CancellationToken token) => error switch
     {
         HttpRequestException { StatusCode: null } => true,
-        UbisoftDemuxException { Reason: UbisoftDemuxFailure.Closed or UbisoftDemuxFailure.Timeout, AuthenticationFailed: false } => true,
+        UbisoftDemuxException { IsConnectionLost: true } => true,
         OperationCanceledException => !token.IsCancellationRequested,
         _ => false
     };

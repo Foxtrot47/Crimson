@@ -11,6 +11,7 @@ Release notes are taken from the matching entry here, so every release needs one
 - Install and remove owned Battlefield 4 expansions and operations, when installing the game or later under **Properties → DLC**.
 - EA cloud saves sync before launch and after exit, with a backup before any local save is replaced and a prompt when both sides changed.
 - The embedded EA store opens alongside the Epic and Ubisoft stores.
+- Ubisoft installs no longer fail at once when the connection to Ubisoft drops as they start. Like Epic and EA installs, they keep trying for about a minute.
 - Cover art keeps its proportions instead of being stretched. Portrait covers fill the card; square and wide ones sit on a blurred background.
 
 ## [1.1.1] - 2026-12-23

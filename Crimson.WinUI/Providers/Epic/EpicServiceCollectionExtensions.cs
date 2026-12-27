@@ -25,12 +25,9 @@ public static class EpicServiceCollectionExtensions
                 static builder =>
                 {
                     // See: https://www.pollydocs.org/strategies/retry.html
-                    builder.AddRetry(new HttpRetryStrategyOptions
-                    {
-                        BackoffType = DelayBackoffType.Exponential,
-                        MaxRetryAttempts = 5,
-                        UseJitter = true
-                    });
+                    var retry = new HttpRetryStrategyOptions();
+                    ConnectionRetry.Configure(retry);
+                    builder.AddRetry(retry);
 
                     // See: https://www.pollydocs.org/strategies/timeout.html
                     builder.AddTimeout(TimeSpan.FromSeconds(5));

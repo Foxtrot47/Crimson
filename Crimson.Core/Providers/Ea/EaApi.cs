@@ -10,6 +10,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Crimson.Models;
 using Crimson.Resources;
+using Crimson.Utils;
+using Polly;
 
 namespace Crimson.Providers.Ea;
 
@@ -70,6 +72,9 @@ public sealed record EaDownloadDescriptor(Uri Uri, long ArchiveSize)
 
 public sealed class EaApi(HttpClient http)
 {
+    private readonly ResiliencePipeline _retry = ConnectionRetry.Create(IsConnectionFailure);
+    internal TimeSpan RetryDelay { init => _retry = ConnectionRetry.Create(IsConnectionFailure, value); }
+
     public const string UserAgent = "EA app/13.809.0.6322 Windows/10";
     public const string GraphQlEndpoint = "https://service-aggregation-layer.juno.ea.com/graphql";
     internal const string CurrentUserQuery = """
@@ -158,6 +163,10 @@ public sealed class EaApi(HttpClient http)
             Text(subscription, "level") ?? "0",
             Array(me, "subscriptions").Any(item => Text(item, "platform") == "STEAM" && Text(item, "status") == "ACTIVE"));
     }
+
+    /// <summary>For a caller with no saved library to fall back on, which waits for EA to be reachable again.</summary>
+    internal Task<EaCatalogSnapshot> GetFirstCatalog(EaSession session, CancellationToken ct) =>
+        _retry.ExecuteAsync(async token => await GetCatalog(session, token), ct).AsTask();
 
     public async Task<EaCatalogSnapshot> GetCatalog(EaSession session, CancellationToken ct)
     {
@@ -264,7 +273,11 @@ public sealed class EaApi(HttpClient http)
     public async Task<EaDownloadDescriptor> GetDownload(EaSession session, string offerId, CancellationToken ct)
     {
         JsonElement data;
-        try { data = await GraphQl(session.Tokens.AccessToken, DownloadQuery, writer => writer.WriteString("offerId", offerId), ct); }
+        try
+        {
+            data = await _retry.ExecuteAsync(async token => await GraphQl(session.Tokens.AccessToken, DownloadQuery,
+                writer => writer.WriteString("offerId", offerId), token), ct);
+        }
         catch (EaApiException error) when (error.StatusCode == HttpStatusCode.Forbidden)
         {
             // Owned but withdrawn, such as a pre-order offer that a later one replaced.
@@ -329,6 +342,12 @@ public sealed class EaApi(HttpClient http)
         try { return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct); }
         catch (HttpRequestException) { throw new HttpRequestException("The EA service could not be reached."); }
     }
+
+    /// <summary>EA was not reached or is overloaded. A request that ran into the client's timeout has waited long enough.</summary>
+    private static bool IsConnectionFailure(Exception error) => error is HttpRequestException
+    {
+        StatusCode: null or HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError
+    };
 
     private static bool IsForbidden(JsonElement errors) => errors.ValueKind == JsonValueKind.Array &&
         errors.EnumerateArray().Any(error => Text(Object(error, "extensions"), "code") == "FORBIDDEN");

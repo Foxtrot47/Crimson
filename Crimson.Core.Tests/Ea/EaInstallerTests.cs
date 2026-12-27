@@ -3,6 +3,7 @@ using System.Text;
 using Crimson.Models;
 using Crimson.Providers;
 using Crimson.Providers.Ea;
+using Crimson.Utils;
 using System.Text.Json;
 
 namespace Crimson.Core.Tests.Ea;
@@ -181,6 +182,37 @@ public sealed class EaInstallerTests
         await File.WriteAllTextAsync(Path.Combine(installer, "installerdata.xml"), EaTestContext.Manifest);
         Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Import, context.GameRoot))).Status);
         Assert.NotNull(context.Installed.Find("test-offer"));
+    }
+
+    [Theory]
+    [InlineData(ConnectionRetry.Retries, ActionStatus.Success)]
+    [InlineData(ConnectionRetry.Retries + 1, ActionStatus.Failed)]
+    public async Task An_install_waits_out_a_short_outage_before_it_asks_for_the_package(int failures, ActionStatus expected)
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        await context.Catalog.Get();
+        var requests = 0;
+        context.BeforeDownload = () =>
+        {
+            if (++requests <= failures) throw new HttpRequestException("synthetic outage");
+        };
+        var result = await context.Run(new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot));
+        Assert.Equal(expected, result.Status);
+        if (expected == ActionStatus.Failed) Assert.Equal(ConnectionRetry.Retries + 1, requests);
+    }
+
+    [Fact]
+    public async Task A_refused_package_is_asked_for_once()
+    {
+        await using var context = new EaTestContext { DownloadRefused = true };
+        await context.Connect();
+        await context.Catalog.Get();
+        var requests = 0;
+        context.BeforeDownload = () => requests++;
+        var result = await context.Run(new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot));
+        Assert.Equal("ea_not_downloadable", result.Failure!.Code);
+        Assert.Equal(1, requests);
     }
 
     [Fact]

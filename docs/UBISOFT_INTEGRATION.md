@@ -138,8 +138,9 @@ fetches. Each slice is fetched, then:
 3. the content SHA-1 is checked;
 4. it is written at its offset into a preallocated file.
 
-On a 403 or once the URLs have expired, the slices are signed again. A dropped Demux connection is
-reopened up to three times. Signed URLs are sent byte for byte (`UbisoftCdnConnection`), because a
+On a 403 or once the URLs have expired, the slices are signed again. A Demux connection that cannot be
+opened or drops is retried five times over about a minute (`ConnectionRetry`, shared by all stores); a
+refusal is not. Signed URLs are sent byte for byte (`UbisoftCdnConnection`), because a
 normalised `%2f` breaks the signature.
 
 Progress is saved in `<install>/.Crimson/ubisoft-progress.json`:

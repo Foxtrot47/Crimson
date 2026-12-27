@@ -77,11 +77,20 @@ public sealed class EaCatalogTests
         await context.Connect();
         var cached = await context.Catalog.Get();
         context.Catalog.Invalidate();
-        context.ApiResponse = (_, _) => throw new HttpRequestException("synthetic offline failure");
+        var requests = 0;
+        context.ApiResponse = (_, _) =>
+        {
+            requests++;
+            throw new HttpRequestException("synthetic offline failure");
+        };
         Assert.Same(cached, await context.Catalog.Get());
+        // Starting an installed game offline must not wait for retries.
+        Assert.Equal(1, requests);
         await context.Connect(EaTestContext.Session("another-user"));
         Assert.Null(context.Catalog.Snapshot);
+        requests = 0;
         await Assert.ThrowsAsync<HttpRequestException>(() => context.Catalog.Get());
+        Assert.Equal(Crimson.Utils.ConnectionRetry.Retries + 1, requests);
     }
 
     [Fact]
