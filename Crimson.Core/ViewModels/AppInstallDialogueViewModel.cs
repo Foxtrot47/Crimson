@@ -12,7 +12,6 @@ using CommunityToolkit.Mvvm.Input;
 using Crimson.Core;
 using Crimson.Models;
 using Crimson.Providers;
-using Crimson.Providers.Epic;
 using Crimson.Utils;
 using Serilog;
 
@@ -194,9 +193,9 @@ public partial class AppInstallDialogViewModel : ObservableObject
     private List<LauncherGame> LoadDlcOptions(LauncherGame gameInfo)
     {
         ClearDlcOptions();
-        // Only Epic installs add-ons as separate jobs; other stores (Ubisoft) gate add-on content by
-        // ownership inside the base game's own download, so their add-ons are never offered here.
-        var dlcs = gameInfo.Id.ProviderId == EpicLauncherProvider.ProviderId
+        // Some stores (Ubisoft) gate add-on content by ownership inside the base game's own download,
+        // so their add-ons are never offered here.
+        var dlcs = _installManager.SupportsAddons(gameInfo.AppName)
             ? _libraryManager.GetDlcsForGame(gameInfo.AppName)
             : [];
         HasDlcs = dlcs.Count > 0;

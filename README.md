@@ -38,7 +38,7 @@ Ubisoft has no public store search, so its games appear in library search only. 
 
 EA adds native sign-in, an owned library, DiP installation and an embedded store. Standalone launch
 is limited to Battle for Neighborville, Medal of Honor: Pacific Assault, Battlefield 3's campaign, Battlefield 4 and Unravel Two;
-add-on management and cross-store search are not implemented. See the [EA notes](docs/EA_INTEGRATION.md).
+cross-store search is not implemented. See the [EA notes](docs/EA_INTEGRATION.md).
 
 ## Screenshots
 

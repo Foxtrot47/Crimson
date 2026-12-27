@@ -45,8 +45,7 @@ come from its public Contentful proxy when a game page opens. Only trusted EA im
 destinations are accepted, and images use Crimson's shared disk cache. Metadata and
 screenshots are stored in the protected catalog, refreshed after 20 minutes, and
 retained offline. UI-language changes refresh localized metadata; pre-artwork caches
-are upgraded on the next library load. Public cross-store search and separate DLC
-management are not implemented yet.
+are upgraded on the next library load. Public cross-store search is not implemented yet.
 
 Downloadable Windows DiP offers (EA's current `DownloadInPlace` package type) support the
 operations below. Both manifest formats are read: `DiPManifest` 4.0, and the `game` format
@@ -61,6 +60,22 @@ ship. Trial and EA Play offers, whose content ID ends in `_oa`, use the full gam
 | Import | Discover EA uninstall-registry locations or validate a selected folder against the owned content ID. Missing/damaged files are recorded for repair, not silently downloaded. |
 | Move | Move to a new folder on the **same drive**, then rerun setup. Overlapping EA installation folders are refused. |
 | Uninstall | Run EA's own registered cleanup, then remove any recorded files and shortcuts that are left. |
+
+### Add-ons
+
+Owned add-ons with a package of their own are offered in the install dialog and in the game's
+**Properties → DLC**, like Epic's. EA links an add-on to its game through the shared master title.
+Only packages that unpack into the game's own folder qualify (catalog directory `\`), which today
+means Battlefield 4's five expansions and three free operations. Battlefield 3's expansions name a
+subfolder and stay hidden: the game's own package already has their maps. Add-ons without a package
+unlock inside the game and need no installation.
+
+An add-on needs its game installed and set up, and records its own files under that game. Files an
+imported game already has are verified instead of downloaded. Its signed setup (`pdlcinstall`) registers
+an uninstaller (`uninstall_pdlc`), which Crimson runs with administrator approval when the add-on is removed.
+EA signed the setup of Final Stand and Night Operations with a certificate Windows does not trust, and
+Community Operations' has no signature. Crimson never runs those; the files are installed without the registration.
+Uninstalling a game removes its add-ons, and moving it takes them along. Repairing a game does not check them.
 
 Downloads use up to 16 parallel range requests, like the other stores. Each connection takes
 the next 1 MiB block as soon as it finishes one; up to 64 MiB wait in memory while the files
@@ -98,7 +113,7 @@ These are deliberately title-specific launch paths, not general EA compatibility
 | Plants vs. Zombies: Battle for Neighborville | EA-issued machine-bound license; signed EA AntiCheat launcher; loopback LSX challenge/session; fresh EA game-auth codes. | The reference POC reached an online public hub. Crimson's port still requires live account/game validation on the target machine. |
 | Medal of Honor: Pacific Assault | EA-issued legacy machine-bound license; DiP launcher and its `nolauncher` switch; run-to-play environment. | The reference POC launched the game. Crimson's port still requires live account/game validation on the target machine. |
 | Battlefield 3 | EA-issued license for EA Access DRM (`Core\awc.dll`), which has its own machine hash and stores the signature as Base64; `bf3.exe -webMode SPOFFLINE` for the campaign or `BF3WebHelper.exe` for a Battlelog launch. | Crimson started the campaign to the title screen on a real account. Battlelog joins still require live validation. |
-| Battlefield 4 | EA-issued legacy machine-bound license; `bf4.exe` for the game's own menu or `BFLauncher.exe` for a Battlelog join; loopback SDK session. | The reference POC played from the native menu. Crimson's port still requires live validation of the menu and of Battlelog joins. |
+| Battlefield 4 | EA-issued legacy machine-bound license; `bf4.exe` for the game's own menu or `BFLauncher.exe` for a Battlelog join; loopback SDK session. | The reference POC played from the native menu. Crimson joined a server from Battlelog on a real account. |
 | Unravel Two | EA-issued machine-bound license; the game trades an SDK ticket for a second license. Needs the optional [license key](#build-provisioning) in the build. | Crimson's port still requires live account/game validation on the target machine. |
 
 Other owned titles can be listed and, when their package is supported, installed or
@@ -135,7 +150,7 @@ No browser plugin is needed. The browser may ask once whether Battlelog can reac
 device; joins need that permission. After the launch, the game's own web helper reports its
 progress to the page on port 4219. Battlefield 3's helper also starts the game, and Crimson
 closes it when the game ends. Battlefield 3 1.6.0.1 includes the maps of every expansion, and
-Crimson reports those to Battlelog as installed.
+Crimson reports those to Battlelog as installed, along with the add-ons installed for Battlefield 4.
 
 EA's servers sometimes leave the server's host account out of a Battlefield 3 join. The game then
 crashes while connecting (`0xc0000005` in `bf3.exe`), and Battlelog shows no reason. It happens with

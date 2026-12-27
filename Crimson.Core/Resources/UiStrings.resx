@@ -1703,6 +1703,10 @@
     <value>EA game registration and prerequisites require administrator approval. Repair the game to retry setup.</value>
     <comment>EA signed Touchup elevation notice and pending-setup error.</comment>
   </data>
+  <data name="EaAddonCleanupRequired" xml:space="preserve">
+    <value>EA's uninstaller requires administrator approval to remove this add-on.</value>
+    <comment>Used by: Crimson.WinUI/Providers/Ea/EaInstallPlatform.cs; elevation notice before removing an EA add-on, and the error when it was declined.</comment>
+  </data>
   <data name="EaCleanupRequired" xml:space="preserve">
     <value>EA's uninstaller requires administrator approval and deletes the whole game folder.</value>
     <comment>Used by: Crimson.WinUI/Providers/Ea/EaInstallPlatform.cs; elevation notice before uninstalling an EA game, and the error when it was declined.</comment>

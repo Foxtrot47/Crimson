@@ -55,7 +55,14 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
         if (!File.Exists(file) || !Path.GetFileName(file).Equals("Touchup.exe", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The EA touchup executable is missing or unsupported.");
         using var fileLock = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-        await RequireEaSignature(file, ct);
+        if (installed.BaseOfferId is null) await RequireEaSignature(file, ct);
+        else if (!await HasEaSignature(file, ct))
+        {
+            // EA signed some with a certificate Windows does not trust, or not at all. An add-on's setup only registers its uninstaller,
+            // so the add-on works without it.
+            log.Warning("EA add-on setup skipped: its signature did not verify");
+            return;
+        }
         var arguments = TouchupArguments(manifest, installed, action);
         ct.ThrowIfCancellationRequested();
         using var process = await StartTouchup(file, arguments, installed.InstallPath, ct)
@@ -72,42 +79,73 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
 
     public async Task<bool> RunCleanup(EaInstalledGame installed, CancellationToken ct)
     {
-        if (FindCleanup(installed.InstallPath, ct) is not { } file) return true;
+        if (FindCleanup(installed, ct) is not { } file) return true;
         using var fileLock = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
         await RequireEaSignature(file, ct);
         ct.ThrowIfCancellationRequested();
         // The program removes its own folder afterwards, so it must not be the working directory.
-        var cleanup = new ProcessStartInfo(file, "uninstall_game -autologging")
+        var cleanup = new ProcessStartInfo(file, CleanupOperation(installed) + " -autologging")
         { UseShellExecute = true, WorkingDirectory = Environment.SystemDirectory };
-        using var process = await StartElevated(cleanup, UiStrings.EaCleanupRequired, ct)
+        var reason = installed.BaseOfferId is null ? UiStrings.EaCleanupRequired : UiStrings.EaAddonCleanupRequired;
+        using var process = await StartElevated(cleanup, reason, ct)
             ?? throw new EaOperationException(new OperationFailure(OperationFailureKind.Permission, "ea_cleanup_declined",
-                UiStrings.EaCleanupRequired, UiStrings.RetryTheOperationIfItFailsAgainReportTheProblem, true));
+                reason, UiStrings.RetryTheOperationIfItFailsAgainReportTheProblem, true));
         await process.WaitForExitAsync();
         log.Information("EA cleanup exited with code {ExitCode}", process.ExitCode);
         // Older versions also exit with 0 when the user answers No; the registration goes last, so only its absence means done.
-        return FindCleanup(installed.InstallPath, CancellationToken.None) is null;
+        return FindCleanup(installed, CancellationToken.None) is null;
     }
 
-    private static string? FindCleanup(string root, CancellationToken ct)
+    private static string CleanupOperation(EaInstalledGame installed) => installed.BaseOfferId is null ? "uninstall_game" : "uninstall_pdlc";
+
+    private static string? FindCleanup(EaInstalledGame installed, CancellationToken ct)
     {
-        root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        return Registrations(ct).Where(game => Path.TrimEndingDirectorySeparator(game.Folder).Equals(root, StringComparison.OrdinalIgnoreCase))
-            .Select(game => CleanupProgram(game.UninstallCommand)).FirstOrDefault(File.Exists);
+        var commands = installed.BaseOfferId is null
+            ? Registrations(ct).Where(game => IsSameFolder(game.Folder, installed.InstallPath)).Select(game => game.UninstallCommand)
+            : AddonUninstallCommands(installed);
+        return commands.Select(command => CleanupProgram(command, CleanupOperation(installed))).FirstOrDefault(File.Exists);
     }
+
+    /// <summary>EA's setup lists an add-on under its game's own key, by the name of its folder in <c>__Installer/DLC</c>.</summary>
+    private static List<string> AddonUninstallCommands(EaInstalledGame addon)
+    {
+        var commands = new List<string>();
+        var name = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(addon.ManifestPath)));
+        if (string.IsNullOrEmpty(name)) return commands;
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+            using var games = root.OpenSubKey(@"SOFTWARE\EA Games");
+            foreach (var title in games?.GetSubKeyNames() ?? [])
+            {
+                using var game = games!.OpenSubKey(title);
+                if (game?.GetValue("Install Dir") is not string folder || !Path.IsPathFullyQualified(folder) ||
+                    !IsSameFolder(folder, addon.InstallPath)) continue;
+                using var registration = game.OpenSubKey($@"DLCs\{name}");
+                if (registration?.GetValue("UninstallerPath") is string program)
+                    commands.Add($"{program} {registration.GetValue("UninstallerArgs")}");
+            }
+        }
+        return commands;
+    }
+
+    private static bool IsSameFolder(string first, string second) =>
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(first))
+            .Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(second)), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The program of an uninstall command, when it is EA's cleanup in the shared folder only administrators can write to. The script
     /// beside it is not signed, so a copy anywhere else is not trusted.
     /// </summary>
-    internal static string? CleanupProgram(string? command)
+    internal static string? CleanupProgram(string? command, string operation)
     {
         if (command?.Split('"') is not ["", var program, var arguments] || !Path.IsPathFullyQualified(program) ||
-            !arguments.TrimStart().StartsWith("uninstall_game", StringComparison.Ordinal)) return null;
+            !arguments.TrimStart().StartsWith(operation, StringComparison.Ordinal)) return null;
         program = Path.GetFullPath(program);
-        var parent = Path.GetDirectoryName(Path.GetDirectoryName(program));
         return Path.GetFileName(program).Equals("Cleanup.exe", StringComparison.OrdinalIgnoreCase) &&
             new[] { Environment.SpecialFolder.CommonProgramFiles, Environment.SpecialFolder.CommonProgramFilesX86 }
-                .Any(folder => Path.Combine(Environment.GetFolderPath(folder), "EAInstaller").Equals(parent, StringComparison.OrdinalIgnoreCase))
+                .Any(folder => program.StartsWith(Path.Combine(Environment.GetFolderPath(folder), "EAInstaller") + Path.DirectorySeparatorChar,
+                    StringComparison.OrdinalIgnoreCase))
             ? program : null;
     }
 
@@ -130,16 +168,17 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
 
     private async Task RequireEaSignature(string file, CancellationToken ct)
     {
-        try
-        {
-            if (await IsSignedByEa(file, ct)) return;
-        }
+        if (!await HasEaSignature(file, ct)) throw new InvalidDataException("The EA touchup signature did not verify.");
+    }
+
+    private async Task<bool> HasEaSignature(string file, CancellationToken ct)
+    {
+        try { return await IsSignedByEa(file, ct); }
         catch (IOException)
         {
             log.Warning("EA setup did not start: Windows PowerShell could not check its signature");
             throw;
         }
-        throw new InvalidDataException("The EA touchup signature did not verify.");
     }
 
     internal static async Task<bool> IsSignedByEa(string file, CancellationToken ct)

@@ -24,8 +24,8 @@ public interface IEaInstallPlatform
     /// <summary>Gives a folder inside a game back the permissions of the game's own folder, which needs administrator approval.</summary>
     Task UnlockFolder(string folder, CancellationToken ct);
     /// <summary>
-    /// Runs the uninstaller EA's setup registered for this folder, if there is one. It deletes the whole folder and asks about saved
-    /// games itself. False when the user stopped it.
+    /// Runs the uninstaller EA's setup registered for this game or add-on, if there is one. A game's deletes the whole folder and asks
+    /// about saved games itself. False when the user stopped it.
     /// </summary>
     Task<bool> RunCleanup(EaInstalledGame installed, CancellationToken ct);
 }
@@ -35,7 +35,7 @@ internal sealed class EaOperationException(OperationFailure failure) : Exception
     public OperationFailure Failure { get; } = failure;
 }
 
-public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSource, IInstallImportSource, IAsyncDisposable
+public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSource, IInstallImportSource, IInstallAddonSource, IAsyncDisposable
 {
     private const double MiB = 1024d * 1024d;
     private const string TemporaryPattern = ".crimson-ea-*.tmp";
@@ -117,12 +117,19 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
     public List<string> GetHistoryItemsNames() { lock (_sync) return _history.Select(item => item.AppName).ToList(); }
     public OperationSnapshot? GetActiveOperationForGame(string appName)
     {
-        EaLauncherProvider.NativeId(appName);
+        var id = EaLauncherProvider.NativeId(appName);
         lock (_sync)
         {
-            var item = _current?.Item.AppName == appName ? _current.Item : _queue.FirstOrDefault(job => job.Item.AppName == appName)?.Item;
+            var item = _current is { } current && IsFor(current.Item, id) ? current.Item
+                : _queue.FirstOrDefault(job => IsFor(job.Item, id))?.Item;
             return item is null || !OperationSnapshot.From(item).IsActive ? null : OperationSnapshot.From(item);
         }
+    }
+    /// <summary>Whether a job changes this offer, or an add-on in its folder.</summary>
+    private bool IsFor(InstallItem item, string offerId)
+    {
+        var id = EaLauncherProvider.NativeId(item.AppName);
+        return id == offerId || EaAddons.GameOf(id, _catalog, _store) == offerId;
     }
     public bool TryAddToQueue(InstallItem item) => Enqueue(item, paused: false);
     private bool Enqueue(InstallItem item, bool paused)
@@ -169,6 +176,27 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
                 DeletePending(job.Item);
                 lock (_sync) { _current = null; job.Dispose(); }
             }
+            if (job.Item is { Action: ActionType.Install, Status: ActionStatus.Failed or ActionStatus.Cancelled }) CancelQueuedAddons(job.Item);
+        }
+    }
+    /// <summary>Add-ons queued together with their game cannot be installed without it.</summary>
+    private void CancelQueuedAddons(InstallItem game)
+    {
+        var id = EaLauncherProvider.NativeId(game.AppName);
+        var cancelled = new List<Job>();
+        lock (_sync)
+        {
+            foreach (var job in _queue.ToArray())
+            {
+                _queue.Dequeue();
+                if (job.Item.Action == ActionType.Install && job.Item.AppName != game.AppName && IsFor(job.Item, id)) cancelled.Add(job);
+                else _queue.Enqueue(job);
+            }
+        }
+        foreach (var job in cancelled)
+        {
+            Finish(job.Item, ActionStatus.Cancelled);
+            job.Dispose();
         }
     }
     private async Task Run(Job job)
@@ -232,7 +260,7 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
 
     private Task ExecuteRecorded(Job job, EaInstalledGame installed)
     {
-        if (job.Item.Action != ActionType.Verify) RequireExclusiveFolder(installed.InstallPath, installed.OfferId);
+        if (job.Item.Action != ActionType.Verify) RequireExclusiveFolder(installed.InstallPath, installed.GameOfferId);
         job.Item.Location = installed.InstallPath;
         return job.Item.Action switch
         {
@@ -250,14 +278,16 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         if (!offer.CanInstall) throw new InvalidDataException("This EA offer has no supported Windows package.");
         if (job.Item.Action is ActionType.Repair or ActionType.Update && installed is null)
             throw new InvalidDataException("The EA installation is not recorded.");
-        var root = EaPaths.Root(installed?.InstallPath ?? job.Item.Location);
-        RequireExclusiveFolder(root, offer.OfferId);
+        var game = offer.IsAddon ? RequireReadyGame(offer) : null;
+        var recorded = game ?? installed;
+        var root = EaPaths.Root(recorded?.InstallPath ?? job.Item.Location);
+        RequireExclusiveFolder(root, game?.OfferId ?? offer.OfferId);
         job.Item.Location = root;
-        PrepareRoot(root, job.Item.Action, isRecorded: installed is not null);
+        PrepareRoot(root, job.Item.Action, isRecorded: recorded is not null);
         using var archive = await OpenArchive(offer, ct,
             bytes => RecordDownload(job.Item, bytes),
             () => Check(job), job.Pause);
-        var transfer = SelectPackage(job, archive, offer.OfferId, root, installed);
+        var transfer = SelectPackage(job, archive, offer.OfferId, root, installed, game);
         // An import is recorded only once it finishes: one that stops early can simply be started again.
         if (transfer.IsImport) await RequireInstalledManifest(root, offer, ct);
         else
@@ -283,6 +313,13 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         await FinishPackage(transfer);
     }
 
+    /// <summary>The installed game an add-on goes into. EA's add-on setup refuses to run until the game's own setup has.</summary>
+    private EaInstalledGame RequireReadyGame(EaOffer addon) =>
+        _store.Find(EaAddons.GameOf(addon.OfferId, _catalog, _store)) is { BaseOfferId: null, NeedsRepair: false, SetupPending: false } game
+            ? game
+            : throw new EaOperationException(new OperationFailure(OperationFailureKind.Storage, "ea_addon_needs_game",
+                UiStrings.InstallOrRepairTheGameBeforeChangingDLC, UiStrings.RetryTheOperationIfItFailsAgainReportTheProblem, true));
+
     private void PrepareRoot(string root, ActionType action, bool isRecorded)
     {
         if (action == ActionType.Import)
@@ -300,22 +337,26 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         DeleteTemporaryFiles(root);
     }
 
-    private static PackageTransfer SelectPackage(Job job, EaArchive archive, string offerId, string root, EaInstalledGame? installed)
+    private static PackageTransfer SelectPackage(Job job, EaArchive archive, string offerId, string root, EaInstalledGame? installed,
+        EaInstalledGame? game)
     {
-        var locale = archive.Manifest.ResolveLocale(job.Item.Languages?.FirstOrDefault() ?? installed?.Locale ?? CultureInfo.CurrentUICulture.Name);
+        var locale = archive.Manifest.ResolveLocale(job.Item.Languages?.FirstOrDefault() ?? (installed ?? game)?.Locale ?? CultureInfo.CurrentUICulture.Name);
         var entries = archive.Manifest.SelectFiles(archive.Zip, locale);
         if (entries.Count == 0) throw new InvalidDataException("The EA package has no installable files.");
         var files = entries.Select(entry => new EaInstalledFile(EaPaths.Relative(entry.FullName), entry.Length, entry.Crc32)).ToArray();
         var previous = installed?.Files ?? [];
+        // The folder of an imported game can already hold the add-on, whose paths nothing else uses.
+        var owned = game is null ? previous.Where(file => file.IsOwned) : files.Concat(previous);
         return new PackageTransfer(job, archive, previous)
         {
             Entries = entries,
             Files = files,
-            Owned = previous.Where(file => file.IsOwned).Select(file => EaPaths.Relative(file.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase),
+            Owned = owned.Select(file => EaPaths.Relative(file.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase),
             Tracked = files.Concat(previous).DistinctBy(file => file.Path, StringComparer.OrdinalIgnoreCase).ToArray(),
             Record = new EaInstalledGame
             {
                 OfferId = offerId,
+                BaseOfferId = game?.OfferId,
                 InstallPath = root,
                 ManifestPath = archive.ManifestPath,
                 Locale = locale,
@@ -552,12 +593,17 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
     {
         SetPhase(job, OperationPhase.Uninstalling);
         Check(job);
+        var addons = AddonsIn(installed);
         // First, because newer games unregister their anti-cheat with a program from the game folder.
-        if (!HasOtherContent(installed)) await RunCleanup(job, installed);
-        else _log.Information("EA cleanup skipped: the installation folder also holds files of something else");
+        if (installed.BaseOfferId is null && HasOtherContent([installed, .. addons]))
+            _log.Information("EA cleanup skipped: the installation folder also holds files of something else");
+        else await RunCleanup(job, installed);
+        foreach (var addon in addons) await RemoveInstalled(addon, job.Cancellation.Token);
         await RemoveInstalled(installed, job.Cancellation.Token);
         RemoveShortcuts(job.Item);
     }
+
+    private EaInstalledGame[] AddonsIn(EaInstalledGame game) => _store.Games.Where(other => other.BaseOfferId == game.OfferId).ToArray();
 
     private async Task RunCleanup(Job job, EaInstalledGame installed)
     {
@@ -566,12 +612,14 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         throw new OperationCanceledException();
     }
 
-    /// <summary>Whether the top level of the game's folder holds anything the game did not put there, which EA's cleanup would delete.</summary>
-    private static bool HasOtherContent(EaInstalledGame installed)
+    /// <summary>
+    /// Whether the top level of the game's folder holds anything the game and its add-ons did not put there, which EA's cleanup would delete.
+    /// </summary>
+    private static bool HasOtherContent(IReadOnlyList<EaInstalledGame> gameAndAddons)
     {
-        var root = EaPaths.Root(installed.InstallPath);
+        var root = EaPaths.Root(gameAndAddons[0].InstallPath);
         if (!Directory.Exists(root)) return false;
-        var known = installed.Files.Where(file => file.IsOwned).Select(file => EaPaths.Relative(file.Path).Split('/')[0])
+        var known = gameAndAddons.SelectMany(game => game.Files).Where(file => file.IsOwned).Select(file => EaPaths.Relative(file.Path).Split('/')[0])
             .Concat(s_setupFolders).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return Directory.EnumerateFileSystemEntries(root).Any(entry => !known.Contains(Path.GetFileName(entry)));
     }
@@ -669,7 +717,10 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
                 UiStrings.EaMoveSameVolume, UiStrings.RetryTheOperationIfItFailsAgainReportTheProblem, false));
         }
         Directory.Move(source, destination);
-        try { await _store.Save(installed with { InstallPath = destination, SetupPending = true }, CancellationToken.None); }
+        // Add-on setup needs no second run: it finds the folder through the game's registration, which the game's setup renews.
+        var moved = AddonsIn(installed).Select(addon => addon with { InstallPath = destination })
+            .Append(installed with { InstallPath = destination, SetupPending = true }).ToArray();
+        try { await _store.Save(moved, CancellationToken.None); }
         catch { Directory.Move(destination, source); throw; }
     }
 
@@ -717,7 +768,7 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
     private void RequireExclusiveFolder(string root, string offerId)
     {
         root = EaPaths.Root(root);
-        if (_store.Games.Any(game => game.OfferId != offerId && EaPaths.Overlap(root, EaPaths.Root(game.InstallPath))))
+        if (_store.Games.Any(game => game.GameOfferId != offerId && EaPaths.Overlap(root, EaPaths.Root(game.InstallPath))))
             throw new InvalidDataException("EA installation folders cannot overlap.");
     }
 
@@ -788,6 +839,24 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         await _store.Load(cancellationToken);
         return _store.Find(EaLauncherProvider.NativeId(appName))?.InstallBytes;
     }
+    public IReadOnlyList<LauncherGame> GetAddons(string appName)
+    {
+        var id = EaLauncherProvider.NativeId(appName);
+        if (_catalog.Snapshot?.Offers.FirstOrDefault(offer => offer.OfferId == id && offer.IsBaseGame) is not { } game) return [];
+        return EaAddons.Of(game, _catalog).Select(addon => _findGame(new GameId(EaLauncherProvider.ProviderId, addon.OfferId).ToString()))
+            .OfType<LauncherGame>().ToArray();
+    }
+    public async Task<long?> GetAddonSizeBytes(string appName, CancellationToken cancellationToken = default)
+    {
+        await _store.Load(cancellationToken);
+        if (_store.Find(EaLauncherProvider.NativeId(appName)) is { } installed) return installed.InstallBytes;
+        try { return (long)(await GetGameDownloadInstallSizes(appName, cancellationToken)).InstallBytes; }
+        catch (Exception error) when (error is not OutOfMemoryException && !cancellationToken.IsCancellationRequested)
+        {
+            _log.Warning("EA add-on size is unavailable ({ErrorType})", error.GetType().Name);
+            return null;
+        }
+    }
     public async Task<IReadOnlyList<ImportCandidate>> DiscoverImportCandidates(CancellationToken cancellationToken = default)
     {
         var catalog = await _catalog.Get(ct: cancellationToken);
@@ -799,7 +868,7 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
             if (_store.Games.Any(game => EaPaths.Overlap(Path.TrimEndingDirectorySeparator(folder), game.InstallPath))) continue;
             // Offers almost always share one manifest path, so each folder's manifest is read and parsed once.
             var manifests = new Dictionary<string, EaManifest?>(StringComparer.OrdinalIgnoreCase);
-            foreach (var offer in catalog.Offers.Where(offer => offer.CanInstall && _store.Find(offer.OfferId) is null))
+            foreach (var offer in catalog.Offers.Where(offer => offer.IsBaseGame && offer.CanInstall && _store.Find(offer.OfferId) is null))
             {
                 if (!manifests.TryGetValue(offer.ManifestPath, out var manifest))
                 {
@@ -886,6 +955,7 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         if (cancelled is null) return;
         Finish(cancelled.Item, ActionStatus.Cancelled);
         cancelled.Dispose();
+        if (cancelled.Item.Action == ActionType.Install) CancelQueuedAddons(cancelled.Item);
     }
     public async Task StopProcessing()
     {

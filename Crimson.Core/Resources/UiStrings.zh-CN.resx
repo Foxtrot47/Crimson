@@ -1350,6 +1350,10 @@
     <value>EA 游戏注册和必需组件需要管理员批准。请修复游戏以重新运行安装设置。</value>
     <comment>EA setup elevation.</comment>
   </data>
+  <data name="EaAddonCleanupRequired" xml:space="preserve">
+    <value>EA 卸载程序需要管理员批准才能移除此附加内容。</value>
+    <comment>EA add-on uninstaller elevation.</comment>
+  </data>
   <data name="EaCleanupRequired" xml:space="preserve">
     <value>EA 卸载程序需要管理员批准，并会删除整个游戏文件夹。</value>
     <comment>EA uninstaller elevation.</comment>

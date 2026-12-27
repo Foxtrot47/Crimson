@@ -90,7 +90,7 @@ internal sealed class EaMetadata
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(12));
         using var gate = new SemaphoreSlim(3);
-        var batches = await Task.WhenAll(offers.Where(offer => offer.IsBaseGame).Select(offer => offer.OfferId)
+        var batches = await Task.WhenAll(offers.Where(offer => offer.IsBaseGame || offer.CanInstall).Select(offer => offer.OfferId)
             .Distinct(StringComparer.Ordinal).Chunk(16).Select(async ids =>
             {
                 try

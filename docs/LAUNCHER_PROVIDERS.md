@@ -21,6 +21,7 @@ use the same shared game pages and provider registry.
 | `ILauncherInstaller` | Supported actions, size estimates in bytes, queue/history, progress, cancellation and optional pause/shortcuts |
 | `IInstallLanguageSource` (optional, on the installer) | Install languages a game offers, the default selection, and sizes for a chosen set; `InstallItem.Languages` carries the choice on Install and on Repair (language change) |
 | `IInstallImportSource` (optional, on the installer) | Existing installations found on disk and validation of a folder the user picks before an `ActionType.Import` job is queued |
+| `IInstallAddonSource` (optional, on the installer) | Owned add-ons that install and uninstall as their own jobs, and their sizes; shows them in the install dialog and in Properties |
 | `ICloudSaveConflictSource` | A cloud-save engine that asks the user to resolve conflicts; the WinUI presenter binds every registered source. `CloudSaveConflict.AppName` is the qualified game ID |
 | `ILauncherStore` | Public search results and provider-owned product/search URLs |
 | `IProviderContentPolicy` | Trusted artwork destinations for the shared Windows shortcut service |

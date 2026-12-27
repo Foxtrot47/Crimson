@@ -60,7 +60,7 @@ public sealed record EaBattlelogTitle(string MasterTitleId, string Launcher)
 
     /// <summary>
     /// Expansions that are part of the game's own package: the offer Battlelog knows each by, and one of its map folders. Battlelog
-    /// refuses servers whose rotation needs an expansion the player owns but does not have.
+    /// refuses servers whose rotation needs an expansion the player owns but does not have. Separately installed ones need no entry.
     /// </summary>
     public IReadOnlyList<(string OfferId, string MapFolder)> Expansions { get; init; } = [];
 }

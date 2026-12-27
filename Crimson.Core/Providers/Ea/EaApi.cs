@@ -49,9 +49,14 @@ public sealed record EaOffer
     public EaGameMetadata? Metadata { get; init; }
     public bool Downloadable { get; init; }
     public bool IsBaseGame => DisplayType is "FullGame" or "Game Only";
+    public bool IsAddon => DisplayType is "Addon" or "Expansion";
     /// <summary>Trial and EA Play offers mark their content ID with <c>_oa</c> but download the full game's package.</summary>
     public string PackageContentId => ContentId.EndsWith("_oa", StringComparison.Ordinal) ? ContentId[..^3] : ContentId;
-    public bool CanInstall => IsBaseGame && Downloadable &&
+    /// <summary>
+    /// Add-ons qualify when they unpack into the game's own folder. The others name a folder inside it, like Battlefield 3's expansions,
+    /// whose maps the game's package already contains.
+    /// </summary>
+    public bool CanInstall => (IsBaseGame || IsAddon && InstallationDirectory is "\\" or "/") && Downloadable &&
         (Platform is "PC" or "PCWIN" or "Windows") && (PackageType is "DownloadInPlace" or "DiP" or "DIP" or "Download-in-Place");
 }
 

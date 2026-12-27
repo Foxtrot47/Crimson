@@ -620,6 +620,13 @@ public sealed class LauncherInstaller : ILauncherInstaller
         Resolve(appName) is IInstallLanguageSource source
             ? source.GetSizesForLanguages(GameId.Parse(appName).ToString(), languages, cancellationToken)
             : throw new NotSupportedException("This launcher does not offer install languages.");
+    public bool SupportsAddons(string appName) => OptionalInstaller(appName) is IInstallAddonSource;
+    public IReadOnlyList<LauncherGame> GetAddons(string appName) =>
+        OptionalInstaller(appName) is IInstallAddonSource source ? source.GetAddons(GameId.Parse(appName).ToString()) : [];
+    public Task<long?> GetAddonSizeBytes(string appName, CancellationToken cancellationToken = default) =>
+        OptionalInstaller(appName) is IInstallAddonSource source
+            ? source.GetAddonSizeBytes(GameId.Parse(appName).ToString(), cancellationToken)
+            : Task.FromResult<long?>(null);
     public bool SupportsImport(string providerId) => _registry.Get(providerId).Installer?.Supports(ActionType.Import) == true;
     public async Task<IReadOnlyList<ImportCandidate>> DiscoverImportCandidates(
         string? providerId = null, CancellationToken cancellationToken = default)

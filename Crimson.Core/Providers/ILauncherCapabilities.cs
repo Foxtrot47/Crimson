@@ -68,6 +68,19 @@ public interface IInstallImportSource
     Task<OperationFailure?> ValidateImportLocation(string appName, string installPath, CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// Optional installer capability: add-ons that install and uninstall as jobs of their own. Stores whose games carry their add-ons
+/// inside the game's own download do not implement it.
+/// </summary>
+public interface IInstallAddonSource
+{
+    /// <summary>The account's add-ons for a game that can be installed separately.</summary>
+    IReadOnlyList<LauncherGame> GetAddons(string appName);
+
+    /// <summary>Installed size, or the size it would take; null when unknown.</summary>
+    Task<long?> GetAddonSizeBytes(string appName, CancellationToken cancellationToken = default);
+}
+
 public interface ICloudSaveConflictSource
 {
     Func<CloudSaveConflict, Task<CloudSaveResolution>>? ConflictResolver { get; set; }

@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using Crimson.Core;
 using Crimson.Models;
 using Crimson.Providers;
-using Crimson.Providers.Epic;
 using Crimson.ViewModels;
 using Crimson.Utils;
 using Microsoft.UI.Xaml;
@@ -37,8 +36,8 @@ public sealed partial class GameManageDialog : UserControl
     public GameManageDialog()
     {
         Dlcs = new GameDlcViewModel(
-            App.GetService<EpicLibraryManager>(),
-            App.GetService<EpicInstallManager>(),
+            App.GetService<LauncherLibrary>(),
+            App.GetService<LauncherInstaller>(),
             App.GetService<IUiDispatcher>());
         InitializeComponent();
         _folderLauncher = App.GetService<IFolderLauncher>();
@@ -59,14 +58,12 @@ public sealed partial class GameManageDialog : UserControl
         using var cancellation = new CancellationTokenSource();
         _dialogCancellation = cancellation;
         var appName = viewModel.Game.AppName;
-        // Separate DLC install jobs are Epic-only; other stores bundle add-ons into the main manifest.
-        var isEpic = GameId.Parse(appName).ProviderId == EpicLauncherProvider.ProviderId;
+        var supportsAddons = App.GetService<LauncherInstaller>().SupportsAddons(appName);
         ResetDialog();
-        ConfigureActions(appName, isEpic);
+        ConfigureActions(appName, supportsAddons);
         InstalledSizeText.Text = UiStrings.LoadingEllipsis;
-        var installedGame = isEpic ? App.GetService<EpicLibraryManager>().GetGameInfo(GameId.Parse(appName).LocalId) : null;
         var loading = Task.WhenAll(
-            installedGame is null ? Task.CompletedTask : Dlcs.LoadAsync(installedGame, cancellation.Token),
+            supportsAddons ? Dlcs.LoadAsync(viewModel.Game, cancellation.Token) : Task.CompletedTask,
             LoadInstalledSizeAsync(appName, cancellation.Token),
             LoadLanguagesAsync(appName, cancellation));
         Uri? storeUri = null;
@@ -110,14 +107,14 @@ public sealed partial class GameManageDialog : UserControl
         }
     }
 
-    private void ConfigureActions(string appName, bool isEpic)
+    private void ConfigureActions(string appName, bool supportsAddons)
     {
         var installer = App.GetService<LauncherInstaller>();
         static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
         VerifyRepairButton.Visibility = Show(installer.Supports(appName, ActionType.Repair));
         MoveButton.Visibility = Show(installer.Supports(appName, ActionType.Move));
         UninstallSection.Visibility = Show(installer.Supports(appName, ActionType.Uninstall));
-        DlcSectionItem.Visibility = Show(isEpic);
+        DlcSectionItem.Visibility = Show(supportsAddons);
         InstalledSizeLabel.Visibility = Visibility.Visible;
         InstalledSizeText.Visibility = Visibility.Visible;
         LanguagesSectionItem.Visibility = Visibility.Collapsed;

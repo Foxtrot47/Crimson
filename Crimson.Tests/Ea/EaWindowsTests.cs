@@ -88,8 +88,35 @@ public sealed class EaWindowsTests
         {
             var common = Environment.GetFolderPath(folder);
             Assert.Equal(trusted ? Path.Combine(common, "EAInstaller", "Battlefield 3", "Cleanup.exe") : null,
-                EaInstallPlatform.CleanupProgram(command?.Replace("{0}", common, StringComparison.Ordinal)));
+                EaInstallPlatform.CleanupProgram(command?.Replace("{0}", common, StringComparison.Ordinal), "uninstall_game"));
         }
+    }
+
+    [Fact]
+    public void An_add_on_uninstaller_is_run_only_to_remove_the_add_on()
+    {
+        var program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFilesX86), @"EAInstaller\Battlefield 4\Xpack5\Cleanup.exe");
+        var command = $"\"{program}\" uninstall_pdlc -autologging";
+        Assert.Equal(program, EaInstallPlatform.CleanupProgram(command, "uninstall_pdlc"));
+        Assert.Null(EaInstallPlatform.CleanupProgram(command, "uninstall_game"));
+    }
+
+    [Fact]
+    public async Task Setup_without_EAs_signature_never_runs_but_only_a_game_needs_it()
+    {
+        var root = Directory.CreateTempSubdirectory("crimson ea setup ");
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(root.FullName, "Touchup.exe"), "not EA's setup");
+            var manifest = EaManifest.Parse("""
+                <game gameVersion="1.0.0.0"><metadata /><executable><filePath>/Touchup.exe</filePath></executable></game>
+                """);
+            var game = new EaInstalledGame { OfferId = "game", InstallPath = root.FullName, ManifestPath = "installerdata.xml", Locale = "en_US" };
+            var platform = new EaInstallPlatform(null!, Serilog.Core.Logger.None);
+            await Assert.ThrowsAsync<InvalidDataException>(() => platform.RunTouchup(manifest, game, ActionType.Install, CancellationToken.None));
+            await platform.RunTouchup(manifest, game with { OfferId = "addon", BaseOfferId = "game" }, ActionType.Install, CancellationToken.None);
+        }
+        finally { root.Delete(recursive: true); }
     }
 
     [Fact]

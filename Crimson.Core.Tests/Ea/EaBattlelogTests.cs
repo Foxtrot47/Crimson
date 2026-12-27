@@ -179,6 +179,33 @@ public sealed class EaBattlelogTests
     }
 
     [Fact]
+    public async Task Battlelog_hears_of_Battlefield_4_add_ons_only_once_they_are_installed()
+    {
+        await using var context = new EaTestContext();
+        context.Addons.Add(EaTestContext.Addon);
+        await context.Connect();
+        var cached = await context.Catalog.Get();
+        await EaCatalogTests.WriteCache(context, cached with
+        { Offers = cached.Offers.Select(offer => offer.IsAddon ? offer : offer with { ContentId = EaTitles.Bf4ContentId }).ToArray() });
+        var catalog = new EaCatalog(context.Auth, context.Api, context.ProviderRoot, context.Protector);
+        var library = new EaLibrary(context.Auth, catalog, context.Installed, new Runtime(), Serilog.Core.Logger.None);
+        await using var bridge = new EaBattlelog(context.Auth, catalog, library, Serilog.Core.Logger.None, port: 0);
+        await library.GetLibraryData();
+        var game = new EaInstalledGame
+        { OfferId = "test-offer", InstallPath = context.GameRoot, ManifestPath = "__Installer/installerdata.xml", Locale = "en_US" };
+        await context.Installed.Save(game, CancellationToken.None);
+        var addon = game with { OfferId = "test-addon", BaseOfferId = "test-offer", SetupPending = true, InstallPending = true };
+        await context.Installed.Save(addon, CancellationToken.None);
+        Assert.Equal(["test-offer"], await Reported());
+
+        await context.Installed.Save(addon with { SetupPending = false, InstallPending = false }, CancellationToken.None);
+        Assert.Equal(["test-offer", "test-addon"], await Reported());
+
+        async Task<string[]> Reported() => (await Send(bridge.Port, "/game/status?masterTitleId=76889")).Body!.Value
+            .GetProperty("offers").EnumerateArray().Select(offer => offer.GetProperty("offerId").GetString()!).ToArray();
+    }
+
+    [Fact]
     public async Task Battlefield_4_opens_its_own_menu_unless_Battlelog_joins_a_server()
     {
         await using var context = new EaTestContext();

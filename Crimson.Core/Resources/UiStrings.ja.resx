@@ -1350,6 +1350,10 @@
     <value>EA ゲームの登録と必要なコンポーネントの設定には管理者の承認が必要です。ゲームを修復して設定を再試行してください。</value>
     <comment>EA setup elevation.</comment>
   </data>
+  <data name="EaAddonCleanupRequired" xml:space="preserve">
+    <value>このアドオンを削除するには、EA のアンインストーラーに管理者の承認が必要です。</value>
+    <comment>EA add-on uninstaller elevation.</comment>
+  </data>
   <data name="EaCleanupRequired" xml:space="preserve">
     <value>EA のアンインストーラーには管理者の承認が必要です。ゲームフォルダー全体が削除されます。</value>
     <comment>EA uninstaller elevation.</comment>

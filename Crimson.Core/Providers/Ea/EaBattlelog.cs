@@ -85,8 +85,12 @@ public sealed class EaBattlelog : IAsyncDisposable
         {
             Expansions = game.Game.LocalAppState is { } installed
                 ? game.Title.Expansions.Where(expansion => Directory.Exists(Path.Combine(installed.InstallPath, expansion.MapFolder)))
-                    .Select(expansion => expansion.OfferId).ToArray() : []
+                    .Select(expansion => expansion.OfferId).Concat(InstalledAddons(game.Offer)).ToArray() : []
         }).ToArray();
+
+    private IEnumerable<string> InstalledAddons(EaOffer game) => _library.GetDlcsForGame(AppName(game.OfferId))
+        .Where(addon => addon.LocalAppState is { InstallStatus: InstallState.Installed or InstallState.NeedUpdate })
+        .Select(addon => addon.Id.LocalId);
 
     private Task<bool> Launch(string offerId, string parameters) => _library.LaunchFromBattlelog(AppName(offerId), parameters);
     private static string AppName(string offerId) => new GameId(EaLauncherProvider.ProviderId, offerId).ToString();

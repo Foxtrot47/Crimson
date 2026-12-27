@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Crimson.Core;
 using Crimson.Models;
+using Crimson.Providers;
 using Crimson.Utils;
 
 namespace Crimson.ViewModels;
@@ -32,8 +33,8 @@ public partial class GameDlcItem : ObservableObject
 
 public partial class GameDlcViewModel : ObservableObject
 {
-    private readonly EpicLibraryManager _library;
-    private readonly EpicInstallManager _installer;
+    private readonly LauncherLibrary _library;
+    private readonly LauncherInstaller _installer;
     private readonly IUiDispatcher _dispatcher;
     private readonly List<GameDlcItem> _allItems = [];
     private string? _baseAppName;
@@ -70,20 +71,20 @@ public partial class GameDlcViewModel : ObservableObject
     public bool ShowApply => HasChanges && !IsConfirmingRemoval;
     public bool IsBlocked => !CanEdit;
 
-    public GameDlcViewModel(EpicLibraryManager library, EpicInstallManager installer, IUiDispatcher dispatcher)
+    public GameDlcViewModel(LauncherLibrary library, LauncherInstaller installer, IUiDispatcher dispatcher)
     {
         _library = library;
         _installer = installer;
         _dispatcher = dispatcher;
     }
 
-    public async Task LoadAsync(Game game, CancellationToken cancellationToken)
+    public async Task LoadAsync(LauncherGame game, CancellationToken cancellationToken)
     {
         Close();
         _baseAppName = game.AppName;
         var generation = _generation;
         SearchText = string.Empty;
-        foreach (var dlc in _library.GetOwnedDlcsForGame(game.AppName).OrderBy(item => item.AppTitle, StringComparer.CurrentCultureIgnoreCase))
+        foreach (var dlc in _installer.GetAddons(game.AppName).OrderBy(item => item.AppTitle, StringComparer.CurrentCultureIgnoreCase))
         {
             var installed = IsInstalled(dlc.LocalAppState?.InstallStatus);
             var item = new GameDlcItem
@@ -92,7 +93,7 @@ public partial class GameDlcViewModel : ObservableObject
                 Title = dlc.AppTitle,
                 IsInstalled = installed,
                 IsSelected = installed,
-                ImageUrl = GetImageUrl(dlc)
+                ImageUrl = dlc.LandscapeImageUrl ?? dlc.CoverImageUrl
             };
             item.PropertyChanged += ItemChanged;
             _allItems.Add(item);
@@ -108,7 +109,7 @@ public partial class GameDlcViewModel : ObservableObject
         {
             foreach (var item in _allItems.ToList())
             {
-                var bytes = await _installer.GetCachedInstallSizeBytes(item.AppName, cancellationToken);
+                var bytes = await _installer.GetAddonSizeBytes(item.AppName, cancellationToken);
                 if (generation != _generation || cancellationToken.IsCancellationRequested) return;
                 _dispatcher.TryEnqueue(() =>
                 {
@@ -126,8 +127,7 @@ public partial class GameDlcViewModel : ObservableObject
     {
         RefreshAvailability();
         if (!CanEdit) throw new InvalidOperationException(BlockedMessage);
-        var game = _library.GetGameInfo(_baseAppName!);
-        return CreateChangePlan(game, _allItems, _library.GetOwnedDlcsForGame(game.AppName));
+        return CreateChangePlan(_library.GetGameInfo(_baseAppName!)!, _allItems, _installer.GetAddons(_baseAppName!));
     }
 
     public void ApplyChanges()
@@ -138,7 +138,7 @@ public partial class GameDlcViewModel : ObservableObject
     }
 
     internal static IReadOnlyList<InstallItem> CreateChangePlan(
-        Game game, IEnumerable<GameDlcItem> choices, IEnumerable<Game> availableDlcs)
+        LauncherGame game, IEnumerable<GameDlcItem> choices, IEnumerable<LauncherGame> availableDlcs)
     {
         var basePath = GetBaseInstallPath(game);
         var available = availableDlcs.ToDictionary(item => item.AppName, StringComparer.Ordinal);
@@ -157,7 +157,7 @@ public partial class GameDlcViewModel : ObservableObject
         return plan;
     }
 
-    private static string GetBaseInstallPath(Game game)
+    private static string GetBaseInstallPath(LauncherGame game)
     {
         if (game.LocalAppState?.InstallStatus is not (InstallState.Installed or InstallState.NeedUpdate) ||
             string.IsNullOrWhiteSpace(game.LocalAppState.InstallPath))
@@ -193,7 +193,7 @@ public partial class GameDlcViewModel : ObservableObject
     }
 
     private void OperationUpdated(OperationSnapshot operation) => RefreshForGame(operation.AppName);
-    private void GameStatusUpdated(Game game) => RefreshForGame(game.AppName);
+    private void GameStatusUpdated(LauncherGame game) => RefreshForGame(game.AppName);
 
     private void RefreshForGame(string appName)
     {
@@ -207,11 +207,6 @@ public partial class GameDlcViewModel : ObservableObject
 
     private static bool IsInstalled(InstallState? state) =>
         state is not null and not InstallState.NotInstalled;
-
-    private static string? GetImageUrl(Game game) => game.Metadata?.KeyImages?
-        .Where(image => image.Type is "DieselGameBox" or "OfferImageWide" or "DieselGameBoxTall")
-        .Select(image => image.Url)
-        .FirstOrDefault(url => EpicEndpointPolicy.TryGetContentUri(url, out _));
 
     public void Close()
     {

@@ -1350,6 +1350,10 @@
     <value>Die EA-Spielregistrierung und Voraussetzungen benötigen Administratorrechte. Repariere das Spiel, um die Einrichtung erneut zu versuchen.</value>
     <comment>EA setup elevation.</comment>
   </data>
+  <data name="EaAddonCleanupRequired" xml:space="preserve">
+    <value>Das Deinstallationsprogramm von EA benötigt Administratorrechte, um diese Erweiterung zu entfernen.</value>
+    <comment>EA add-on uninstaller elevation.</comment>
+  </data>
   <data name="EaCleanupRequired" xml:space="preserve">
     <value>Das Deinstallationsprogramm von EA benötigt Administratorrechte und löscht den gesamten Spielordner.</value>
     <comment>EA uninstaller elevation.</comment>

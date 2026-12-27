@@ -1350,6 +1350,10 @@
     <value>La registrazione e i prerequisiti del gioco EA richiedono l'approvazione dell'amministratore. Ripara il gioco per riprovare la configurazione.</value>
     <comment>EA setup elevation.</comment>
   </data>
+  <data name="EaAddonCleanupRequired" xml:space="preserve">
+    <value>Il programma di disinstallazione di EA richiede l'approvazione dell'amministratore per rimuovere questo contenuto aggiuntivo.</value>
+    <comment>EA add-on uninstaller elevation.</comment>
+  </data>
   <data name="EaCleanupRequired" xml:space="preserve">
     <value>Il programma di disinstallazione di EA richiede l'approvazione dell'amministratore ed elimina l'intera cartella del gioco.</value>
     <comment>EA uninstaller elevation.</comment>

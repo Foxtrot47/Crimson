@@ -102,6 +102,7 @@ public static class UiStrings
     public static string EaLaunchFailed => Get(nameof(EaLaunchFailed));
     public static string EaLaunchNotSupported => Get(nameof(EaLaunchNotSupported));
     public static string EaLicenseUnavailable => Get(nameof(EaLicenseUnavailable));
+    public static string EaAddonCleanupRequired => Get(nameof(EaAddonCleanupRequired));
     public static string EaCleanupRequired => Get(nameof(EaCleanupRequired));
     public static string EaSetupFailed => Get(nameof(EaSetupFailed));
     public static string EaMoveSameVolume => Get(nameof(EaMoveSameVolume));

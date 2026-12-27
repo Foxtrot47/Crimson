@@ -45,6 +45,33 @@ internal sealed class EaTestContext : IAsyncDisposable
         Locales = ["en_US", "fr_FR"]
     };
 
+    internal const string AddonApp = "ea:test-addon";
+    internal static readonly EaOffer Addon = new()
+    {
+        OfferId = "test-addon",
+        Title = "Test Expansion",
+        ContentId = "1031205",
+        DisplayType = "Expansion",
+        Platform = "PCWIN",
+        PackageType = "DownloadInPlace",
+        Downloadable = true,
+        InstallationDirectory = "\\",
+        ManifestPath = "\\__Installer\\DLC\\Xpack5\\__Installer\\installerdata.xml"
+    };
+    // Real add-on manifests carry no content ID.
+    internal static byte[] AddonPackage { get; } = Zip(new Dictionary<string, byte[]>
+    {
+        ["__Installer/DLC/Xpack5/__Installer/installerdata.xml"] = Encoding.UTF8.GetBytes("""
+            <game gameVersion="1.0.0.0" manifestVersion="3.0">
+              <metadata><localeInfo locale="en_US"><title>Test Expansion</title></localeInfo></metadata>
+              <executable><filePath>/__Installer/DLC/Xpack5/__Installer/Touchup.exe</filePath></executable>
+            </game>
+            """),
+        ["Update/Xpack5/maps.sb"] = Encoding.UTF8.GetBytes("synthetic maps")
+    });
+    /// <summary>Add-ons the account owns besides the game; every one downloads <see cref="AddonPackage"/>.</summary>
+    internal List<EaOffer> Addons { get; } = [];
+
     internal string Root { get; } = Path.Combine(Path.GetTempPath(), "crimson-ea-" + Guid.NewGuid().ToString("N"));
     internal string ProviderRoot => Path.Combine(Root, "provider");
     internal string GameRoot => Path.Combine(Root, "games", "Test Game");
@@ -93,7 +120,8 @@ internal sealed class EaTestContext : IAsyncDisposable
         Cdn = new HttpClient(new Handler((request, _) =>
         {
             Interlocked.Increment(ref RangeRequests);
-            return Task.FromResult(CdnResponse?.Invoke(request) ?? Range(request, Package));
+            return Task.FromResult(CdnResponse?.Invoke(request) ??
+                Range(request, request.RequestUri!.AbsolutePath == "/addon.zip" ? AddonPackage : Package));
         }));
         Api = new EaApi(Http);
         Auth = new EaAuthentication(Api, Sessions, Client, new Machine());
@@ -125,13 +153,13 @@ internal sealed class EaTestContext : IAsyncDisposable
         if (query.Contains("getCurrentUser"))
             return Json(new { data = new { requestCountry = "US", me = new { userId = "test-user", country = "US", personas = new[] { new { psd = "12345", displayName = "Synthetic Player", namespaceName = "cem_ea_id" } } } } });
         if (query.Contains("getLegacyEntitlements"))
-            return Json(new { data = new { me = new { legacyEntitlements = new { items = new[] { new { productId = Offer.OfferId, status = "ACTIVE", entitlementType = "ORIGIN_DOWNLOAD" } } } } } });
+            return Json(new { data = new { me = new { legacyEntitlements = new { items = Addons.Prepend(Offer).Select(offer => new { productId = offer.OfferId, status = "ACTIVE", entitlementType = "ORIGIN_DOWNLOAD" }) } } } });
         if (query.Contains("getLegacyCatalogDefs"))
             return Json(new
             {
                 data = new
                 {
-                    legacyOffers = new[] { new { offerId = Offer.OfferId, displayName = Offer.Title, contentId = Offer.ContentId, displayType = "FullGame", softwarePlatform = "PCWIN", downloadPackageType = Offer.PackageType, dipManifestRelativePath = "__Installer\\installerdata.xml", isDownloadable = true, softwareLocales = Offer.Locales, downloads = new[] { new { gameVersion = CatalogVersion } } } },
+                    legacyOffers = Addons.Prepend(Offer).Select(offer => new { offerId = offer.OfferId, displayName = offer.Title, contentId = offer.ContentId, primaryMasterTitleId = "76889", displayType = offer.DisplayType, softwarePlatform = "PCWIN", downloadPackageType = offer.PackageType, installationDirectory = offer.InstallationDirectory, dipManifestRelativePath = offer.ManifestPath.Replace('/', '\\'), isDownloadable = offer.Downloadable, softwareLocales = offer.Locales, downloads = new[] { new { gameVersion = offer.IsAddon ? "1.0.0.0" : CatalogVersion } } }),
                     gameProducts = new { items = new[] { new { originOfferId = Offer.OfferId, gameSlug = "test-game" } } }
                 }
             });
@@ -152,7 +180,10 @@ internal sealed class EaTestContext : IAsyncDisposable
         if (query.Contains("JitUrlRequest") && DownloadRefused)
             return Json(new { data = new { jitUrl = (object?)null }, errors = new[] { new { message = "past its fulfillment date", extensions = new { code = "FORBIDDEN" } } } });
         if (query.Contains("JitUrlRequest"))
-            return Json(new { data = new { jitUrl = new { url = "https://download.dm.origin.com/synthetic.zip", archiveSize = Package.Length } } });
+        {
+            var isAddon = document.RootElement.GetProperty("variables").GetProperty("offerId").GetString() != Offer.OfferId;
+            return Json(new { data = new { jitUrl = new { url = $"https://download.dm.origin.com/{(isAddon ? "addon" : "synthetic")}.zip", archiveSize = (isAddon ? AddonPackage : Package).Length } } });
+        }
         throw new InvalidOperationException("Unexpected synthetic EA API request.");
     }
 

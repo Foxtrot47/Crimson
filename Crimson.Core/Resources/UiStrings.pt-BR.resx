@@ -1350,6 +1350,10 @@
     <value>O registro e os pré-requisitos do jogo da EA exigem aprovação do administrador. Repare o jogo para tentar a configuração novamente.</value>
     <comment>EA setup elevation.</comment>
   </data>
+  <data name="EaAddonCleanupRequired" xml:space="preserve">
+    <value>O desinstalador da EA exige aprovação do administrador para remover este complemento.</value>
+    <comment>EA add-on uninstaller elevation.</comment>
+  </data>
   <data name="EaCleanupRequired" xml:space="preserve">
     <value>O desinstalador da EA exige aprovação do administrador e exclui toda a pasta do jogo.</value>
     <comment>EA uninstaller elevation.</comment>

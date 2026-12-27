@@ -311,7 +311,8 @@ internal sealed class EaArchive : IDisposable
             using var buffer = new MemoryStream();
             CopyChecked(source, buffer, entry, CancellationToken.None);
             Manifest = EaManifest.Parse(Encoding.UTF8.GetString(buffer.ToArray()).TrimStart('\uFEFF'));
-            if (!string.IsNullOrEmpty(offer.ContentId) && !Manifest.BelongsTo(offer))
+            // Add-on manifests leave their content IDs out.
+            if (!offer.IsAddon && !string.IsNullOrEmpty(offer.ContentId) && !Manifest.BelongsTo(offer))
                 throw new InvalidDataException("The EA package belongs to a different game.");
             ManifestPath = path;
         }

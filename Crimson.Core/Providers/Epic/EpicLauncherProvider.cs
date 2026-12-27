@@ -26,7 +26,7 @@ public sealed class EpicLauncherProvider : ILauncherProvider
     {
         Authentication = authentication ?? new AuthenticationAdapter(auth);
         Library = new LibraryAdapter(library, cloudSaves);
-        Installer = installer is null ? null : new InstallerAdapter(installer);
+        Installer = installer is null ? null : new InstallerAdapter(installer, library);
         Store = new StoreAdapter(repository, library);
     }
 
@@ -144,9 +144,10 @@ public sealed class EpicLauncherProvider : ILauncherProvider
         private static string Qualified(string nativeId) => new GameId(ProviderId, nativeId).ToString();
     }
 
-    private sealed class InstallerAdapter : ILauncherInstaller
+    private sealed class InstallerAdapter : ILauncherInstaller, IInstallAddonSource
     {
         private readonly EpicInstallManager _installer;
+        private readonly EpicLibraryManager _library;
         // Shell items are qualified copies; a queued job must keep one stable Epic item so
         // later notices and failures land on the row the queue actually holds.
         private readonly Dictionary<InstallItem, InstallItem> _nativeItems = new(ReferenceEqualityComparer.Instance);
@@ -193,9 +194,10 @@ public sealed class EpicLauncherProvider : ILauncherProvider
         public event Action<OperationSnapshot>? OperationUpdated;
         public event Action<OperationSnapshot>? TransferRatesUpdated;
         public event Action<OperationSnapshot>? OperationError;
-        public InstallerAdapter(EpicInstallManager installer)
+        public InstallerAdapter(EpicInstallManager installer, EpicLibraryManager library)
         {
             _installer = installer;
+            _library = library;
             installer.InstallationStatusChanged += item => InstallationStatusChanged?.Invoke(ToShell(item));
             installer.InstallProgressUpdate += item => InstallProgressUpdate?.Invoke(ToShell(item));
             installer.OperationUpdated += operation => OperationUpdated?.Invoke(ToShell(operation));
@@ -223,6 +225,23 @@ public sealed class EpicLauncherProvider : ILauncherProvider
         }
         public Task<long?> GetInstalledSizeBytes(string appName, CancellationToken cancellationToken = default) =>
             _installer.GetCachedInstallSizeBytes(NativeId(appName), cancellationToken);
+        public IReadOnlyList<LauncherGame> GetAddons(string appName) =>
+            _library.GetOwnedDlcsForGame(NativeId(appName)).Select(ToAddon).ToList();
+        public Task<long?> GetAddonSizeBytes(string appName, CancellationToken cancellationToken = default) =>
+            _installer.GetCachedInstallSizeBytes(NativeId(appName), cancellationToken);
+        // Add-ons often publish only store artwork, which game cards never show.
+        private static LauncherGame ToAddon(Game game)
+        {
+            var addon = ToLauncherGame(game);
+            return new LauncherGame
+            {
+                Id = addon.Id,
+                AppTitle = addon.AppTitle,
+                LandscapeImageUrl = EpicContentImages.Find(game.Metadata?.KeyImages, "DieselGameBox", "OfferImageWide", "DieselGameBoxTall"),
+                IsDownloadableContent = addon.IsDownloadableContent,
+                LocalAppState = addon.LocalAppState
+            };
+        }
     }
 
     private sealed class StoreAdapter(IEpicGamesRepository repository, EpicLibraryManager library) : ILauncherStore

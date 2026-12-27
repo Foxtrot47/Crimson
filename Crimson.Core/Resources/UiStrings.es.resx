@@ -1350,6 +1350,10 @@
     <value>El registro y los requisitos del juego de EA necesitan permiso de administrador. Repara el juego para volver a intentar la configuración.</value>
     <comment>EA setup elevation.</comment>
   </data>
+  <data name="EaAddonCleanupRequired" xml:space="preserve">
+    <value>El desinstalador de EA necesita permiso de administrador para eliminar este complemento.</value>
+    <comment>EA add-on uninstaller elevation.</comment>
+  </data>
   <data name="EaCleanupRequired" xml:space="preserve">
     <value>El desinstalador de EA necesita permiso de administrador y elimina toda la carpeta del juego.</value>
     <comment>EA uninstaller elevation.</comment>

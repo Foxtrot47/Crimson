@@ -4,6 +4,8 @@ using System.Text;
 using System.Text.Json;
 using Crimson.Core;
 using Crimson.Models;
+using Crimson.Providers;
+using Crimson.Providers.Epic;
 using Crimson.Repository;
 using Crimson.Utils;
 using Crimson.ViewModels;
@@ -19,11 +21,11 @@ public sealed class GameDlcViewModelTests : IDisposable
     public async Task LoadShowsInstalledStateAndLeavesUnknownSizesBlank()
     {
         var viewModel = _fixture.ViewModel();
-        await viewModel.LoadAsync(_fixture.BaseGame, CancellationToken.None);
+        await viewModel.LoadAsync(_fixture.BaseEntry, CancellationToken.None);
 
         Assert.Equal(2, viewModel.Items.Count);
-        Assert.True(viewModel.Items.Single(item => item.AppName == "installed").IsSelected);
-        Assert.False(viewModel.Items.Single(item => item.AppName == "available").IsSelected);
+        Assert.True(viewModel.Items.Single(item => item.AppName == "epic:installed").IsSelected);
+        Assert.False(viewModel.Items.Single(item => item.AppName == "epic:available").IsSelected);
         Assert.All(viewModel.Items, item => Assert.Equal(string.Empty, item.SizeText));
         Assert.True(viewModel.CanEdit);
         Assert.False(viewModel.CanApply);
@@ -35,9 +37,9 @@ public sealed class GameDlcViewModelTests : IDisposable
     {
         _fixture.SetCurrent("unrelated");
         var viewModel = _fixture.ViewModel();
-        await viewModel.LoadAsync(_fixture.BaseGame, CancellationToken.None);
-        viewModel.Items.Single(item => item.AppName == "available").IsSelected = true;
-        viewModel.Items.Single(item => item.AppName == "installed").IsSelected = false;
+        await viewModel.LoadAsync(_fixture.BaseEntry, CancellationToken.None);
+        viewModel.Items.Single(item => item.AppName == "epic:available").IsSelected = true;
+        viewModel.Items.Single(item => item.AppName == "epic:installed").IsSelected = false;
         viewModel.SearchText = "Available";
 
         Assert.Single(viewModel.Items);
@@ -45,8 +47,8 @@ public sealed class GameDlcViewModelTests : IDisposable
         Assert.Empty(_fixture.Installer.GetQueueOperations());
         var plan = viewModel.GetChangePlan();
         Assert.Equal(2, plan.Count);
-        Assert.Contains(plan, item => item.AppName == "available" && item.Action == ActionType.Install);
-        Assert.Contains(plan, item => item.AppName == "installed" && item.Action == ActionType.Uninstall);
+        Assert.Contains(plan, item => item.AppName == "epic:available" && item.Action == ActionType.Install);
+        Assert.Contains(plan, item => item.AppName == "epic:installed" && item.Action == ActionType.Uninstall);
         Assert.All(plan, item => Assert.Equal(_fixture.BasePath, item.Location));
 
         viewModel.ApplyChanges();
@@ -58,8 +60,8 @@ public sealed class GameDlcViewModelTests : IDisposable
     public async Task ReturningCheckboxToOriginalStateClearsPendingChanges()
     {
         var viewModel = _fixture.ViewModel();
-        await viewModel.LoadAsync(_fixture.BaseGame, CancellationToken.None);
-        var item = viewModel.Items.Single(row => row.AppName == "available");
+        await viewModel.LoadAsync(_fixture.BaseEntry, CancellationToken.None);
+        var item = viewModel.Items.Single(row => row.AppName == "epic:available");
         item.IsSelected = true;
         Assert.True(viewModel.HasChanges);
         Assert.True(viewModel.ShowApply);
@@ -79,8 +81,8 @@ public sealed class GameDlcViewModelTests : IDisposable
     public async Task RelatedOperationDisablesChangesAndApplyRechecksCurrentState()
     {
         var viewModel = _fixture.ViewModel();
-        await viewModel.LoadAsync(_fixture.BaseGame, CancellationToken.None);
-        viewModel.Items.Single(item => item.AppName == "available").IsSelected = true;
+        await viewModel.LoadAsync(_fixture.BaseEntry, CancellationToken.None);
+        viewModel.Items.Single(item => item.AppName == "epic:available").IsSelected = true;
         _fixture.SetCurrent("installed");
 
         Assert.Throws<InvalidOperationException>(() => viewModel.ApplyChanges());
@@ -94,8 +96,8 @@ public sealed class GameDlcViewModelTests : IDisposable
     {
         _fixture.InstalledDlc.LocalAppState!.InstallPath = Path.Combine(_fixture.Root, "separate-dlc");
         var viewModel = _fixture.ViewModel();
-        await viewModel.LoadAsync(_fixture.BaseGame, CancellationToken.None);
-        viewModel.Items.Single(item => item.AppName == "installed").IsSelected = false;
+        await viewModel.LoadAsync(_fixture.BaseEntry, CancellationToken.None);
+        viewModel.Items.Single(item => item.AppName == "epic:installed").IsSelected = false;
 
         var plan = Assert.Single(viewModel.GetChangePlan());
         Assert.Equal(_fixture.InstalledDlc.LocalAppState.InstallPath, plan.Location);
@@ -104,12 +106,12 @@ public sealed class GameDlcViewModelTests : IDisposable
     [Fact]
     public void ChangePlanRejectsUnknownDlcAndMissingBaseInstallation()
     {
-        var choice = new GameDlcItem { AppName = "unknown", Title = "Unknown", IsSelected = true };
+        var choice = new GameDlcItem { AppName = "epic:unknown", Title = "Unknown", IsSelected = true };
         Assert.Throws<InvalidOperationException>(() =>
-            GameDlcViewModel.CreateChangePlan(_fixture.BaseGame, [choice], []));
+            GameDlcViewModel.CreateChangePlan(_fixture.BaseEntry, [choice], []));
         _fixture.BaseGame.LocalAppState!.InstallStatus = InstallState.NotInstalled;
         Assert.Throws<InvalidOperationException>(() =>
-            GameDlcViewModel.CreateChangePlan(_fixture.BaseGame, [], []));
+            GameDlcViewModel.CreateChangePlan(_fixture.BaseEntry, [], []));
     }
 
     [Fact]
@@ -117,10 +119,10 @@ public sealed class GameDlcViewModelTests : IDisposable
     {
         await _fixture.Cache("installed", "dlc-build");
         var viewModel = _fixture.ViewModel();
-        await viewModel.LoadAsync(_fixture.BaseGame, CancellationToken.None);
+        await viewModel.LoadAsync(_fixture.BaseEntry, CancellationToken.None);
 
-        Assert.Equal("0.00 MiB", viewModel.Items.Single(item => item.AppName == "installed").SizeText);
-        Assert.Equal(string.Empty, viewModel.Items.Single(item => item.AppName == "available").SizeText);
+        Assert.Equal("0.00 MiB", viewModel.Items.Single(item => item.AppName == "epic:installed").SizeText);
+        Assert.Equal(string.Empty, viewModel.Items.Single(item => item.AppName == "epic:available").SizeText);
     }
 
     [Fact]
@@ -157,8 +159,8 @@ public sealed class GameDlcViewModelTests : IDisposable
         await _fixture.Cache("installed", "dlc-build");
         var dispatcher = new QueuedDispatcher();
         var viewModel = _fixture.ViewModel(dispatcher);
-        await viewModel.LoadAsync(_fixture.BaseGame, CancellationToken.None);
-        var item = viewModel.Items.Single(row => row.AppName == "installed");
+        await viewModel.LoadAsync(_fixture.BaseEntry, CancellationToken.None);
+        var item = viewModel.Items.Single(row => row.AppName == "epic:installed");
         viewModel.Close();
         dispatcher.Flush();
 
@@ -170,17 +172,17 @@ public sealed class GameDlcViewModelTests : IDisposable
     {
         _fixture.SetOwned("base", "available");
         var viewModel = _fixture.ViewModel();
-        await viewModel.LoadAsync(_fixture.BaseGame, CancellationToken.None);
+        await viewModel.LoadAsync(_fixture.BaseEntry, CancellationToken.None);
 
-        Assert.Equal("available", Assert.Single(viewModel.Items).AppName);
+        Assert.Equal("epic:available", Assert.Single(viewModel.Items).AppName);
     }
 
     [Fact]
     public async Task ApplyRechecksOwnershipBeforeQueueingChanges()
     {
         var viewModel = _fixture.ViewModel();
-        await viewModel.LoadAsync(_fixture.BaseGame, CancellationToken.None);
-        viewModel.Items.Single(item => item.AppName == "available").IsSelected = true;
+        await viewModel.LoadAsync(_fixture.BaseEntry, CancellationToken.None);
+        viewModel.Items.Single(item => item.AppName == "epic:available").IsSelected = true;
         _fixture.SetOwned("base", "installed");
 
         Assert.Throws<InvalidOperationException>(() => viewModel.ApplyChanges());
@@ -191,7 +193,7 @@ public sealed class GameDlcViewModelTests : IDisposable
     public async Task SearchWithoutMatchesHasAnExplicitEmptyState()
     {
         var viewModel = _fixture.ViewModel();
-        await viewModel.LoadAsync(_fixture.BaseGame, CancellationToken.None);
+        await viewModel.LoadAsync(_fixture.BaseEntry, CancellationToken.None);
         viewModel.SearchText = "not a DLC title";
         Assert.True(viewModel.IsEmpty);
         Assert.Equal("No matching DLC.", viewModel.EmptyMessage);
@@ -400,6 +402,7 @@ internal sealed class DlcTestFixture : IDisposable
     public EpicHost Shared { get; }
     public string EpicRecordsPath => Path.Combine(Root, "epic-records");
     public Game BaseGame { get; }
+    public LauncherGame BaseEntry => EpicLauncherProvider.ToLauncherGame(BaseGame);
     public Game InstalledDlc { get; }
 
     public DlcTestFixture()
@@ -432,7 +435,7 @@ internal sealed class DlcTestFixture : IDisposable
 
     public GameDlcViewModel ViewModel(IUiDispatcher? dispatcher = null)
     {
-        var viewModel = new GameDlcViewModel(Library, Installer, dispatcher ?? new ImmediateDispatcher());
+        var viewModel = new GameDlcViewModel(Shared.Library, Shared.Installer, dispatcher ?? new ImmediateDispatcher());
         _viewModels.Add(viewModel);
         return viewModel;
     }
