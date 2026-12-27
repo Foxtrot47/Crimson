@@ -29,7 +29,6 @@ public sealed class GameDlcViewModelTests : IDisposable
         Assert.All(viewModel.Items, item => Assert.Equal(string.Empty, item.SizeText));
         Assert.True(viewModel.CanEdit);
         Assert.False(viewModel.CanApply);
-        Assert.False(viewModel.ShowApply);
     }
 
     [Fact]
@@ -63,17 +62,11 @@ public sealed class GameDlcViewModelTests : IDisposable
         await viewModel.LoadAsync(_fixture.BaseEntry, CancellationToken.None);
         var item = viewModel.Items.Single(row => row.AppName == "epic:available");
         item.IsSelected = true;
-        Assert.True(viewModel.HasChanges);
-        Assert.True(viewModel.ShowApply);
-        viewModel.IsConfirmingRemoval = true;
-        Assert.False(viewModel.ShowApply);
-        viewModel.IsConfirmingRemoval = false;
-        Assert.True(viewModel.ShowApply);
+        Assert.True(viewModel.CanApply);
         item.IsSelected = false;
 
         Assert.False(viewModel.HasChanges);
         Assert.False(viewModel.CanApply);
-        Assert.False(viewModel.ShowApply);
         Assert.Empty(viewModel.GetChangePlan());
     }
 

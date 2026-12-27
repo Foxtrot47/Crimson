@@ -11,6 +11,7 @@ using Crimson.ViewModels;
 using Crimson.Utils;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Serilog;
 
@@ -154,6 +155,7 @@ public sealed partial class GameManageDialog : UserControl
     public void Close()
     {
         _dialogCancellation?.Cancel();
+        DlcConfirmation.Hide();
         if (_isOpen)
             ManageContentDialog.Hide();
     }
@@ -167,7 +169,6 @@ public sealed partial class GameManageDialog : UserControl
         InstalledFilesPanel.Visibility = Visibility.Collapsed;
         DlcPanel.Visibility = Visibility.Collapsed;
         LanguagesPanel.Visibility = Visibility.Collapsed;
-        CancelDlcConfirmation();
         UninstallAction.Visibility = Visibility.Visible;
         UninstallConfirmation.Visibility = Visibility.Collapsed;
         ShortcutProgressRing.IsActive = false;
@@ -189,7 +190,6 @@ public sealed partial class GameManageDialog : UserControl
         DlcPanel.Visibility = section == "Dlc" ? Visibility.Visible : Visibility.Collapsed;
         LanguagesPanel.Visibility = section == "Languages" ? Visibility.Visible : Visibility.Collapsed;
         CancelUninstallConfirmation();
-        CancelDlcConfirmation();
     }
 
     private void CloseButtonClicked(object sender, RoutedEventArgs e) => Close();
@@ -198,9 +198,7 @@ public sealed partial class GameManageDialog : UserControl
     {
         if (e.Key != Windows.System.VirtualKey.Escape) return;
 
-        if (DlcConfirmation.Visibility == Visibility.Visible)
-            CancelDlcConfirmation();
-        else if (UninstallConfirmation.Visibility == Visibility.Visible)
+        if (UninstallConfirmation.Visibility == Visibility.Visible)
             CancelUninstallConfirmation();
         else
             Close();
@@ -328,11 +326,7 @@ public sealed partial class GameManageDialog : UserControl
             if (plan.Count == 0) return;
             if (plan.Any(item => item.Action == Crimson.Models.ActionType.Uninstall))
             {
-                DlcList.IsEnabled = false;
-                DlcSearch.IsEnabled = false;
-                Dlcs.IsConfirmingRemoval = true;
-                DlcConfirmation.Visibility = Visibility.Visible;
-                CancelDlcButton.Focus(FocusState.Programmatic);
+                FlyoutBase.ShowAttachedFlyout(DlcApplyButton);
                 return;
             }
             QueueDlcChanges();
@@ -343,7 +337,11 @@ public sealed partial class GameManageDialog : UserControl
         }
     }
 
-    private void ConfirmDlcClicked(object sender, RoutedEventArgs e) => QueueDlcChanges();
+    private void ConfirmDlcClicked(object sender, RoutedEventArgs e)
+    {
+        DlcConfirmation.Hide();
+        QueueDlcChanges();
+    }
 
     private void QueueDlcChanges()
     {
@@ -369,15 +367,7 @@ public sealed partial class GameManageDialog : UserControl
                 UiStrings.DLCChangesCouldNotBeQueued, UiStrings.ReopenPropertiesAndTryAgain, false));
     }
 
-    private void CancelDlcClicked(object sender, RoutedEventArgs e) => CancelDlcConfirmation();
-
-    private void CancelDlcConfirmation()
-    {
-        DlcList.IsEnabled = true;
-        DlcSearch.IsEnabled = true;
-        Dlcs.IsConfirmingRemoval = false;
-        DlcConfirmation.Visibility = Visibility.Collapsed;
-    }
+    private void CancelDlcClicked(object sender, RoutedEventArgs e) => DlcConfirmation.Hide();
 
     private void ClearActionError()
     {

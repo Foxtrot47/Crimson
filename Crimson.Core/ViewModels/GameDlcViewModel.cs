@@ -53,7 +53,7 @@ public partial class GameDlcViewModel : ObservableObject
     private bool _isEmpty = true;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanApply), nameof(ShowApply))]
+    [NotifyPropertyChangedFor(nameof(CanApply))]
     private bool _hasChanges;
 
     [ObservableProperty]
@@ -63,12 +63,7 @@ public partial class GameDlcViewModel : ObservableObject
     [ObservableProperty]
     private string _blockedMessage = string.Empty;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowApply))]
-    private bool _isConfirmingRemoval;
-
     public bool CanApply => CanEdit && HasChanges;
-    public bool ShowApply => HasChanges && !IsConfirmingRemoval;
     public bool IsBlocked => !CanEdit;
 
     public GameDlcViewModel(LauncherLibrary library, LauncherInstaller installer, IUiDispatcher dispatcher)
@@ -100,7 +95,6 @@ public partial class GameDlcViewModel : ObservableObject
         }
         ApplyFilter();
         HasChanges = false;
-        IsConfirmingRemoval = false;
         RefreshAvailability();
         _installer.OperationUpdated += OperationUpdated;
         _library.GameStatusUpdated += GameStatusUpdated;

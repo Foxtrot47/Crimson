@@ -9,6 +9,7 @@ Release notes are taken from the matching entry here, so every release needs one
 - Plants vs. Zombies: Battle for Neighborville, Medal of Honor: Pacific Assault, Battlefield 3 (campaign), Battlefield 4 and Unravel Two start from Crimson. Other EA games can be installed but not played yet.
 - Join Battlefield 3 and 4 servers from the Battlelog website while Crimson is running. Installing Battlefield 3 also installs PunkBuster, which its servers require. EA's Battlefield 3 servers often fail joins; its game page warns about this, and Crimson tells you when it happens.
 - Install and remove owned Battlefield 4 expansions and operations, when installing the game or later under **Properties → DLC**.
+- The **DLC** tab uses the dialog's full height, keeps **Apply** in view and asks about removals in a small popup.
 - EA cloud saves sync before launch and after exit, with a backup before any local save is replaced and a prompt when both sides changed.
 - The embedded EA store opens alongside the Epic and Ubisoft stores.
 - Ubisoft installs no longer fail at once when the connection to Ubisoft drops as they start. Like Epic and EA installs, they keep trying for about a minute.
