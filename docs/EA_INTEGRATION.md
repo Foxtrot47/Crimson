@@ -33,6 +33,8 @@ preserve saved credentials; rejected refresh credentials require reconnecting.
 The provider pages through active legacy entitlements, batches catalog queries, and
 applies EA's suppression rules without propagating Steam/Epic/Microsoft suppression.
 Account-scoped, protected library caches can survive a temporary service outage.
+EA also lists in-game unlocks, trials, betas and internal test items as full games. The library hides
+those without a download or an EA store page, unless they are installed.
 Library cards and game pages use EA's real portrait covers and landscape artwork.
 The game page also shows localized descriptions, developer, publisher, release date,
 genres, Windows requirements and up to eight screenshots where EA publishes them.

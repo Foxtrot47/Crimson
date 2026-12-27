@@ -71,7 +71,9 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
 
     private IReadOnlyList<LauncherGame> Snapshot() =>
         _auth.AuthenticationStatus != AuthenticationStatus.LoggedIn ? [] :
-            _catalog.Snapshot?.Offers.Where(offer => offer.IsBaseGame).Select(ToGame).ToArray() ?? [];
+            _catalog.Snapshot?.Offers.Where(IsListed).Select(ToGame).ToArray() ?? [];
+    // Whatever is installed stays listed, so it can still be uninstalled.
+    private bool IsListed(EaOffer offer) => offer.IsStoreGame || offer.IsBaseGame && _installed.Find(offer.OfferId) is not null;
     private EaOffer? Find(string nativeId) => _catalog.Snapshot?.Offers.FirstOrDefault(offer => offer.OfferId == nativeId && offer.IsBaseGame);
     /// <summary>A game, or an add-on Crimson can install on its own.</summary>
     private EaOffer? FindInstallable(string nativeId) =>

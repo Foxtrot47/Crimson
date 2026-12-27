@@ -52,6 +52,11 @@ public sealed record EaOffer
     public bool Downloadable { get; init; }
     public bool IsBaseGame => DisplayType is "FullGame" or "Game Only";
     public bool IsAddon => DisplayType is "Addon" or "Expansion";
+    /// <summary>
+    /// EA also lists in-game unlocks, trials, betas and internal test items as full games. Those have no download or no store page.
+    /// Saved metadata counts as a store page, so one incomplete reply does not hide a game.
+    /// </summary>
+    public bool IsStoreGame => IsBaseGame && Downloadable && (GameSlug.Length > 0 || Metadata is not null);
     /// <summary>Trial and EA Play offers mark their content ID with <c>_oa</c> but download the full game's package.</summary>
     public string PackageContentId => ContentId.EndsWith("_oa", StringComparison.Ordinal) ? ContentId[..^3] : ContentId;
     /// <summary>

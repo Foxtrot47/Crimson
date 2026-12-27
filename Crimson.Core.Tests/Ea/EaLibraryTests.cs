@@ -19,6 +19,32 @@ public sealed class EaLibraryTests
     }
 
     [Fact]
+    public async Task Offers_without_a_download_or_store_page_are_hidden_unless_installed()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot))).Status);
+        var cached = await context.Catalog.Get();
+        var game = cached.Offers[0];
+        await EaCatalogTests.WriteCache(context, cached with
+        {
+            Offers =
+            [
+                game with { GameSlug = "", Metadata = null },
+                game with { OfferId = "store-game" },
+                game with { OfferId = "known-game", GameSlug = "", Metadata = new EaGameMetadata() },
+                game with { OfferId = "in-game-unlock", Downloadable = false },
+                game with { OfferId = "internal-test", GameSlug = "", Metadata = null }
+            ]
+        });
+        var catalog = new EaCatalog(context.Auth, context.Api, context.ProviderRoot, context.Protector);
+        var library = new EaLibrary(context.Auth, catalog, context.Installed, new Runtime(), Serilog.Core.Logger.None);
+
+        Assert.Equal([EaTestContext.App, "ea:store-game", "ea:known-game"],
+            (await library.GetLibraryData()).Select(listed => listed.AppName));
+    }
+
+    [Fact]
     public async Task Launch_reserves_the_game_until_startup_and_exit_even_if_observers_throw()
     {
         await using var context = new EaTestContext();
