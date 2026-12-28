@@ -64,6 +64,7 @@ public static class UiStrings
     public static string CloudSaveLocalCopyFormat => Get(nameof(CloudSaveLocalCopyFormat));
     public static string CloudSaveNewerSuffix => Get(nameof(CloudSaveNewerSuffix));
     public static string CloudSaveSizeUnknown => Get(nameof(CloudSaveSizeUnknown));
+    public static string ComingSoon => Get(nameof(ComingSoon));
     public static string Completed => Get(nameof(Completed));
     public static string ConfirmUninstallGame => Get(nameof(ConfirmUninstallGame));
     public static string Connected => Get(nameof(Connected));

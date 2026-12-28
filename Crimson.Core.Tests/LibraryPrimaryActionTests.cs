@@ -109,6 +109,25 @@ public sealed class LibraryPrimaryActionTests : IDisposable
     }
 
     [Fact]
+    public async Task UnopenedGameSaysComingSoonInsteadOfOfferingInstall()
+    {
+        var provider = new TestLauncherProvider("ubisoft");
+        provider.Games.Games.Add(new LauncherGame
+        {
+            Id = new GameId("ubisoft", "4865"), AppTitle = "Test Server", CanInstall = false, IsComingSoon = true
+        });
+        var registry = new LauncherRegistry([provider]);
+        var model = new LibraryViewModel(_logger, new LauncherInstaller(registry), new LauncherLibrary(registry), registry,
+            new ImmediateDispatcher());
+        _models.Add(model);
+        await model.OnNavigatedTo(null!);
+
+        var card = Assert.Single(model.GamesList);
+        Assert.True(card.IsComingSoon);
+        Assert.False(card.HasPrimaryAction);
+    }
+
+    [Fact]
     public async Task MissingInstallDialogHandlerReportsThePreparationFailure()
     {
         var errors = new List<OperationSnapshot>();

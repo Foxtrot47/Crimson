@@ -18,6 +18,9 @@ public sealed class LauncherGame
 
     /// <summary>False when the store no longer offers this product for download.</summary>
     public bool CanInstall { get; init; } = true;
+
+    /// <summary>The store lists the product but has not opened it for download yet.</summary>
+    public bool IsComingSoon { get; init; }
     public LauncherInstallation? LocalAppState { get; init; }
     public bool IsDlc() => IsDownloadableContent;
 }

@@ -50,6 +50,14 @@ public class UbisoftLibraryTests
             name: steam
         """;
 
+    private const string ComingSoonConfig = """
+        version: 2.0
+        root:
+          name: Test Server
+          uplay:
+            preplayable_label: comingsoon
+        """;
+
     internal static UbisoftOwnedProduct Product(uint id, uint type = UbisoftOwnedProduct.TypeGame,
         uint state = UbisoftOwnedProduct.StateReleased, bool owned = true, string? manifest = Manifest,
         string? config = null, uint partner = 0, uint uplayId = 0, uint[]? associations = null) =>
@@ -178,16 +186,23 @@ public class UbisoftLibraryTests
             Product(8, partner: 1), // licence redeemed through Epic Games; Ubisoft still serves the build
             Product(9, type: UbisoftOwnedProduct.TypeAddon),
             Product(10, state: UbisoftOwnedProduct.StateDownloadable),
+            Product(11, config: ThirdPartyConfig),
+            Product(12, state: UbisoftOwnedProduct.StatePreReleased, config: ComingSoonConfig),
+            Product(13, config: ComingSoonConfig), // Siege keeps the label after release
         ];
+        await fixture.Installed.SaveAsync(new UbisoftInstalledGame { ProductId = 11, InstallPath = fixture.Root, ManifestId = Manifest });
         var games = (await fixture.Library.GetLibraryData()).ToDictionary(game => game.AppName);
 
-        Assert.Equal(new[] { "ubisoft:1", "ubisoft:10", "ubisoft:5", "ubisoft:6", "ubisoft:7", "ubisoft:8", "ubisoft:9" },
-            games.Keys.Order(StringComparer.Ordinal));
+        // A copy bound to another store is listed only while installed.
+        Assert.Equal(new[] { "ubisoft:1", "ubisoft:10", "ubisoft:11", "ubisoft:12", "ubisoft:13", "ubisoft:5", "ubisoft:6",
+            "ubisoft:8", "ubisoft:9" }, games.Keys.Order(StringComparer.Ordinal));
         Assert.True(games["ubisoft:1"].CanInstall);
         Assert.True(games["ubisoft:10"].CanInstall);
         Assert.False(games["ubisoft:5"].CanInstall);
         Assert.False(games["ubisoft:6"].CanInstall);
-        Assert.False(games["ubisoft:7"].CanInstall);
+        Assert.False(games["ubisoft:11"].CanInstall);
+        Assert.Equal((true, false), (games["ubisoft:12"].IsComingSoon, games["ubisoft:12"].CanInstall));
+        Assert.Equal((false, true), (games["ubisoft:13"].IsComingSoon, games["ubisoft:13"].CanInstall));
         Assert.True(games["ubisoft:8"].CanInstall);
 
         var addon = games["ubisoft:9"];

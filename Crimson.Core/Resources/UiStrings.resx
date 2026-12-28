@@ -743,6 +743,10 @@
     <value>No transfer activity recorded</value>
     <comment>Used by: Crimson.WinUI/Views/DownloadsPage.xaml @Text</comment>
   </data>
+  <data name="ComingSoon" xml:space="preserve">
+    <value>Coming soon</value>
+    <comment>Used by: Crimson.Core/ViewModels/GameInfoViewModel.cs, Crimson.WinUI/Views/LibraryPage.xaml; an owned game the store has not opened for download.</comment>
+  </data>
   <data name="NotInstalled" xml:space="preserve">
     <value>Not installed</value>
     <comment>Used by: Crimson.Core/ViewModels/GameInfoViewModel.cs</comment>

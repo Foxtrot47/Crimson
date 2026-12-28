@@ -50,5 +50,8 @@ public sealed partial class LibraryItem : ObservableObject
     [ObservableProperty]
     private bool _isPrimaryActionEnabled;
 
+    [ObservableProperty]
+    private bool _isComingSoon;
+
     public IAsyncRelayCommand? PrimaryActionCommand { get; set; }
 }

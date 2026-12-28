@@ -34,7 +34,8 @@ The provider pages through active legacy entitlements, batches catalog queries, 
 applies EA's suppression rules without propagating Steam/Epic/Microsoft suppression.
 Account-scoped, protected library caches can survive a temporary service outage.
 EA also lists in-game unlocks, trials, betas and internal test items as full games. The library hides
-those without a download or an EA store page, unless they are installed.
+those without a download or an EA store page, unless they are installed. The same goes for partner games
+such as Rainbow Six Siege, which EA delivers as a product key and a browser download (`Unpacked`).
 Library cards and game pages use EA's real portrait covers and landscape artwork.
 The game page also shows localized descriptions, developer, publisher, release date,
 genres, Windows requirements and up to eight screenshots where EA publishes them.

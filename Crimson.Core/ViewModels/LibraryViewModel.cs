@@ -315,6 +315,8 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware
         var action = operation is null
             ? GameInfoViewModel.GetPrimaryAction(game.LocalAppState?.InstallStatus)
             : GamePrimaryAction.None;
+        item.IsComingSoon = game.IsComingSoon && action == GamePrimaryAction.Install;
+        if (item.IsComingSoon) action = GamePrimaryAction.None;
         item.PrimaryAction = action;
         item.PrimaryActionText = DescribeAction(action);
         item.HasPrimaryAction = action != GamePrimaryAction.None;

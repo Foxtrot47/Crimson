@@ -211,13 +211,22 @@ public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGame
         product.Owned &&
         product.State is UbisoftOwnedProduct.StateReleased or UbisoftOwnedProduct.StatePreReleased or UbisoftOwnedProduct.StateDownloadable &&
         !string.IsNullOrWhiteSpace(product.LatestManifest) &&
-        string.IsNullOrWhiteSpace(config?.ThirdPartyPlatform);
+        string.IsNullOrWhiteSpace(config?.ThirdPartyPlatform) &&
+        !IsComingSoon(product, config);
+
+    private static bool IsComingSoon(UbisoftOwnedProduct product, UbisoftProductConfig? config) =>
+        product.State == UbisoftOwnedProduct.StatePreReleased && config?.HasComingSoonLabel == true;
+
+    /// <summary>Copies bound to another store, such as Steam, stay hidden unless one is installed.</summary>
+    private bool IsListed(UbisoftOwnedProduct product) =>
+        IsVisible(product) && (string.IsNullOrWhiteSpace(_metadata.Config(product)?.ThirdPartyPlatform) ||
+            _installed.Find(product.ProductId) is not null);
 
     private List<LauncherGame> Snapshot()
     {
         var products = _products;
         if (products is null) return [];
-        return products.Where(IsVisible).Select(product => ToGame(product, products)).ToList();
+        return products.Where(IsListed).Select(product => ToGame(product, products)).ToList();
     }
 
     private LauncherGame ToGame(UbisoftOwnedProduct product, IReadOnlyList<UbisoftOwnedProduct> products)
@@ -234,6 +243,7 @@ public sealed class UbisoftLibrary : ILauncherLibrary, IGameDetailsSource, IGame
             LandscapeImageUrl = display.LandscapeImageUrl,
             IsDownloadableContent = !isGame,
             CanInstall = IsInstallable(product, config),
+            IsComingSoon = IsComingSoon(product, config),
             CanLaunch = isGame && installed is not null && !installed.NeedsRepair &&
                 product.State != UbisoftOwnedProduct.StateExpired &&
                 config is not null && (config.OnlineExecutables.Count > 0 || config.OfflineExecutables.Count > 0),

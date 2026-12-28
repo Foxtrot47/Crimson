@@ -547,6 +547,9 @@
   <data name="NoTransferActivityRecorded" xml:space="preserve">
     <value>无传输活动记录</value>
   </data>
+  <data name="ComingSoon" xml:space="preserve">
+    <value>即将推出</value>
+  </data>
   <data name="NotInstalled" xml:space="preserve">
     <value>未安装</value>
   </data>

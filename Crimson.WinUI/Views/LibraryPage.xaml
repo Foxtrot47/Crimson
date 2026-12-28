@@ -123,6 +123,20 @@
                                     IsHitTestVisible="False"
                                     Source="{x:Bind LogoUrl, Converter={StaticResource ImageUrlConverter}, Mode=OneWay}"
                                     Stretch="Uniform" />
+                                <Border
+                                    Margin="10"
+                                    Padding="10,5"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Top"
+                                    Background="#D92A2A2A"
+                                    CornerRadius="12"
+                                    IsHitTestVisible="False"
+                                    Visibility="{x:Bind IsComingSoon, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <TextBlock
+                                        Foreground="White"
+                                        Style="{ThemeResource CaptionTextBlockStyle}"
+                                        Text="{x:Bind strings:UiStrings.ComingSoon}" />
+                                </Border>
                                 <Grid x:Name="CardOverlay" Visibility="Collapsed">
                                     <Grid.Background>
                                         <LinearGradientBrush StartPoint="0,0.35" EndPoint="0,1">
@@ -246,6 +260,11 @@
                                     Stretch="Uniform"
                                     ToolTipService.ToolTip="{x:Bind ProviderName}" />
                             </StackPanel>
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{ThemeResource CaptionTextBlockStyle}"
+                                Text="{x:Bind strings:UiStrings.ComingSoon}"
+                                Visibility="{x:Bind IsComingSoon, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
                             <StackPanel
                                 MinWidth="160"
                                 MaxWidth="240"

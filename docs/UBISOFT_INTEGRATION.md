@@ -60,7 +60,9 @@ open, and falls back to the cache when the service cannot be reached.
 | Product | Library state |
 | --- | --- |
 | Owned, state Released (3) / PreReleased (1) / Downloadable (2), has a latest manifest | installable |
-| Expired (4), unavailable (0), no manifest, or bound to another store (`third_party_platform`) | listed, not installable |
+| PreReleased (1) with `uplay.preplayable_label: comingsoon`, such as a closed test server | listed as "Coming soon", not installable |
+| Expired (4), unavailable (0) or no manifest | listed, not installable |
+| Bound to another store (`third_party_platform`), such as a Steam copy | hidden unless installed |
 | Installed manifest ≠ latest manifest | `NeedUpdate` |
 
 ## Store

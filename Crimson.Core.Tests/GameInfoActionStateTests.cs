@@ -182,6 +182,23 @@ public sealed class GameInfoActionStateTests : IDisposable
         Apply(viewModel, "ApplyGameStatus", InstallState.NotInstalled);
 
         Assert.False(viewModel.IsPrimaryActionEnabled);
+        Assert.Equal(UiStrings.NotInstalled, viewModel.GameStatusText);
+    }
+
+    [Theory]
+    [InlineData(InstallState.NotInstalled, "Coming soon")]
+    [InlineData(InstallState.Broken, "Repair required")]
+    public void UnopenedProductIsComingSoonUntilItIsInstalled(InstallState state, string expected)
+    {
+        var game = EpicLauncherProvider.ToLauncherGame(_fixture.BaseGame);
+        var viewModel = CreateViewModel(state);
+        viewModel.Game = new LauncherGame { Id = game.Id, AppTitle = game.AppTitle, CanInstall = false, IsComingSoon = true };
+
+        Apply(viewModel, "ApplyGameStatus", state);
+
+        Assert.Equal(expected, viewModel.GameStatusText);
+        Assert.False(viewModel.IsImportVisible);
+        Assert.Equal(state == InstallState.Broken, viewModel.IsManageEnabled);
     }
 
     private GameInfoViewModel CreateViewModel(InstallState state)

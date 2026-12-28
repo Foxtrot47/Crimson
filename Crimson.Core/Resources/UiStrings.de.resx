@@ -547,6 +547,9 @@
   <data name="NoTransferActivityRecorded" xml:space="preserve">
     <value>Keine Übertragungsaktivität erfasst</value>
   </data>
+  <data name="ComingSoon" xml:space="preserve">
+    <value>Demnächst verfügbar</value>
+  </data>
   <data name="NotInstalled" xml:space="preserve">
     <value>Nicht installiert</value>
   </data>

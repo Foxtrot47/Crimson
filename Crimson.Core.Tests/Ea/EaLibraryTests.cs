@@ -34,6 +34,7 @@ public sealed class EaLibraryTests
                 game with { OfferId = "store-game" },
                 game with { OfferId = "known-game", GameSlug = "", Metadata = new EaGameMetadata() },
                 game with { OfferId = "in-game-unlock", Downloadable = false },
+                game with { OfferId = "product-key", PackageType = "Unpacked" },
                 game with { OfferId = "internal-test", GameSlug = "", Metadata = null }
             ]
         });

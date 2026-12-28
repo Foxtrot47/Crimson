@@ -689,8 +689,12 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
         // A store that no longer publishes a download cannot be helped by an import either.
         IsImportVisible = PrimaryAction == GamePrimaryAction.Install && Game?.CanInstall != false;
         IsImportEnabled = IsImportVisible;
-        GameStatusText = installState == InstallState.Installed && Game?.CanLaunch == false
-            ? UiStrings.Installed : GetGameStatusLabel(installState);
+        GameStatusText = PrimaryAction switch
+        {
+            GamePrimaryAction.Install when Game?.IsComingSoon == true => UiStrings.ComingSoon,
+            GamePrimaryAction.Play when Game?.CanLaunch == false => UiStrings.Installed,
+            _ => GetGameStatusLabel(installState)
+        };
     }
 
     internal static string GetGameStatusLabel(InstallState? installState) => installState switch

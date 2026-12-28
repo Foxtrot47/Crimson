@@ -5,7 +5,8 @@ Release notes are taken from the matching entry here, so every release needs one
 ## [Unreleased]
 
 - Connect an EA account on EA's own sign-in page; EA Desktop is not required. Owned base games join the combined library with EA's covers, descriptions and screenshots.
-- EA's in-game unlocks, trials, betas and internal test items stay out of the library.
+- EA's in-game unlocks, trials, betas and internal test items stay out of the library. So do copies Crimson can't install: EA games delivered as a product key and Ubisoft games bound to Steam.
+- Ubisoft games that aren't open for download yet show **Coming soon** instead of an install button that fails.
 - Install, update, verify, repair, import, move and uninstall downloadable EA games, with parallel downloads, language selection, pause, resume and cancel.
 - Plants vs. Zombies: Battle for Neighborville, Medal of Honor: Pacific Assault, Battlefield 3 (campaign), Battlefield 4 and Unravel Two start from Crimson. Other EA games can be installed but not played yet.
 - Join Battlefield 3 and 4 servers from the Battlelog website while Crimson is running. Installing Battlefield 3 also installs PunkBuster, which its servers require. EA's Battlefield 3 servers often fail joins; its game page warns about this, and Crimson tells you when it happens.
