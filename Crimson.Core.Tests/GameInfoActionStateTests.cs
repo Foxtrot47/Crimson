@@ -129,6 +129,28 @@ public sealed class GameInfoActionStateTests : IDisposable
         Assert.Empty(_fixture.Installer.GetQueueOperations());
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("PVZ Battle for Neighborville")]
+    public async Task MoveUsesTheStoresFolderNameAndOtherwiseKeepsTheCurrentOne(string? storeFolderName)
+    {
+        var viewModel = CreateViewModel(InstallState.Installed);
+        var game = viewModel.Game!;
+        viewModel.Game = new LauncherGame
+        {
+            Id = game.Id, AppTitle = game.AppTitle, LocalAppState = game.LocalAppState, StoreFolderName = storeFolderName
+        };
+        // Another job keeps the move queued, so no files are touched.
+        _fixture.SetCurrent("unrelated");
+        var parent = Path.Combine(_fixture.BasePath, "..", "elsewhere");
+        viewModel.FolderPickerRequested += () => Task.FromResult(parent);
+
+        await viewModel.MoveGameCommand.ExecuteAsync(null);
+
+        Assert.Equal(Path.Combine(parent, storeFolderName ?? Path.GetFileName(game.LocalAppState!.InstallPath)),
+            Assert.Single(_fixture.Queue()).MoveLocation);
+    }
+
     [Fact]
     public async Task RunningGameLocksPrimaryActionBehindPlayingStatus()
     {

@@ -27,6 +27,7 @@ public partial class AppInstallDialogViewModel : ObservableObject
     private readonly SettingsManager? _settingsManager;
 
     private string _gameAppName;
+    private string? _storeFolderName;
     private InitializationState _initialization = new();
 
     private sealed class InitializationState(CancellationToken cancellationToken = default)
@@ -146,9 +147,10 @@ public partial class AppInstallDialogViewModel : ObservableObject
             // Derived from the app name; the dialog's OneWay bindings read it before any game is set.
             OnPropertyChanged(nameof(SupportsShortcuts));
             GameTitle = gameInfo.AppTitle;
+            _storeFolderName = gameInfo.StoreFolderName;
             GameImageUrl = SelectImageUrl(gameInfo);
             InstallLocation = Path.Combine(_settingsManager?.DefaultInstallLocation ?? _storageService.DefaultInstallPath,
-                SuggestedFolderName(gameInfo.AppTitle));
+                SuggestedFolderName());
 
             var dlcs = LoadDlcOptions(gameInfo);
 
@@ -395,7 +397,7 @@ public partial class AppInstallDialogViewModel : ObservableObject
         IsCurrentInitialization(generation) &&
         driveRequest == Volatile.Read(ref generation.DriveRequest);
 
-    private static string SuggestedFolderName(string title) => InstallPathPolicy.GetDirectoryName(title);
+    private string SuggestedFolderName() => InstallPathPolicy.GetDirectoryName(_storeFolderName ?? GameTitle);
 
     public void InvalidateInitialization()
     {
@@ -413,7 +415,7 @@ public partial class AppInstallDialogViewModel : ObservableObject
             var newPath = await FolderPickerRequested.Invoke();
             if (!string.IsNullOrEmpty(newPath) && IsCurrentInitialization(generation))
             {
-                InstallLocation = Path.Combine(newPath, SuggestedFolderName(GameTitle));
+                InstallLocation = Path.Combine(newPath, SuggestedFolderName());
                 await UpdateDriveSpace(InstallLocation, generation);
             }
         }

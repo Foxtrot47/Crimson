@@ -24,6 +24,12 @@ public sealed class LauncherGame
 
     /// <summary>The store lists the product but has not opened it for download yet.</summary>
     public bool IsComingSoon { get; init; }
+
+    /// <summary>
+    /// The folder name the store itself uses. Titles can hold characters some games cannot start from: Battle for Neighborville quits
+    /// when its path contains a trademark sign.
+    /// </summary>
+    public string? StoreFolderName { get; init; }
     public LauncherInstallation? LocalAppState { get; init; }
     public bool IsDlc() => IsDownloadableContent;
 }

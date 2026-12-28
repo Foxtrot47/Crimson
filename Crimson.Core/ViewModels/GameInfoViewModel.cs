@@ -841,8 +841,9 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
         try
         {
             var currentPath = game.LocalAppState.InstallPath;
-            // The installation keeps its folder name in the new parent.
-            var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(currentPath));
+            // Without a name from the store, the installation keeps its folder name in the new parent.
+            var folderName = game.StoreFolderName is { } storeName ? InstallPathPolicy.GetDirectoryName(storeName)
+                : Path.GetFileName(Path.TrimEndingDirectorySeparator(currentPath));
             var destPath = Path.Combine(folderPath,
                 string.IsNullOrEmpty(folderName) ? InstallPathPolicy.GetDirectoryName(game.AppTitle) : folderName);
             _installer.AddToQueue(new InstallItem(game.AppName, ActionType.Move, currentPath)

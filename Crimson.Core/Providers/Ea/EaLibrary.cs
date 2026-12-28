@@ -87,6 +87,7 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
             CoverImageUrl = offer.Metadata?.CoverImageUrl,
             LandscapeImageUrl = offer.Metadata?.LandscapeImageUrl,
             LogoImageUrl = offer.Metadata?.LogoImageUrl,
+            StoreFolderName = offer.IsBaseGame && offer.InstallationDirectory.Trim('\\', '/', ' ') is { Length: > 0 } folder ? folder : null,
             IsDownloadableContent = offer.IsAddon,
             IsIncludedInGame = offer.IsAddon && !offer.CanInstall,
             CanInstall = offer.CanInstall,

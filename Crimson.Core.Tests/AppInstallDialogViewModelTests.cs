@@ -239,6 +239,29 @@ public sealed class AppInstallDialogViewModelTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task TheStoresOwnFolderNameReplacesTheTitle(bool chooseParent)
+    {
+        var (viewModel, _, settings, _) = await CreateLocationFixture();
+        await viewModel.InitializeAsync(new LauncherGame
+        {
+            Id = new GameId(EpicLauncherProvider.ProviderId, "new"),
+            AppTitle = "Plants vs. Zombies™: Battle for Neighborville",
+            StoreFolderName = "PVZ Battle for Neighborville"
+        });
+        var parent = settings.DefaultInstallLocation;
+        if (chooseParent)
+        {
+            parent = Path.Combine(_root, "picked-library");
+            viewModel.FolderPickerRequested += () => Task.FromResult(parent);
+            await viewModel.SelectLocationCommand.ExecuteAsync(null);
+        }
+
+        Assert.Equal(Path.Combine(parent, "PVZ Battle for Neighborville"), viewModel.InstallLocation);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ConfirmedInstallRemembersOnlyParentAcrossRestart(bool trailingSeparator)
     {
         var (viewModel, storage, settings, installer) = await CreateLocationFixture();

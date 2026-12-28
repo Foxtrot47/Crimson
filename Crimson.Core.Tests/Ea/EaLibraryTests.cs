@@ -45,6 +45,22 @@ public sealed class EaLibraryTests
             (await library.GetLibraryData()).Select(listed => listed.AppName));
     }
 
+    [Theory]
+    [InlineData("PVZ Battle for Neighborville", "PVZ Battle for Neighborville")]
+    [InlineData("\\", null)]
+    [InlineData("", null)]
+    public async Task Games_carry_the_folder_name_from_the_catalog(string directory, string? expected)
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        var cached = await context.Catalog.GetAsync();
+        await EaCatalogTests.WriteCache(context, cached with { Offers = [cached.Offers[0] with { InstallationDirectory = directory }] });
+        var catalog = new EaCatalog(context.Auth, context.Api, context.ProviderRoot, context.Protector);
+        var library = new EaLibrary(context.Auth, catalog, context.Installed, new Runtime(), Serilog.Core.Logger.None);
+
+        Assert.Equal(expected, Assert.Single(await library.GetLibraryData()).StoreFolderName);
+    }
+
     [Fact]
     public async Task Launch_reserves_the_game_until_startup_and_exit_even_if_observers_throw()
     {
