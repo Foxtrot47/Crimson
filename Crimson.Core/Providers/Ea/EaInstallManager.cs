@@ -344,7 +344,8 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
     private static PackageTransfer SelectPackage(Job job, EaArchive archive, string offerId, string root, EaInstalledGame? installed,
         EaInstalledGame? game)
     {
-        var locale = archive.Manifest.ResolveLocale(job.Item.Languages?.FirstOrDefault() ?? (installed ?? game)?.Locale ?? CultureInfo.CurrentUICulture.Name);
+        var locale = archive.Manifest.ResolveLocale(job.Item.Languages?.FirstOrDefault() ?? (installed ?? game)?.Locale ??
+            (job.Item.Action == ActionType.Import ? InstalledLocale(archive, root) : CultureInfo.CurrentUICulture.Name));
         var entries = archive.Manifest.SelectFiles(archive.Zip, locale);
         if (entries.Count == 0) throw new InvalidDataException("The EA package has no installable files.");
         var files = entries.Select(entry => new EaInstalledFile(EaPaths.Relative(entry.FullName), entry.Length, entry.Crc32)).ToArray();
@@ -372,6 +373,21 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
                 InstallPending = installed?.InstallPending ?? job.Item.Action == ActionType.Install
             }
         };
+    }
+
+    /// <summary>
+    /// The language whose files are in the folder: the fewest missing, then the most present. Without a difference, the display language.
+    /// </summary>
+    private static string InstalledLocale(EaArchive archive, string root)
+    {
+        var manifest = archive.Manifest;
+        var present = archive.Zip.Entries.Select(entry => entry.FullName).Where(name => File.Exists(Path.Combine(root, name)))
+            .ToHashSet(StringComparer.Ordinal);
+        return manifest.Locales.Prepend(manifest.ResolveLocale(CultureInfo.CurrentUICulture.Name)).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(locale => (Locale: locale, Files: manifest.SelectFiles(archive.Zip, locale)))
+            .OrderBy(choice => choice.Files.Count(file => !present.Contains(file.FullName)))
+            .ThenByDescending(choice => choice.Files.Count)
+            .First().Locale;
     }
 
     /// <summary>

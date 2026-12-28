@@ -61,7 +61,7 @@ ship. Trial and EA Play offers, whose content ID ends in `_oa`, use the full gam
 | Install | Read the signed CDN ZIP/ZIP64 through bounded HTTP ranges, select a language, validate paths and CRCs, then run the package's EA-signed Touchup installer. A new install requires an empty folder, named as EA's catalog names it (`installationDirectory`) rather than after the title: Battle for Neighborville quits at startup when its path contains `™`. |
 | Update / repair | Verify existing files, replace missing or changed files, remove obsolete recorded files, then rerun setup. File/directory layout changes are supported; conflicts with untracked local files are refused before claiming or deleting those files. This uses the current full archive, not EA's differential patch streams. |
 | Verify | Check recorded file sizes and CRCs; mark damaged installations as needing repair. |
-| Import | Discover EA uninstall-registry locations or validate a selected folder against the owned content ID. Missing/damaged files are recorded for repair, not silently downloaded. |
+| Import | Discover EA uninstall-registry locations or validate a selected folder against the owned content ID. Missing/damaged files are recorded for repair, not silently downloaded. The language is the one whose files are in the folder. |
 | Move | Move to a new folder on the **same drive**, again under EA's folder name, then rerun setup. Overlapping EA installation folders are refused. |
 | Uninstall | Run EA's own registered cleanup, then remove any recorded files and shortcuts that are left. |
 

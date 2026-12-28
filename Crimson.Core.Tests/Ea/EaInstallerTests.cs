@@ -1,4 +1,5 @@
 ﻿using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text;
 using Crimson.Models;
 using Crimson.Providers;
@@ -335,6 +336,37 @@ public sealed class EaInstallerTests
         await File.WriteAllTextAsync(untracked, "player data");
         Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Uninstall, ""))).Status);
         Assert.Equal("player data", await File.ReadAllTextAsync(untracked));
+    }
+
+    [Theory]
+    [InlineData("fr-FR", "en")]
+    [InlineData("en-US", "fr")]
+    public async Task An_import_uses_the_language_the_game_was_installed_in(string displayLanguage, string installed)
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        var files = new Dictionary<string, byte[]>
+        {
+            ["__Installer/installerdata.xml"] = Encoding.UTF8.GetBytes(EaTestContext.Manifest),
+            ["game.exe"] = Encoding.UTF8.GetBytes("synthetic game data"),
+            [$"audio/{installed}/voice.bin"] = installed == "en" ? [1, 2, 3] : [4, 5, 6],
+            ["unassigned.bin"] = [7, 8]
+        };
+        foreach (var (name, bytes) in files)
+        {
+            var path = Path.Combine(context.GameRoot, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllBytesAsync(path, bytes);
+        }
+        var original = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(displayLanguage);
+            Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Import, context.GameRoot))).Status);
+        }
+        finally { CultureInfo.CurrentUICulture = original; }
+        var record = context.Installed.Find("test-offer")!;
+        Assert.Equal((installed == "en" ? "en_US" : "fr_FR", false), (record.Locale, record.NeedsRepair));
     }
 
     private static async Task WriteOutdatedGame(string root)
