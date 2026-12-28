@@ -2,6 +2,7 @@
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 using Crimson.Core;
 using Crimson.Models;
 using Crimson.Providers;
@@ -439,8 +440,16 @@ internal sealed class DlcTestFixture : IDisposable
     public List<InstallItem> Queue() => (List<InstallItem>)typeof(EpicInstallManager)
         .GetField("_installQueue", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Installer)!;
 
-    public IoTask[] IoTasks() => ((BlockingCollection<IoTask>)typeof(EpicInstallManager)
-        .GetField("_ioQueue", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Installer)!).ToArray();
+    /// <summary>The queued file work, which stays queued.</summary>
+    public IoTask[] IoTasks()
+    {
+        var queue = (Channel<IoTask>)typeof(EpicInstallManager)
+            .GetField("_ioQueue", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Installer)!;
+        var tasks = new List<IoTask>();
+        while (queue.Reader.TryRead(out var task)) tasks.Add(task);
+        foreach (var task in tasks) Assert.True(queue.Writer.TryWrite(task));
+        return [.. tasks];
+    }
 
     public Task Invoke(string method, params object[] args) => (Task)typeof(EpicInstallManager)
         .GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(Installer, args)!;

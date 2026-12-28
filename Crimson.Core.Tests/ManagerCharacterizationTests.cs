@@ -2,6 +2,7 @@
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 using Crimson.Core;
 using Crimson.Models;
 using Crimson.Providers;
@@ -191,8 +192,8 @@ public sealed class ManagerCharacterizationTests
             task => createIoTasks.Invoke(manager, [task])));
 
         Assert.Null(failure);
-        var ioQueue = GetPrivateField<BlockingCollection<IoTask>>(manager, "_ioQueue");
-        Assert.Equal(taskCount, ioQueue.Count);
+        var ioQueue = GetPrivateField<Channel<IoTask>>(manager, "_ioQueue");
+        Assert.Equal(taskCount, ioQueue.Reader.Count);
     }
 
     [Fact]
