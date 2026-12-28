@@ -95,7 +95,9 @@ public static class UiStrings
     public static string DownloadRate => Get(nameof(DownloadRate));
     public static string Downloads => Get(nameof(Downloads));
     public static string DownloadSize => Get(nameof(DownloadSize));
+    public static string EaCloseGameAndRetry => Get(nameof(EaCloseGameAndRetry));
     public static string EaCloseRunningClients => Get(nameof(EaCloseRunningClients));
+    public static string EaGameRunning => Get(nameof(EaGameRunning));
     public static string EaElevationRequired => Get(nameof(EaElevationRequired));
     public static string EaFileConflictFormat => Get(nameof(EaFileConflictFormat));
     public static string EaFolderNotEmpty => Get(nameof(EaFolderNotEmpty));

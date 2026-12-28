@@ -137,9 +137,15 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         EaLauncherProvider.NativeId(item.AppName);
         var owner = _auth.Session?.Identity.UserId;
         if (!Supports(item.Action) || owner is null) return false;
+        // A restored job waits for the user anyway, and dropping it here would lose it.
+        if (!paused && _isRunning(item.AppName))
+        {
+            ReportPreparationFailure(item.AppName, item.Action, GameRunningFailure());
+            return false;
+        }
         lock (_sync)
         {
-            if (_stopping || _isRunning(item.AppName) || _current?.Item.AppName == item.AppName && OperationSnapshot.From(_current.Item).IsActive ||
+            if (_stopping || _current?.Item.AppName == item.AppName && OperationSnapshot.From(_current.Item).IsActive ||
                 _queue.Any(job => job.Item.AppName == item.AppName)) return false;
             item.Status = paused ? ActionStatus.Paused : ActionStatus.Pending;
             item.Phase = OperationPhase.Queued;
@@ -209,7 +215,7 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
             // A restored job can stay paused for hours; it must not hold a thread meanwhile.
             await job.Pause.WaitAsync(job.Cancellation.Token);
             Check(job);
-            if (_isRunning(job.Item.AppName)) throw new EaLaunchException(UiStrings.FinishOperationsBeforePlaying);
+            if (_isRunning(job.Item.AppName)) throw new EaOperationException(GameRunningFailure());
             SetPhase(job, OperationPhase.Preparing);
             await ExecuteAsync(job);
             Finish(job, ActionStatus.Success);
@@ -1019,6 +1025,8 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
         Notify(OperationError, OperationSnapshot.From(install) with { Failure = failure });
         Publish(install);
     }
+    private static OperationFailure GameRunningFailure() => new(OperationFailureKind.Unknown, "ea_game_running",
+        UiStrings.EaGameRunning, UiStrings.EaCloseGameAndRetry, true);
     private static OperationFailure AccountChangedFailure() => new(OperationFailureKind.Unknown, "ea_account_changed",
         UiStrings.TheOperationStoppedUnexpectedly, UiStrings.Format(UiStrings.SignInToStoreFormat, "EA"), true);
     private void Check(Job job)

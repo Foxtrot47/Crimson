@@ -1344,6 +1344,12 @@
     <value>Crimson todavía no puede iniciar este juego.</value>
     <comment>EA launch compatibility.</comment>
   </data>
+  <data name="EaGameRunning" xml:space="preserve">
+    <value>Todavía hay un juego de EA en ejecución.</value>
+  </data>
+  <data name="EaCloseGameAndRetry" xml:space="preserve">
+    <value>Cierra el juego e inténtalo de nuevo.</value>
+  </data>
   <data name="EaCloseRunningClients" xml:space="preserve">
     <value>Cierra EA app, Origin y cualquier juego de EA en ejecución antes de iniciar este juego.</value>
     <comment>EA launch conflict.</comment>

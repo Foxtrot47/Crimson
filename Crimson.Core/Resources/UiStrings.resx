@@ -1699,6 +1699,14 @@
     <value>Crimson can't start this game yet.</value>
     <comment>Used by: Crimson.Core/Providers/Ea/EaLibrary.cs; shown under the buttons on the game page and as the launch error.</comment>
   </data>
+  <data name="EaGameRunning" xml:space="preserve">
+    <value>An EA game is still running.</value>
+    <comment>Used by: Crimson.Core/Providers/Ea/EaInstallManager.cs; an install, repair, move or uninstall of any EA game was refused.</comment>
+  </data>
+  <data name="EaCloseGameAndRetry" xml:space="preserve">
+    <value>Close the game, then try again.</value>
+    <comment>Used by: Crimson.Core/Providers/Ea/EaInstallManager.cs; follows EaGameRunning.</comment>
+  </data>
   <data name="EaCloseRunningClients" xml:space="preserve">
     <value>Close the EA app, Origin, and any running EA game before starting this game.</value>
     <comment>EA launch blocked by an existing client, game, or SDK listener.</comment>

@@ -1344,6 +1344,12 @@
     <value>Crimson 尚不支持启动此游戏。</value>
     <comment>EA launch compatibility.</comment>
   </data>
+  <data name="EaGameRunning" xml:space="preserve">
+    <value>有 EA 游戏仍在运行。</value>
+  </data>
+  <data name="EaCloseGameAndRetry" xml:space="preserve">
+    <value>请关闭该游戏，然后重试。</value>
+  </data>
   <data name="EaCloseRunningClients" xml:space="preserve">
     <value>启动此游戏之前，请关闭 EA app、Origin 和所有正在运行的 EA 游戏。</value>
     <comment>EA launch conflict.</comment>

@@ -1216,8 +1216,9 @@ public sealed partial class MainWindow : Window
     {
         if (App.HandleClosedEvents) return;
         _windowClosed = true;
-        // A downloaded update installs now, while Crimson is closed, so the next launch is already the new version.
-        _updates.InstallOnExit();
+        // A downloaded update installs now, while Crimson is closed, so the next launch is already the new version. An EA
+        // session host outlives Crimson and runs from the same files, so then the update waits for a later start or exit.
+        if (!Providers.Ea.EaRuntime.IsHostRunning()) _updates.InstallOnExit();
         _settingsManager.AcrylicChanged -= AcrylicPreferenceChanged;
         SystemBackdrop = null;
         _epicImportDialog?.ClosePicker();

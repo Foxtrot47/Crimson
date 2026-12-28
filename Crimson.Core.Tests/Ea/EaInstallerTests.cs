@@ -3,6 +3,7 @@ using System.Text;
 using Crimson.Models;
 using Crimson.Providers;
 using Crimson.Providers.Ea;
+using Crimson.Resources;
 using Crimson.Utils;
 using System.Text.Json;
 
@@ -406,6 +407,29 @@ public sealed class EaInstallerTests
         await context.Connect();
         await context.Installer.LoadPendingInstalls();
         Assert.Equal(ActionStatus.Paused, context.Installer.GetActiveOperationForGame(EaTestContext.App)!.Status);
+    }
+
+    [Fact]
+    public async Task A_running_game_refuses_new_operations_with_a_reason_but_keeps_an_interrupted_one()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        context.IsRunning = _ => true;
+        var errors = new ConcurrentQueue<OperationSnapshot>();
+        context.Installer.OperationError += errors.Enqueue;
+        Assert.False(context.Installer.TryAddToQueue(new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot)));
+        Assert.Equal(("ea_game_running", UiStrings.EaGameRunning), (Assert.Single(errors).Failure!.Code, Assert.Single(errors).Failure!.Message));
+
+        await File.WriteAllTextAsync(Path.Combine(context.ProviderRoot, "pending.json"), JsonSerializer.Serialize(
+            new EaInstallManager.PendingOperation("test-user", EaTestContext.App, ActionType.Install, context.GameRoot, null, ["en_US"], false, false),
+            EaJsonContext.Default.PendingOperation));
+        var finished = new TaskCompletionSource<OperationSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        context.Installer.OperationUpdated += snapshot => { if (!snapshot.IsActive) finished.TrySetResult(snapshot); };
+        await context.Installer.LoadPendingInstalls();
+        Assert.Equal(ActionStatus.Paused, context.Installer.GetActiveOperationForGame(EaTestContext.App)!.Status);
+        while (context.Installer.CurrentInstall is null) await Task.Delay(10);
+        context.Installer.ResumeInstall();
+        Assert.Equal("ea_game_running", (await finished.Task.WaitAsync(TimeSpan.FromSeconds(5))).Failure!.Code);
     }
 
     [Fact]

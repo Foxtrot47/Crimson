@@ -143,7 +143,8 @@ not placed in process arguments.
 Only one EA session runs per Windows session at a time. An already-running helper
 is detected after Crimson restarts; EA launches and file operations remain blocked
 until it finishes, although the game is not reattached to the new window's status
-display. Do not replace Crimson's binaries while the independent helper is using them.
+display. A blocked file operation says so, and an interrupted one is still restored, paused.
+Crimson does not install its own update while the helper is using its files; do not replace them by hand either.
 
 ### Battlelog
 
