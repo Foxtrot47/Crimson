@@ -699,6 +699,10 @@
     <value>Next screenshots</value>
     <comment>Used by: Crimson.WinUI/Views/GameInfoPage.xaml @AutomationProperties.Name</comment>
   </data>
+  <data name="Included" xml:space="preserve">
+    <value>Included</value>
+    <comment>Used by: Crimson.Core/ViewModels/GameDlcViewModel.cs; shown instead of a size for DLC that is part of the game's own download. Keep it short.</comment>
+  </data>
   <data name="NoDLCAvailable" xml:space="preserve">
     <value>No DLC available.</value>
     <comment>Used by: Crimson.Core/ViewModels/GameDlcViewModel.cs</comment>

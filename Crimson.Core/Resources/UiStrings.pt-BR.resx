@@ -514,6 +514,9 @@
   <data name="NextScreenshots" xml:space="preserve">
     <value>Próximas capturas de tela</value>
   </data>
+  <data name="Included" xml:space="preserve">
+    <value>Incluído</value>
+  </data>
   <data name="NoDLCAvailable" xml:space="preserve">
     <value>Nenhum DLC disponível.</value>
   </data>

@@ -70,8 +70,9 @@ Owned add-ons with a package of their own are offered in the install dialog and 
 **Properties → DLC**, like Epic's. EA links an add-on to its game through the shared master title.
 Only packages that unpack into the game's own folder qualify (catalog directory `\`), which today
 means Battlefield 4's five expansions and three free operations. Battlefield 3's expansions name a
-subfolder and stay hidden: the game's own package already has their maps. Add-ons without a package
-unlock inside the game and need no installation.
+subfolder and are not offered: the game's own package already has their maps. Add-ons without a package,
+such as Battlefield 1's expansions, are part of the game's download too and unlock through the account.
+**Properties → DLC** lists both kinds as **Included**, ticked and locked.
 
 An add-on needs its game installed and set up, and records its own files under that game. Files an
 imported game already has are verified instead of downloaded. Its signed setup (`pdlcinstall`) registers

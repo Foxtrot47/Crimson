@@ -75,9 +75,8 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
     // Whatever is installed stays listed, so it can still be uninstalled.
     private bool IsListed(EaOffer offer) => offer.IsStoreGame || offer.IsBaseGame && _installed.Find(offer.OfferId) is not null;
     private EaOffer? Find(string nativeId) => _catalog.Snapshot?.Offers.FirstOrDefault(offer => offer.OfferId == nativeId && offer.IsBaseGame);
-    /// <summary>A game, or an add-on Crimson can install on its own.</summary>
-    private EaOffer? FindInstallable(string nativeId) =>
-        _catalog.Snapshot?.Offers.FirstOrDefault(offer => offer.OfferId == nativeId && (offer.IsBaseGame || offer.CanInstall));
+    private EaOffer? FindGameOrAddon(string nativeId) =>
+        _catalog.Snapshot?.Offers.FirstOrDefault(offer => offer.OfferId == nativeId && (offer.IsBaseGame || offer.IsAddon));
     private LauncherGame ToGame(EaOffer offer)
     {
         var installed = _installed.Find(offer.OfferId);
@@ -89,6 +88,7 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
             LandscapeImageUrl = offer.Metadata?.LandscapeImageUrl,
             LogoImageUrl = offer.Metadata?.LogoImageUrl,
             IsDownloadableContent = offer.IsAddon,
+            IsIncludedInGame = offer.IsAddon && !offer.CanInstall,
             CanInstall = offer.CanInstall,
             CanLaunch = installed is { NeedsRepair: false, SetupPending: false } && CanStart(offer),
             // A half-installed add-on counts as not installed, so choosing it again finishes it.
@@ -104,9 +104,9 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
         var hasUpdate = installed.Version.Length > 0 && offer.Version.Length > 0 && installed.Version != offer.Version;
         return hasUpdate ? InstallState.NeedUpdate : InstallState.Installed;
     }
-    public LauncherGame? GetGameInfo(string appName) => FindInstallable(EaLauncherProvider.NativeId(appName)) is { } offer ? ToGame(offer) : null;
-    public List<LauncherGame> GetDlcsForGame(string appName) =>
-        Find(EaLauncherProvider.NativeId(appName)) is { } game ? EaAddons.Of(game, _catalog).Select(ToGame).ToList() : [];
+    public LauncherGame? GetGameInfo(string appName) => FindGameOrAddon(EaLauncherProvider.NativeId(appName)) is { } offer ? ToGame(offer) : null;
+    public List<LauncherGame> GetDlcsForGame(string appName) => Find(EaLauncherProvider.NativeId(appName)) is { } game
+        ? EaAddons.Of(game, _catalog).Where(addon => addon.CanInstall).Select(ToGame).ToList() : [];
     public string GetBaseGameAppName(string appName) =>
         new GameId(EaLauncherProvider.ProviderId, EaAddons.GameOf(EaLauncherProvider.NativeId(appName), _catalog, _installed)).ToString();
     public void InvalidateCache() => _catalog.Invalidate();
@@ -281,7 +281,7 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
     }
     private void NotifyGame(string id)
     {
-        if (_auth.AuthenticationStatus == AuthenticationStatus.LoggedIn && FindInstallable(id) is { } offer)
+        if (_auth.AuthenticationStatus == AuthenticationStatus.LoggedIn && FindGameOrAddon(id) is { } offer)
             Notify(() => GameStatusUpdated?.Invoke(ToGame(offer)));
     }
     private void Notify(Action observer)

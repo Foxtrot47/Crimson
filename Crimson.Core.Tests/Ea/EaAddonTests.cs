@@ -1,13 +1,16 @@
 using Crimson.Core;
 using Crimson.Models;
+using Crimson.Providers;
 using Crimson.Providers.Ea;
+using Crimson.Resources;
+using Crimson.ViewModels;
 
 namespace Crimson.Core.Tests.Ea;
 
 public sealed class EaAddonTests
 {
     [Fact]
-    public async Task Only_add_ons_that_install_into_the_game_folder_are_offered()
+    public async Task Only_add_ons_that_install_into_the_game_folder_are_offered_and_the_rest_show_as_included()
     {
         await using var context = new EaTestContext();
         context.Addons.AddRange([
@@ -23,7 +26,19 @@ public sealed class EaAddonTests
         Assert.True(addon.IsDlc());
         Assert.False(addon.CanLaunch);
         Assert.Equal(EaTestContext.App, library.GetBaseGameAppName(EaTestContext.AddonApp));
-        Assert.Equal(EaTestContext.AddonApp, Assert.Single(context.Installer.GetAddons(EaTestContext.App)).AppName);
+
+        await Run(context, EaTestContext.App, ActionType.Install, context.GameRoot);
+        var registry = new LauncherRegistry([new EaLauncherProvider(context.Auth, library, context.Installer, context.Catalog)]);
+        var dlcs = new GameDlcViewModel(new LauncherLibrary(registry), new LauncherInstaller(registry), new ImmediateDispatcher());
+        await dlcs.LoadAsync(library.GetGameInfo(EaTestContext.App)!, CancellationToken.None);
+        Assert.Equal(3, dlcs.Items.Count);
+        var offered = dlcs.Items.Single(item => item.AppName == EaTestContext.AddonApp);
+        Assert.Equal((false, true), (offered.IsSelected, offered.CanEdit));
+        Assert.All(dlcs.Items.Where(item => item != offered), item =>
+            Assert.Equal((true, false, UiStrings.Included), (item.IsSelected, item.CanEdit, item.SizeText)));
+        offered.IsSelected = true;
+        Assert.Equal(EaTestContext.AddonApp, Assert.Single(dlcs.GetChangePlan()).AppName);
+        dlcs.Close();
     }
 
     [Fact]
@@ -185,6 +200,11 @@ public sealed class EaAddonTests
 
     private static async Task Run(EaTestContext context, string app, ActionType action, string location) =>
         Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(app, action, location))).Status);
+
+    private sealed class ImmediateDispatcher : IUiDispatcher
+    {
+        public bool TryEnqueue(Action action) { action(); return true; }
+    }
 
     private sealed class Runtime : IEaRuntime
     {

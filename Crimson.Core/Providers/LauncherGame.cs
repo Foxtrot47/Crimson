@@ -14,6 +14,9 @@ public sealed class LauncherGame
     /// <summary>Transparent title logo drawn over cover art that has no title of its own.</summary>
     public string? LogoImageUrl { get; init; }
     public bool IsDownloadableContent { get; init; }
+
+    /// <summary>An add-on whose files are part of its game's own download: owning it unlocks it, and there is nothing to install or remove.</summary>
+    public bool IsIncludedInGame { get; init; }
     public bool CanLaunch { get; init; } = true;
 
     /// <summary>False when the store no longer offers this product for download.</summary>

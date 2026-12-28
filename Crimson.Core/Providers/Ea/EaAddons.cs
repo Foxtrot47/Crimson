@@ -7,9 +7,9 @@ namespace Crimson.Providers.Ea;
 /// <summary>Links add-ons that have their own package to the game whose folder they install into. EA groups both under one master title.</summary>
 internal static class EaAddons
 {
-    /// <summary>The account's add-ons for a game that can be installed separately.</summary>
+    /// <summary>Every add-on the account owns for a game. Those that cannot be installed are part of the game's own package.</summary>
     public static IEnumerable<EaOffer> Of(EaOffer game, EaCatalog catalog) =>
-        catalog.Snapshot?.Offers.Where(offer => offer.IsAddon && offer.CanInstall && SharesTitle(offer, game)) ?? [];
+        catalog.Snapshot?.Offers.Where(offer => offer.IsAddon && SharesTitle(offer, game)) ?? [];
 
     /// <summary>The game an add-on belongs to, preferring an installed one when several editions are owned; otherwise the given offer.</summary>
     public static string GameOf(string offerId, EaCatalog catalog, EaInstalledStore installed)

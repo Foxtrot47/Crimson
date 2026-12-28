@@ -19,6 +19,9 @@ public partial class GameDlcItem : ObservableObject
     public required string Title { get; init; }
     public string? ImageUrl { get; init; }
     public bool IsInstalled { get; init; }
+
+    /// <summary>Part of the game's own download, so its row is shown ticked and cannot be changed.</summary>
+    public bool IsIncluded { get; init; }
     public string InstallLabel => UiStrings.Format(UiStrings.InstallGameFormat, Title);
 
     [ObservableProperty]
@@ -81,13 +84,15 @@ public partial class GameDlcViewModel : ObservableObject
         SearchText = string.Empty;
         foreach (var dlc in _installer.GetAddons(game.AppName).OrderBy(item => item.AppTitle, StringComparer.CurrentCultureIgnoreCase))
         {
-            var installed = IsInstalled(dlc.LocalAppState?.InstallStatus);
+            var installed = dlc.IsIncludedInGame || IsInstalled(dlc.LocalAppState?.InstallStatus);
             var item = new GameDlcItem
             {
                 AppName = dlc.AppName,
                 Title = dlc.AppTitle,
                 IsInstalled = installed,
+                IsIncluded = dlc.IsIncludedInGame,
                 IsSelected = installed,
+                SizeText = dlc.IsIncludedInGame ? UiStrings.Included : string.Empty,
                 ImageUrl = dlc.LandscapeImageUrl ?? dlc.CoverImageUrl
             };
             item.PropertyChanged += ItemChanged;
@@ -101,7 +106,7 @@ public partial class GameDlcViewModel : ObservableObject
 
         try
         {
-            foreach (var item in _allItems.ToList())
+            foreach (var item in _allItems.Where(item => !item.IsIncluded).ToList())
             {
                 var bytes = await _installer.GetAddonSizeBytes(item.AppName, cancellationToken);
                 if (generation != _generation || cancellationToken.IsCancellationRequested) return;
@@ -168,7 +173,7 @@ public partial class GameDlcViewModel : ObservableObject
         BlockedMessage = CanEdit ? string.Empty : installed
             ? UiStrings.FinishTheCurrentOperationBeforeChangingDLC
             : UiStrings.InstallOrRepairTheGameBeforeChangingDLC;
-        foreach (var item in _allItems) item.CanEdit = CanEdit;
+        foreach (var item in _allItems) item.CanEdit = CanEdit && !item.IsIncluded;
     }
 
     private void ItemChanged(object? sender, PropertyChangedEventArgs e)

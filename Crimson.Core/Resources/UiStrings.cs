@@ -157,6 +157,7 @@ public static class UiStrings
     public static string ImportRepairFilesFormat => Get(nameof(ImportRepairFilesFormat));
     public static string ImportSelected => Get(nameof(ImportSelected));
     public static string ImportVerifiedFilesFormat => Get(nameof(ImportVerifiedFilesFormat));
+    public static string Included => Get(nameof(Included));
     public static string Install => Get(nameof(Install));
     public static string InstallationOptions => Get(nameof(InstallationOptions));
     public static string Installed => Get(nameof(Installed));

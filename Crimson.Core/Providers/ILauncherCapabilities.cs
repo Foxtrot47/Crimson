@@ -74,7 +74,7 @@ public interface IInstallImportSource
 /// </summary>
 public interface IInstallAddonSource
 {
-    /// <summary>The account's add-ons for a game that can be installed separately.</summary>
+    /// <summary>The account's add-ons for a game, including those marked <see cref="LauncherGame.IsIncludedInGame"/>.</summary>
     IReadOnlyList<LauncherGame> GetAddons(string appName);
 
     /// <summary>Installed size, or the size it would take; null when unknown.</summary>
