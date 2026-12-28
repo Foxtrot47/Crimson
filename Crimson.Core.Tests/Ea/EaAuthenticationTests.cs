@@ -45,11 +45,11 @@ public sealed class EaAuthenticationTests
     {
         await using var context = new EaTestContext();
         Assert.False(Directory.Exists(context.ProviderRoot));
-        var attempt = await context.Auth.BeginSignIn();
+        var attempt = await context.Auth.BeginSignInAsync();
         Assert.False(Directory.Exists(context.ProviderRoot));
-        await Assert.ThrowsAsync<EaAuthException>(() => context.Auth.CompleteSignIn(attempt, EaOAuth.RedirectUri + "?code=synthetic&state=wrong"));
+        await Assert.ThrowsAsync<EaAuthException>(() => context.Auth.CompleteSignInAsync(attempt, EaOAuth.RedirectUri + "?code=synthetic&state=wrong"));
         Assert.Equal(0, context.TokenRequests);
-        await context.Auth.CompleteSignIn(attempt, EaOAuth.RedirectUri + "?code=synthetic&state=" + attempt.State);
+        await context.Auth.CompleteSignInAsync(attempt, EaOAuth.RedirectUri + "?code=synthetic&state=" + attempt.State);
         Assert.Equal(AuthenticationStatus.LoggedIn, context.Auth.AuthenticationStatus);
         Assert.Equal("test-user", (await context.Auth.GetUser())!.AccountId);
         Assert.DoesNotContain("renewed-access", await File.ReadAllTextAsync(Path.Combine(context.ProviderRoot, "session.dat")));
@@ -61,28 +61,28 @@ public sealed class EaAuthenticationTests
     public async Task Only_rejected_refresh_credentials_are_removed(HttpStatusCode status, bool rejected)
     {
         await using var context = new EaTestContext();
-        await context.Sessions.Save(EaTestContext.Session() with
+        await context.Sessions.SaveAsync(EaTestContext.Session() with
         {
             Tokens = EaTestContext.Session().Tokens with { ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) }
         }, CancellationToken.None);
         context.ApiResponse = (_, _) => Task.FromResult(EaTestContext.Json(new { error = "invalid_grant" }, status));
         Assert.Equal(rejected ? AuthenticationStatus.LoggedOut : AuthenticationStatus.LoginFailed, await context.Auth.CheckAuthStatus());
-        Assert.Equal(rejected, await context.Sessions.Load(CancellationToken.None) is null);
+        Assert.Equal(rejected, await context.Sessions.LoadAsync(CancellationToken.None) is null);
     }
 
     [Fact]
     public async Task An_error_page_instead_of_a_token_reply_keeps_the_session()
     {
         await using var context = new EaTestContext();
-        await context.Sessions.Save(EaTestContext.Session() with
+        await context.Sessions.SaveAsync(EaTestContext.Session() with
         {
             Tokens = EaTestContext.Session().Tokens with { ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) }
         }, CancellationToken.None);
         context.ApiResponse = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("<html>") });
-        var error = await Assert.ThrowsAsync<EaApiException>(() => context.Api.ExchangeToken([], null, CancellationToken.None));
+        var error = await Assert.ThrowsAsync<EaApiException>(() => context.Api.ExchangeTokenAsync([], null, CancellationToken.None));
         Assert.False(error.RequiresSignIn);
         Assert.Equal(AuthenticationStatus.LoginFailed, await context.Auth.CheckAuthStatus());
-        Assert.NotNull(await context.Sessions.Load(CancellationToken.None));
+        Assert.NotNull(await context.Sessions.LoadAsync(CancellationToken.None));
     }
 
     [Theory]
@@ -97,8 +97,8 @@ public sealed class EaAuthenticationTests
         context.Auth.StatusChanged += announced.Add;
         if (signIn)
         {
-            var attempt = await context.Auth.BeginSignIn();
-            await context.Auth.CompleteSignIn(attempt, EaOAuth.RedirectUri + "?code=synthetic&state=" + attempt.State);
+            var attempt = await context.Auth.BeginSignInAsync();
+            await context.Auth.CompleteSignInAsync(attempt, EaOAuth.RedirectUri + "?code=synthetic&state=" + attempt.State);
         }
         else await context.Connect();
         Assert.Equal("test-user", context.Auth.Session!.Identity.UserId);
@@ -127,14 +127,14 @@ public sealed class EaAuthenticationTests
             }
             return EaTestContext.Json(new { data = new { me = new { userId = "late-user" } } });
         };
-        var attempt = await context.Auth.BeginSignIn();
-        var completion = context.Auth.CompleteSignIn(attempt, EaOAuth.RedirectUri + "?code=synthetic&state=" + attempt.State);
+        var attempt = await context.Auth.BeginSignInAsync();
+        var completion = context.Auth.CompleteSignInAsync(attempt, EaOAuth.RedirectUri + "?code=synthetic&state=" + attempt.State);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var logout = context.Auth.Logout();
         release.SetResult();
         await Assert.ThrowsAsync<OperationCanceledException>(() => completion);
         await logout;
-        Assert.Null(await context.Sessions.Load(CancellationToken.None));
+        Assert.Null(await context.Sessions.LoadAsync(CancellationToken.None));
         Assert.Null(context.Auth.Session);
     }
 
@@ -146,11 +146,11 @@ public sealed class EaAuthenticationTests
         var second = new EaAuthentication(context.Api, new EaSessionStore(context.ProviderRoot, context.Protector),
             context.Client, new EaTestContext.Machine());
         await second.CheckAuthStatus();
-        await context.Sessions.Save(EaTestContext.Session() with
+        await context.Sessions.SaveAsync(EaTestContext.Session() with
         {
             Tokens = EaTestContext.Session().Tokens with { ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) }
         }, CancellationToken.None);
-        var results = await Task.WhenAll(context.Auth.RequireSession(), second.RequireSession());
+        var results = await Task.WhenAll(context.Auth.RequireSessionAsync(), second.RequireSessionAsync());
         Assert.Equal(1, context.TokenRequests);
         Assert.All(results, result => Assert.Equal("renewed-access", result.Tokens.AccessToken));
     }
@@ -160,7 +160,7 @@ public sealed class EaAuthenticationTests
     {
         await using var context = new EaTestContext();
         await context.Connect();
-        await context.Sessions.Save(EaTestContext.Session() with
+        await context.Sessions.SaveAsync(EaTestContext.Session() with
         {
             Tokens = EaTestContext.Session().Tokens with { ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) }
         }, CancellationToken.None);
@@ -173,7 +173,37 @@ public sealed class EaAuthenticationTests
             return EaTestContext.Json(new { access_token = "refreshed", expires_in = 3600 });
         };
 
-        Assert.Equal("refreshed", (await context.Auth.RequireSession()).Tokens.AccessToken);
+        Assert.Equal("refreshed", (await context.Auth.RequireSessionAsync()).Tokens.AccessToken);
+    }
+
+    [Fact]
+    public async Task A_caller_that_gives_up_does_not_lose_the_replaced_refresh_token()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        using var caller = new CancellationTokenSource();
+        var auth = new EaAuthentication(context.Api, new CancellingStore(context.Sessions, caller), context.Client, new EaTestContext.Machine());
+        await auth.CheckAuthStatus();
+        await context.Sessions.SaveAsync(EaTestContext.Session() with
+        {
+            Tokens = EaTestContext.Session().Tokens with { ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) }
+        }, CancellationToken.None);
+        context.ApiResponse = (_, _) => Task.FromResult(EaTestContext.Json(new { access_token = "new-access", refresh_token = "replaced", expires_in = 3600 }));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => auth.RequireSessionAsync(caller.Token));
+        Assert.Equal("replaced", (await context.Sessions.LoadAsync(CancellationToken.None))!.Tokens.RefreshToken);
+    }
+
+    /// <summary>The caller cancels at the last moment, just as the renewed session is saved.</summary>
+    private sealed class CancellingStore(IEaSessionStore store, CancellationTokenSource caller) : IEaSessionStore
+    {
+        public Task<EaSession?> LoadAsync(CancellationToken ct) => store.LoadAsync(ct);
+        public Task SaveAsync(EaSession session, CancellationToken ct)
+        {
+            caller.Cancel();
+            return store.SaveAsync(session, ct);
+        }
+        public Task DeleteAsync() => store.DeleteAsync();
     }
 
     [Fact]
@@ -181,7 +211,7 @@ public sealed class EaAuthenticationTests
     {
         await using var context = new EaTestContext();
         await context.Connect();
-        await context.Sessions.Delete();
+        await context.Sessions.DeleteAsync();
         Assert.Equal(AuthenticationStatus.LoggedOut, await context.Auth.CheckAuthStatus());
         Assert.Null(await context.Auth.GetUser());
     }
@@ -197,9 +227,9 @@ public sealed class EaAuthenticationTests
         var statuses = new List<AuthenticationStatus>();
         context.Auth.StatusChanged += statuses.Add;
         if (unreadable) await File.WriteAllTextAsync(Path.Combine(context.ProviderRoot, "session.dat"), "corrupt");
-        else await context.Sessions.Delete();
+        else await context.Sessions.DeleteAsync();
 
-        await Assert.ThrowsAsync<EaAuthException>(() => context.Auth.RequireSession());
+        await Assert.ThrowsAsync<EaAuthException>(() => context.Auth.RequireSessionAsync());
 
         Assert.Null(context.Auth.Session);
         Assert.NotEqual(generation, context.Auth.Generation);
@@ -226,7 +256,7 @@ public sealed class EaAuthenticationTests
     {
         await using var context = new EaTestContext();
         var (check, release) = await StartBlockedCheck(context);
-        await context.Auth.BeginSignIn();
+        await context.Auth.BeginSignInAsync();
         release.SetResult();
         Assert.Equal(AuthenticationStatus.LoggedIn, await check.WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.Equal("refreshed-access", context.Auth.Session!.Tokens.AccessToken);
@@ -235,7 +265,7 @@ public sealed class EaAuthenticationTests
     // Starts a check whose token refresh waits until the returned source is completed.
     private static async Task<(Task<AuthenticationStatus> Check, TaskCompletionSource Release)> StartBlockedCheck(EaTestContext context)
     {
-        await context.Sessions.Save(EaTestContext.Session() with
+        await context.Sessions.SaveAsync(EaTestContext.Session() with
         {
             Tokens = EaTestContext.Session().Tokens with { ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) }
         }, CancellationToken.None);

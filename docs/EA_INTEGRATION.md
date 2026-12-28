@@ -97,7 +97,8 @@ approval. It also installs the extra components an older package offers, such as
 PunkBuster service, which its online servers require. Exit codes 3010 and 1641 (restart needed) count as success; the code is logged.
 Touchup also leaves the game's `__Installer` folder writable by administrators only. Uninstall, and a repair
 or update that has to change a file there, first asks for administrator approval to restore that folder's
-inherited permissions. Declining it leaves those files, and on uninstall the whole game, untouched.
+inherited permissions. Declining it leaves those files, and on uninstall the whole game, untouched. A folder
+that contains a link is refused, because the permission reset would follow it out of the game.
 Uninstall first runs the signed `Cleanup.exe` that touchup registered under `Common Files\EAInstaller`, with administrator
 approval. It removes the Windows app entry, firewall rules and newer games' anti-cheat registration, deletes the
 whole game folder, and asks in its own dialogs before uninstalling and, for some games, before deleting saved games. Answering No

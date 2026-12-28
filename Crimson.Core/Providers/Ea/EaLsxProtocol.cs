@@ -99,13 +99,13 @@ internal sealed class EaLsxSession
         _presence["MultiplayerId"] = offer.MultiplayerId;
     }
 
-    public async Task<byte[]?> Reply(XElement request, CancellationToken ct)
+    public async Task<byte[]?> ReplyAsync(XElement request, CancellationToken ct)
     {
         var id = (string?)request.Attribute("id");
         if (request.Name != "Request" || (string?)request.Attribute("recipient") != "EbisuSDK" ||
             !EaLsxProtocol.RequestId(id) || request.Elements().Count() != 1) return null;
         var item = request.Elements().Single();
-        var answer = IsForeignUser(item) ? Error("Invalid user") : await Answer(item, ct);
+        var answer = IsForeignUser(item) ? Error("Invalid user") : await AnswerAsync(item, ct);
         return answer is null ? null : EaLsxProtocol.Response(id!, answer);
     }
     private bool IsForeignUser(XElement item) =>
@@ -114,7 +114,7 @@ internal sealed class EaLsxSession
     /// Null for requests Crimson does not implement, such as friends and achievements: the supported games were verified with
     /// those left unanswered, not with an error.
     /// </summary>
-    private async Task<XElement?> Answer(XElement item, CancellationToken ct) => item.Name.LocalName switch
+    private async Task<XElement?> AnswerAsync(XElement item, CancellationToken ct) => item.Name.LocalName switch
     {
         "GetConfig" => new XElement("GetConfigResponse", s_facilities.Select(name =>
             new XElement("Service", new XAttribute("Name", "EbisuSDK"), new XAttribute("Facility", name)))),
@@ -128,8 +128,8 @@ internal sealed class EaLsxSession
         "GetPresence" => Presence(),
         "SetPresence" => SetPresence(item),
         "SetDownloaderUtilization" => Element("ErrorSuccess", ("Code", "-1576467979"), ("Description", "Downloader utilization is unavailable")),
-        "GetAuthCode" => await AuthCode(item, ct),
-        "RequestLicense" when _services.ExchangeLicense is { } exchange => await License(item, exchange, ct),
+        "GetAuthCode" => await AuthCodeAsync(item, ct),
+        "RequestLicense" when _services.ExchangeLicense is { } exchange => await LicenseAsync(item, exchange, ct),
         _ => null
     };
     private XElement Profile()
@@ -182,7 +182,7 @@ internal sealed class EaLsxSession
                 if ((string?)item.Attribute(field) is { } value) _presence[field] = value;
         return Element("ErrorSuccess", ("Code", "0"), ("Description", ""));
     }
-    private async Task<XElement> AuthCode(XElement item, CancellationToken ct)
+    private async Task<XElement> AuthCodeAsync(XElement item, CancellationToken ct)
     {
         if ((string?)item.Attribute("ClientId") is not { } client || !_title.AuthClients.Contains(client, StringComparer.Ordinal) ||
             !string.IsNullOrEmpty((string?)item.Attribute("Scope")))
@@ -193,7 +193,7 @@ internal sealed class EaLsxSession
             return Error("EA authorization failed");
         }
     }
-    private async Task<XElement> License(XElement item, Func<string, CancellationToken, Task<string>> exchange, CancellationToken ct)
+    private async Task<XElement> LicenseAsync(XElement item, Func<string, CancellationToken, Task<string>> exchange, CancellationToken ct)
     {
         var ticket = (string?)item.Attribute("RequestTicket");
         if (ticket is not { Length: > 0 and <= 4000 } || ticket.Any(char.IsControl) ||

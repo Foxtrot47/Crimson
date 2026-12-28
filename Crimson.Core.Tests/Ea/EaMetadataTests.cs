@@ -19,7 +19,7 @@ public sealed class EaMetadataTests
     {
         await using var context = new EaTestContext();
         await context.Connect();
-        var cached = await context.Catalog.Get();
+        var cached = await context.Catalog.GetAsync();
         await EaCatalogTests.WriteCache(context, cached with { Offers = [cached.Offers[0] with { ContentId = contentId, Metadata = null }] });
         var library = Library(context, new EaCatalog(context.Auth, context.Api, context.ProviderRoot, context.Protector));
         await library.GetLibraryData();
@@ -36,7 +36,7 @@ public sealed class EaMetadataTests
     {
         await using var context = new EaTestContext();
         await context.Connect();
-        var cached = await context.Catalog.Get();
+        var cached = await context.Catalog.GetAsync();
         await EaCatalogTests.WriteCache(context, cached with { Offers = [cached.Offers[0] with { ContentId = contentId }] });
         var library = Library(context, new EaCatalog(context.Auth, context.Api, context.ProviderRoot, context.Protector));
         await library.GetLibraryData();
@@ -94,7 +94,7 @@ public sealed class EaMetadataTests
         await File.WriteAllTextAsync(file, context.Protector.Protect(JsonSerializer.Serialize(legacy)));
         context.MetadataResponse = Respond;
         // The cached library is shown at once; its artwork arrives through the background refresh.
-        Assert.Null(Assert.Single((await context.Catalog.Get()).Offers).Metadata);
+        Assert.Null(Assert.Single((await context.Catalog.GetAsync()).Offers).Metadata);
         await context.Catalog.BackgroundRefresh.WaitAsync(TimeSpan.FromSeconds(5));
         var snapshot = context.Catalog.Snapshot!;
         Assert.Equal(Cover, Assert.Single(snapshot.Offers).Metadata!.CoverImageUrl);
@@ -108,22 +108,39 @@ public sealed class EaMetadataTests
         await using var context = new EaTestContext();
         await context.Connect();
         context.MetadataResponse = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
-        var first = await context.Catalog.Get();
+        var first = await context.Catalog.GetAsync();
         Assert.Equal(EaTestContext.Offer.OfferId, Assert.Single(first.Offers).OfferId);
         Assert.Null(first.Offers[0].Metadata);
-        Assert.Same(first, await context.Catalog.Get());
+        Assert.Same(first, await context.Catalog.GetAsync());
         Assert.Equal(1, context.MetadataRequests);
 
         context.MetadataResponse = Respond;
-        Assert.Equal(Cover, Assert.Single((await context.Catalog.Get(force: true)).Offers).Metadata!.CoverImageUrl);
+        Assert.Equal(Cover, Assert.Single((await context.Catalog.GetAsync(force: true)).Offers).Metadata!.CoverImageUrl);
         context.MetadataResponse = (_, _) => Task.FromResult(EaTestContext.Json(new { errors = new[] { new { message = "schema changed" } } }));
         context.CatalogVersion = "2.0";
-        var refreshed = Assert.Single((await context.Catalog.Get(force: true)).Offers);
+        var refreshed = Assert.Single((await context.Catalog.GetAsync(force: true)).Offers);
         Assert.Equal("2.0", refreshed.Version);
         Assert.Equal(Cover, refreshed.Metadata!.CoverImageUrl);
         var details = await Library(context).GetStoreProductDetails(EaTestContext.App);
         Assert.Equal("Explore & discover.", details!.LongDescription);
         Assert.DoesNotContain(details.Images, image => image.Type == "featuredMedia");
+    }
+
+    [Fact]
+    public async Task Details_and_screenshots_EA_failed_to_send_are_asked_for_again_soon()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        context.Catalog.MetadataRetryInterval = TimeSpan.Zero;
+        context.MetadataResponse = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        Assert.Null(Assert.Single((await context.Catalog.GetAsync()).Offers).Metadata);
+        await context.Catalog.GetDetailsAsync(EaTestContext.App);
+
+        context.MetadataResponse = Respond;
+        await context.Catalog.GetAsync();
+        await context.Catalog.BackgroundRefresh.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(Cover, Assert.Single(context.Catalog.Snapshot!.Offers).Metadata!.CoverImageUrl);
+        Assert.NotEmpty((await context.Catalog.GetDetailsAsync(EaTestContext.App))!.Metadata!.Screenshots);
     }
 
     [Fact]
@@ -151,7 +168,8 @@ public sealed class EaMetadataTests
                 }
             });
         }));
-        var metadata = await new EaMetadata(new EaApi(http)).GetOffers(offers, "en-US", CancellationToken.None);
+        var (metadata, isComplete) = await new EaMetadata(new EaApi(http)).GetOffersAsync(offers, "en-US", CancellationToken.None);
+        Assert.False(isComplete);
         Assert.Equal("offer-16", Assert.Single(metadata).Key);
         Assert.Equal("Correct game", metadata["offer-16"].Title);
     }
@@ -185,8 +203,8 @@ public sealed class EaMetadataTests
                 }
             }
         }))));
-        var metadata = Assert.Single(await new EaMetadata(new EaApi(http)).GetOffers(
-            [EaTestContext.Offer], "en-US", CancellationToken.None)).Value;
+        var metadata = Assert.Single((await new EaMetadata(new EaApi(http)).GetOffersAsync(
+            [EaTestContext.Offer], "en-US", CancellationToken.None)).Offers).Value;
         Assert.Equal(Cover, metadata.CoverImageUrl);
         Assert.Null(metadata.LandscapeImageUrl);
     }
@@ -201,15 +219,15 @@ public sealed class EaMetadataTests
             await using var context = new EaTestContext();
             await context.Connect();
             context.MetadataResponse = Respond;
-            await context.Catalog.Get();
-            await context.Catalog.GetDetails(EaTestContext.App);
+            await context.Catalog.GetAsync();
+            await context.Catalog.GetDetailsAsync(EaTestContext.App);
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("de-DE");
-            Assert.Equal("en-US", Assert.Single((await context.Catalog.Get()).Offers).Metadata!.Locale);
+            Assert.Equal("en-US", Assert.Single((await context.Catalog.GetAsync()).Offers).Metadata!.Locale);
             await context.Catalog.BackgroundRefresh.WaitAsync(TimeSpan.FromSeconds(5));
             var refreshed = context.Catalog.Snapshot!;
             Assert.Equal("de-DE", Assert.Single(refreshed.Offers).Metadata!.Locale);
             Assert.Empty(refreshed.Offers[0].Metadata!.Screenshots);
-            await context.Catalog.GetDetails(EaTestContext.App);
+            await context.Catalog.GetDetailsAsync(EaTestContext.App);
             Assert.Equal(2, context.MetadataRequests);
             Assert.Equal(2, context.MediaRequests);
         }
@@ -228,7 +246,7 @@ public sealed class EaMetadataTests
             ct.ThrowIfCancellationRequested();
             return Task.FromResult(Details());
         };
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => context.Catalog.Get(ct: cancellation.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => context.Catalog.GetAsync(ct: cancellation.Token));
         Assert.Null(context.Catalog.Snapshot);
 
         context.MetadataResponse = async (_, _) =>
@@ -236,7 +254,7 @@ public sealed class EaMetadataTests
             await context.Connect(EaTestContext.Session("another-user"));
             return Details();
         };
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => context.Catalog.Get());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => context.Catalog.GetAsync());
         Assert.Null(context.Catalog.Snapshot);
     }
 
@@ -246,7 +264,7 @@ public sealed class EaMetadataTests
         await using var context = new EaTestContext();
         await context.Connect();
         context.MetadataResponse = Respond;
-        await context.Catalog.Get();
+        await context.Catalog.GetAsync();
         context.MetadataResponse = async (_, _) =>
         {
             await context.Connect(EaTestContext.Session("another-user"));
@@ -344,7 +362,7 @@ public sealed class EaMetadataTests
 
     private sealed class UnusedRuntime : IEaRuntime
     {
-        public Task<IEaRunningGame> Start(EaSession session, EaOffer offer, EaInstalledGame installed, string? battlelogArguments, CancellationToken ct) =>
+        public Task<IEaRunningGame> StartAsync(EaSession session, EaOffer offer, EaInstalledGame installed, string? battlelogArguments, CancellationToken ct) =>
             throw new NotSupportedException();
     }
 }

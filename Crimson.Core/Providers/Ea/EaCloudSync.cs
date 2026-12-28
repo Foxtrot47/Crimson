@@ -96,29 +96,29 @@ public sealed class EaCloudSync(EaApi api, HttpClient storage)
         public override string ToString() => "EA cloud save lock";
     }
 
-    internal async Task<T> WithLock<T>(EaSession session, string cloudId, bool write, Func<Lock, Task<T>> work, CancellationToken ct)
+    internal async Task<T> WithLockAsync<T>(EaSession session, string cloudId, bool write, Func<Lock, Task<T>> work, CancellationToken ct)
     {
-        var held = await Acquire(session, cloudId, write, ct);
+        var held = await AcquireAsync(session, cloudId, write, ct);
         try { return await work(held); }
-        finally { await Release(held); }
+        finally { await ReleaseAsync(held); }
     }
 
-    private async Task<Lock> Acquire(EaSession session, string cloudId, bool write, CancellationToken ct)
+    private async Task<Lock> AcquireAsync(EaSession session, string cloudId, bool write, CancellationToken ct)
     {
-        using var response = await SendAccount(session, HttpMethod.Post,
+        using var response = await SendAccountAsync(session, HttpMethod.Post,
             (write ? "write/" : "read/") + Uri.EscapeDataString(session.Identity.UserId) + "/" + Uri.EscapeDataString(cloudId), null, null, ct);
-        var document = EaXml.Parse(await ReadText(response, ct), "sync");
+        var document = EaXml.Parse(await ReadTextAsync(response, ct), "sync");
         var manifest = document.Elements().FirstOrDefault(element => element.Name.LocalName == "manifest")?.Value.Trim();
         if (LockId(response) is not { } id || string.IsNullOrEmpty(manifest))
             throw new InvalidDataException("EA returned no cloud save lock.");
         return new Lock(session, id, manifest);
     }
 
-    private async Task Release(Lock held)
+    private async Task ReleaseAsync(Lock held)
     {
         try
         {
-            using var response = await SendAccount(held.Session, HttpMethod.Delete,
+            using var response = await SendAccountAsync(held.Session, HttpMethod.Delete,
                 "delete/" + Uri.EscapeDataString(held.Session.Identity.UserId), held, null, CancellationToken.None);
         }
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
@@ -127,66 +127,66 @@ public sealed class EaCloudSync(EaApi api, HttpClient storage)
         }
     }
 
-    internal async Task<EaCloudManifest> GetManifest(Lock held, CancellationToken ct)
+    internal async Task<EaCloudManifest> GetManifestAsync(Lock held, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, StorageUri(held.ManifestUrl));
         request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
-        using var response = await SendStorage(request, ct);
-        if (response.StatusCode == HttpStatusCode.NotFound && IsMissingObject(await ReadText(response, ct))) return EaCloudManifest.Empty;
+        using var response = await SendStorageAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound && IsMissingObject(await ReadTextAsync(response, ct))) return EaCloudManifest.Empty;
         RequireSuccess(response);
-        return EaCloudManifest.Parse(await ReadText(response, ct));
+        return EaCloudManifest.Parse(await ReadTextAsync(response, ct));
     }
 
     private static bool IsMissingObject(string error) =>
         EaXml.Parse(error, "Error").Elements().Any(element => element.Name.LocalName == "Code" && element.Value == "NoSuchKey");
 
-    internal async Task<byte[]> Download(Lock held, EaCloudFile file, CancellationToken ct)
+    internal async Task<byte[]> DownloadAsync(Lock held, EaCloudFile file, CancellationToken ct)
     {
         if (file.Size > MaximumFileBytes) throw new InvalidDataException("An EA cloud save is too large.");
-        using var request = await Authorize(held, HttpMethod.Get, file.Href, null, null, ct);
-        using var response = await SendStorage(request, ct);
+        using var request = await AuthorizeAsync(held, HttpMethod.Get, file.Href, null, null, ct);
+        using var response = await SendStorageAsync(request, ct);
         RequireSuccess(response);
-        var bytes = await ReadBytes(response, MaximumFileBytes, checked((int)file.Size), ct);
+        var bytes = await ReadBytesAsync(response, MaximumFileBytes, checked((int)file.Size), ct);
         if (bytes.Length != file.Size || Convert.ToHexStringLower(MD5.HashData(bytes)) != file.Md5)
             throw new InvalidDataException("An EA cloud save does not match its manifest.");
         return bytes;
     }
 
-    internal async Task Upload(Lock held, EaCloudFile file, byte[] bytes, CancellationToken ct)
+    internal async Task UploadAsync(Lock held, EaCloudFile file, byte[] bytes, CancellationToken ct)
     {
         var compressed = Compress(bytes);
         using var content = new ByteArrayContent(compressed);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         content.Headers.ContentEncoding.Add("gzip");
-        await Put(held, file.Href, content, Convert.ToBase64String(MD5.HashData(compressed)), ct);
+        await PutAsync(held, file.Href, content, Convert.ToBase64String(MD5.HashData(compressed)), ct);
     }
 
     /// <summary>Makes uploaded files current. Until then the previous state stays in place.</summary>
-    internal async Task Publish(Lock held, EaCloudManifest manifest, CancellationToken ct)
+    internal async Task PublishAsync(Lock held, EaCloudManifest manifest, CancellationToken ct)
     {
         using var content = new ByteArrayContent(manifest.ToXml());
         content.Headers.ContentType = new MediaTypeHeaderValue("text/xml");
-        await Put(held, "/manifest.xml", content, null, ct);
+        await PutAsync(held, "/manifest.xml", content, null, ct);
     }
 
-    private async Task Put(Lock held, string resource, HttpContent content, string? md5, CancellationToken ct)
+    private async Task PutAsync(Lock held, string resource, HttpContent content, string? md5, CancellationToken ct)
     {
-        using var request = await Authorize(held, HttpMethod.Put, resource, content, md5, ct);
-        using var response = await SendStorage(request, ct);
+        using var request = await AuthorizeAsync(held, HttpMethod.Put, resource, content, md5, ct);
+        using var response = await SendStorageAsync(request, ct);
         RequireSuccess(response);
     }
 
-    private async Task<HttpRequestMessage> Authorize(Lock held, HttpMethod method, string resource, HttpContent? content, string? md5,
+    private async Task<HttpRequestMessage> AuthorizeAsync(Lock held, HttpMethod method, string resource, HttpContent? content, string? md5,
         CancellationToken ct)
     {
         var body = new XElement("requests", new XElement("request", new XAttribute("id", "0"),
             new XElement("verb", method.Method), new XElement("resource", resource),
             md5 is null ? null : new XElement("md5", md5),
             content is null ? null : new XElement("content-type", content.Headers.ContentType!.MediaType)));
-        using var response = await SendAccount(held.Session, HttpMethod.Put,
+        using var response = await SendAccountAsync(held.Session, HttpMethod.Put,
             "authorize/" + Uri.EscapeDataString(held.Session.Identity.UserId), held, body, ct);
         held.Id = LockId(response) ?? held.Id;
-        var granted = EaXml.Parse(await ReadText(response, ct), "authorizations").Elements()
+        var granted = EaXml.Parse(await ReadTextAsync(response, ct), "authorizations").Elements()
             .Where(element => element.Name.LocalName == "request").ToArray();
         if (granted.Length != 1) throw new InvalidDataException("EA did not authorize one cloud save request.");
         var request = new HttpRequestMessage(method,
@@ -203,7 +203,7 @@ public sealed class EaCloudSync(EaApi api, HttpClient storage)
         content.Headers.TryAddWithoutValidation(name, value);
     }
 
-    private async Task<HttpResponseMessage> SendAccount(EaSession session, HttpMethod method, string path, Lock? held, XElement? body,
+    private async Task<HttpResponseMessage> SendAccountAsync(EaSession session, HttpMethod method, string path, Lock? held, XElement? body,
         CancellationToken ct)
     {
         using var request = new HttpRequestMessage(method, Service + path);
@@ -214,13 +214,13 @@ public sealed class EaCloudSync(EaApi api, HttpClient storage)
             request.Content = new ByteArrayContent(Encoding.UTF8.GetBytes(body.ToString(SaveOptions.DisableFormatting)));
             request.Content.Headers.ContentType = new MediaTypeHeaderValue("text/xml");
         }
-        var response = await api.Send(request, ct);
+        var response = await api.SendAsync(request, ct);
         try { RequireSuccess(response); }
         catch { response.Dispose(); throw; }
         return response;
     }
 
-    private async Task<HttpResponseMessage> SendStorage(HttpRequestMessage request, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendStorageAsync(HttpRequestMessage request, CancellationToken ct)
     {
         try { return await storage.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct); }
         catch (HttpRequestException) { throw new HttpRequestException("EA's cloud storage could not be reached."); }
@@ -238,11 +238,11 @@ public sealed class EaCloudSync(EaApi api, HttpClient storage)
         if (!response.IsSuccessStatusCode) throw new EaApiException(response.StatusCode);
     }
 
-    private static async Task<string> ReadText(HttpResponseMessage response, CancellationToken ct) =>
-        Encoding.UTF8.GetString(await ReadBytes(response, MaximumXmlBytes, MaximumXmlBytes, ct)).TrimStart('\uFEFF');
+    private static async Task<string> ReadTextAsync(HttpResponseMessage response, CancellationToken ct) =>
+        Encoding.UTF8.GetString(await ReadBytesAsync(response, MaximumXmlBytes, MaximumXmlBytes, ct)).TrimStart('\uFEFF');
 
     /// <summary>EA's own client stores save files and the manifest compressed.</summary>
-    private static async Task<byte[]> ReadBytes(HttpResponseMessage response, int maximumTransfer, int size, CancellationToken ct)
+    private static async Task<byte[]> ReadBytesAsync(HttpResponseMessage response, int maximumTransfer, int size, CancellationToken ct)
     {
         await response.Content.LoadIntoBufferAsync(maximumTransfer, ct);
         var bytes = await response.Content.ReadAsByteArrayAsync(ct);

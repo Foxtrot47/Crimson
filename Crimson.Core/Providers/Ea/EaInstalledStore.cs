@@ -49,13 +49,13 @@ public sealed class EaInstalledStore(string providerRoot, ILogger? log = null)
     public EaInstalledGame? Find(string offerId) { lock (_sync) return _games.GetValueOrDefault(offerId); }
     public IReadOnlyList<EaInstalledGame> Games { get { lock (_sync) return _games.Values.ToArray(); } }
 
-    public async Task Load(CancellationToken ct = default)
+    public async Task LoadAsync(CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct);
-        try { await LoadLocked(ct, forWrite: false); }
+        try { await LoadLockedAsync(ct, forWrite: false); }
         finally { _gate.Release(); }
     }
-    private async Task LoadLocked(CancellationToken ct, bool forWrite)
+    private async Task LoadLockedAsync(CancellationToken ct, bool forWrite)
     {
         if (_loaded) return;
         var file = RecordPath;
@@ -103,29 +103,29 @@ public sealed class EaInstalledStore(string providerRoot, ILogger? log = null)
         }
         return games;
     }
-    public Task Save(EaInstalledGame game, CancellationToken ct) => Save([game], ct);
+    public Task SaveAsync(EaInstalledGame game, CancellationToken ct) => SaveAsync([game], ct);
     /// <summary>Saves several records in one write, so a game and its add-ons never disagree about their folder.</summary>
-    public async Task Save(IReadOnlyCollection<EaInstalledGame> games, CancellationToken ct)
+    public async Task SaveAsync(IReadOnlyCollection<EaInstalledGame> games, CancellationToken ct)
     {
         var normalized = games.Select(game => game with
         { InstallPath = EaPaths.Root(game.InstallPath), ManifestPath = EaPaths.Relative(game.ManifestPath) }).ToArray();
         foreach (var file in normalized.SelectMany(game => game.Files)) EaPaths.Relative(file.Path);
-        await Change(normalized.Select(game => game.OfferId).ToArray(), next =>
+        await ChangeAsync(normalized.Select(game => game.OfferId).ToArray(), next =>
         {
             foreach (var game in normalized) next[game.OfferId] = game;
         }, ct);
     }
-    public Task Remove(string offerId, CancellationToken ct) => Change([offerId], next => next.Remove(offerId), ct);
-    private async Task Change(IReadOnlyList<string> ids, Action<Dictionary<string, EaInstalledGame>> change, CancellationToken ct)
+    public Task RemoveAsync(string offerId, CancellationToken ct) => ChangeAsync([offerId], next => next.Remove(offerId), ct);
+    private async Task ChangeAsync(IReadOnlyList<string> ids, Action<Dictionary<string, EaInstalledGame>> change, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
         {
-            await LoadLocked(ct, forWrite: true);
+            await LoadLockedAsync(ct, forWrite: true);
             Dictionary<string, EaInstalledGame> next;
             lock (_sync) next = new(_games, StringComparer.Ordinal);
             change(next);
-            await EaFile.WriteAtomic(RecordPath,
+            await EaFile.WriteAtomicAsync(RecordPath,
                 JsonSerializer.Serialize(next.Values.ToArray(), EaJsonContext.Default.EaInstalledGameArray), ct);
             lock (_sync) _games = next;
         }

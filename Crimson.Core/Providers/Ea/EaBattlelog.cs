@@ -52,7 +52,7 @@ public sealed class EaBattlelog : IAsyncDisposable
             var wanted = !_disposed && Games().Any(game => game.Game.CanLaunch);
             if (wanted && _server is null)
             {
-                try { _server = new EaBattlelogServer(Offers, Launch, _port); }
+                try { _server = new EaBattlelogServer(Offers, LaunchAsync, _port); }
                 catch (SocketException error)
                 {
                     // Another EA client owns the port; the next library change tries again.
@@ -92,7 +92,7 @@ public sealed class EaBattlelog : IAsyncDisposable
         .Where(addon => addon.LocalAppState is { InstallStatus: InstallState.Installed or InstallState.NeedUpdate })
         .Select(addon => addon.Id.LocalId);
 
-    private Task<bool> Launch(string offerId, string parameters) => _library.LaunchFromBattlelog(AppName(offerId), parameters);
+    private Task<bool> LaunchAsync(string offerId, string parameters) => _library.LaunchFromBattlelogAsync(AppName(offerId), parameters);
     private static string AppName(string offerId) => new GameId(EaLauncherProvider.ProviderId, offerId).ToString();
 
     public async ValueTask DisposeAsync()
@@ -125,7 +125,7 @@ internal sealed class EaBattlelogServer : IAsyncDisposable
     internal TimeSpan StatusWait { get; init; } = TimeSpan.FromSeconds(25);
 
     /// <summary>Round trip in milliseconds, or null when the server did not answer.</summary>
-    internal Func<IPAddress, Task<long?>> Ping { get; init; } = SendPing;
+    internal Func<IPAddress, Task<long?>> Ping { get; init; } = SendPingAsync;
 
     private readonly Func<string, IReadOnlyCollection<string>, IReadOnlyList<EaBattlelogOffer>> _offers;
     private readonly Func<string, string, Task<bool>> _launch;
@@ -142,14 +142,15 @@ internal sealed class EaBattlelogServer : IAsyncDisposable
         _offers = offers;
         _launch = launch;
         _listener = new TcpListener(IPAddress.Loopback, port) { ExclusiveAddressUse = true };
-        _listener.Start(MaximumClients);
+        try { _listener.Start(MaximumClients); }
+        catch { _lifetime.Dispose(); throw; }
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
-        _accepting = Accept();
+        _accepting = AcceptAsync();
     }
 
     public int Port { get; }
 
-    private async Task Accept()
+    private async Task AcceptAsync()
     {
         while (!_lifetime.IsCancellationRequested)
         {
@@ -159,7 +160,7 @@ internal sealed class EaBattlelogServer : IAsyncDisposable
                 TcpClient client;
                 try { client = await _listener.AcceptTcpClientAsync(_lifetime.Token); }
                 catch { _clients.Release(); throw; }
-                _ = Handle(client);
+                _ = HandleAsync(client);
             }
             catch (SocketException) when (!_lifetime.IsCancellationRequested)
             {
@@ -169,7 +170,7 @@ internal sealed class EaBattlelogServer : IAsyncDisposable
         }
     }
 
-    private async Task Handle(TcpClient client)
+    private async Task HandleAsync(TcpClient client)
     {
         try
         {
@@ -178,9 +179,9 @@ internal sealed class EaBattlelogServer : IAsyncDisposable
                 var stream = client.GetStream();
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
                 timeout.CancelAfter(s_requestTimeout);
-                var request = Request.Parse(await ReadHeader(stream, timeout.Token));
+                var request = Request.Parse(await ReadHeaderAsync(stream, timeout.Token));
                 timeout.CancelAfter(Timeout.InfiniteTimeSpan);
-                await stream.WriteAsync(await Respond(request), _lifetime.Token);
+                await stream.WriteAsync(await RespondAsync(request), _lifetime.Token);
                 // Closing with unread input would reset the connection and could discard the response.
                 client.Client.Shutdown(SocketShutdown.Send);
                 timeout.CancelAfter(s_requestTimeout);
@@ -195,7 +196,7 @@ internal sealed class EaBattlelogServer : IAsyncDisposable
         finally { _clients.Release(); }
     }
 
-    private static async Task<string> ReadHeader(NetworkStream stream, CancellationToken ct)
+    private static async Task<string> ReadHeaderAsync(NetworkStream stream, CancellationToken ct)
     {
         var buffer = new byte[MaximumHeaderBytes];
         var count = 0;
@@ -211,17 +212,17 @@ internal sealed class EaBattlelogServer : IAsyncDisposable
         throw new InvalidDataException("A Battlelog request is too large.");
     }
 
-    private async Task<byte[]> Respond(Request? request)
+    private async Task<byte[]> RespondAsync(Request? request)
     {
         // Other websites and rebound host names learn nothing, not even that this service exists.
         if (request is null || request.Origin != Origin || request.Host != "127.0.0.1:" + Port)
             return Response(404, Error("NOT_FOUND"), trusted: false);
         if (request.Method == "OPTIONS") return Response(204, null, trusted: true);
-        var (status, body) = await Dispatch(request);
+        var (status, body) = await DispatchAsync(request);
         return Response(status, body, trusted: true);
     }
 
-    private async Task<(int Status, Action<Utf8JsonWriter> Body)> Dispatch(Request request)
+    private async Task<(int Status, Action<Utf8JsonWriter> Body)> DispatchAsync(Request request)
     {
         const string statusPath = "/game/launch/status/";
         if (request.Query is not { } query) return (400, Error("ERROR_INVALID_PARAMS"));
@@ -230,10 +231,10 @@ internal sealed class EaBattlelogServer : IAsyncDisposable
             ("GET", "/ping") => (200, Text("resp", "pong")),
             ("GET", "/version") => (200, Text("resp", CompatibilityVersion)),
             ("GET", "/game/status") => GameStatus(query),
-            ("GET", _) when request.Path.StartsWith(statusPath, StringComparison.Ordinal) => await LaunchStatus(request.Path[statusPath.Length..]),
+            ("GET", _) when request.Path.StartsWith(statusPath, StringComparison.Ordinal) => await LaunchStatusAsync(request.Path[statusPath.Length..]),
             ("GET", _) => (404, Error("NOT_FOUND")),
             ("POST", "/game/launch") => BeginLaunch(query.GetValueOrDefault("offerIds", ""), query.GetValueOrDefault("cmdParams", "")),
-            ("POST", "/ping/gameservers") => await PingServers(query.GetValueOrDefault("ipAddrList", "")),
+            ("POST", "/ping/gameservers") => await PingServersAsync(query.GetValueOrDefault("ipAddrList", "")),
             _ => (405, Error("METHOD_NOT_ALLOWED"))
         };
     }
@@ -260,7 +261,7 @@ internal sealed class EaBattlelogServer : IAsyncDisposable
     }
 
     /// <summary>Battlelog sorts servers and picks matches by these times, and retries the ones that come back negative.</summary>
-    private async Task<(int, Action<Utf8JsonWriter>)> PingServers(string list)
+    private async Task<(int, Action<Utf8JsonWriter>)> PingServersAsync(string list)
     {
         var servers = list.Split(',', StringSplitOptions.RemoveEmptyEntries);
         var addresses = servers.Select(server => IPAddress.TryParse(server, out var address) && IsPublic(address) ? address : null).ToArray();
@@ -289,7 +290,7 @@ internal sealed class EaBattlelogServer : IAsyncDisposable
         _ => true
     };
 
-    private static async Task<long?> SendPing(IPAddress address)
+    private static async Task<long?> SendPingAsync(IPAddress address)
     {
         try
         {
@@ -333,7 +334,7 @@ internal sealed class EaBattlelogServer : IAsyncDisposable
         return (202, Text("statuslink", $"http://127.0.0.1:{Port}/game/launch/status/{id}"));
     }
 
-    private async Task<(int, Action<Utf8JsonWriter>)> LaunchStatus(string id)
+    private async Task<(int, Action<Utf8JsonWriter>)> LaunchStatusAsync(string id)
     {
         Task<bool> launch;
         lock (_sync)
@@ -372,12 +373,15 @@ internal sealed class EaBattlelogServer : IAsyncDisposable
         return [.. Encoding.ASCII.GetBytes(header.Append("\r\n\r\n").ToString()), .. content.ToArray()];
     }
 
-    /// <summary>The port is free as soon as this returns its task.</summary>
+    /// <summary>The port is free as soon as this returns its task. A launch that has begun keeps running.</summary>
     public async ValueTask DisposeAsync()
     {
         _lifetime.Cancel();
         _listener.Stop();
         await _accepting;
+        // Every connection gives its slot back when it ends.
+        for (var slot = 0; slot < MaximumClients; slot++) await _clients.WaitAsync();
+        _lifetime.Dispose();
     }
 
     /// <param name="Query">Null when it is malformed or repeats a parameter.</param>

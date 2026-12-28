@@ -23,7 +23,10 @@ public sealed record EaMachineInputs(
     uint CpuidLeaf1Eax,
     string CpuBrand,
     string DiskSerial,
-    IReadOnlyList<EaAdapterAddress> Adapters);
+    IReadOnlyList<EaAdapterAddress> Adapters)
+{
+    public override string ToString() => "EA machine inputs";
+}
 
 public sealed record EaAdapterAddress(int InterfaceType, byte[] PhysicalAddress);
 
@@ -34,7 +37,10 @@ public interface IEaMachineProbe
 }
 
 /// <summary>The derived values a <c>pc_sign</c> payload carries.</summary>
-public sealed record EaMachineFields(string Mid, string DiskSerial, string Mac, int GpuDeviceId);
+public sealed record EaMachineFields(string Mid, string DiskSerial, string Mac, int GpuDeviceId)
+{
+    public override string ToString() => "EA machine fields";
+}
 
 /// <summary>
 /// EA's <c>pc_sign</c>: a base64url JSON payload describing the machine and an HMAC-SHA256 over that segment,

@@ -84,9 +84,11 @@ internal sealed class EaMetadata
     internal static string CurrentLocale =>
         string.IsNullOrEmpty(CultureInfo.CurrentUICulture.Name) ? "en-US" : CultureInfo.CurrentUICulture.Name;
 
-    public async Task<IReadOnlyDictionary<string, EaGameMetadata>> GetOffers(
+    /// <returns>The details EA sent, and whether every request for them succeeded.</returns>
+    public async Task<(IReadOnlyDictionary<string, EaGameMetadata> Offers, bool IsComplete)> GetOffersAsync(
         IReadOnlyList<EaOffer> offers, string locale, CancellationToken ct)
     {
+        var isComplete = true;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(12));
         using var gate = new SemaphoreSlim(3);
@@ -99,7 +101,7 @@ internal sealed class EaMetadata
                     try
                     {
                         // Public product facts never need the account's access token.
-                        var data = await _api.GraphQl(null, DetailsQuery, writer =>
+                        var data = await _api.GraphQlAsync(null, DetailsQuery, writer =>
                         {
                             writer.WriteString("locale", locale);
                             writer.WriteStartArray("offerIds");
@@ -118,21 +120,22 @@ internal sealed class EaMetadata
                 catch (Exception error) when (OptionalFailure(error, ct))
                 {
                     _log.Warning("EA public game metadata is unavailable ({ErrorType})", error.GetType().Name);
+                    isComplete = false;
                     return [];
                 }
             }));
         ct.ThrowIfCancellationRequested();
-        return batches.SelectMany(batch => batch).GroupBy(pair => pair.Key, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First().Value, StringComparer.Ordinal);
+        return (batches.SelectMany(batch => batch).GroupBy(pair => pair.Key, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First().Value, StringComparer.Ordinal), isComplete);
     }
 
-    public async Task<IReadOnlyList<StoreProductImage>?> GetScreenshots(string slug, string locale, CancellationToken ct)
+    public async Task<IReadOnlyList<StoreProductImage>?> GetScreenshotsAsync(string slug, string locale, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(12));
         try
         {
-            var data = await _api.GraphQl(null, MediaQuery, writer =>
+            var data = await _api.GraphQlAsync(null, MediaQuery, writer =>
             {
                 writer.WriteString("slug", slug);
                 writer.WriteString("locale", locale);

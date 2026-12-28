@@ -27,13 +27,13 @@ internal static class EaSessionHost
         using var startup = new CancellationTokenSource(s_startupLimit);
         try
         {
-            var line = await ReadCommand(startup.Token);
+            var line = await ReadCommandAsync(startup.Token);
             var request = JsonSerializer.Deserialize(line, EaHostJsonContext.Default.EaHostRequest)
                 ?? throw new InvalidDataException("Missing EA launch request.");
             using var sessionMarker = new EventWaitHandle(false, EventResetMode.ManualReset, EaRuntime.HostEventName, out var created);
             if (!created || HasConflictingProcesses())
             {
-                await Status(EaHostStatus.Failed(EaHostFailure.Conflict, stage, "RunningClient"));
+                await StatusAsync(EaHostStatus.Failed(EaHostFailure.Conflict, stage, "RunningClient"));
                 return 1;
             }
             stage = "session";
@@ -46,19 +46,19 @@ internal static class EaSessionHost
             var client = EaBundledClient.Load();
             var auth = new EaAuthentication(api, sessions, client, machine);
             await auth.CheckAuthStatus();
-            var session = await auth.RequireSession(startup.Token);
+            var session = await auth.RequireSessionAsync(startup.Token);
             RequireAccount(session, request.AccountId);
             stage = "catalog";
             var catalog = new EaCatalog(auth, api, root, protector);
-            var offer = await catalog.RequireOffer(new GameId("ea", request.OfferId).ToString(), startup.Token);
+            var offer = await catalog.RequireOfferAsync(new GameId("ea", request.OfferId).ToString(), startup.Token);
             var store = new EaInstalledStore(root);
-            await store.Load(startup.Token);
+            await store.LoadAsync(startup.Token);
             var installed = store.Find(offer.OfferId) ?? throw new InvalidDataException("EA installation is unavailable.");
             var plan = EaLaunch.Resolve(offer, installed, request.BattlelogArguments);
             stage = "license";
             var licenses = new EaLicenseService(http, machine, protector, root, client.LicenseKey);
             var licenseRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Electronic Arts", "EA Services", "License");
-            await licenses.Install(session, plan.Title, licenseRoot, startup.Token);
+            await licenses.InstallAsync(session, plan.Title, licenseRoot, startup.Token);
             stage = "sdk";
             var ownership = new EaProcessOwnership(plan.InstallPath);
             if (plan.Title.UsesSdk)
@@ -66,16 +66,16 @@ internal static class EaSessionHost
                 async Task<EaSession> Current(CancellationToken ct)
                 {
                     // The app can disconnect or switch accounts while the independent game helper is running.
-                    RequireAccount(await sessions.Load(ct), request.AccountId);
-                    return await auth.RequireSession(ct);
+                    RequireAccount(await sessions.LoadAsync(ct), request.AccountId);
+                    return await auth.RequireSessionAsync(ct);
                 }
                 var services = CreateSdkServices(api, licenses, plan.Title, licenseRoot, Current);
                 lsx = new EaLsxServer(session, offer, installed, plan.ContentIds, services, ownership.IsOwnedConnection);
             }
-            await Status(EaHostStatus.Ready);
+            await StatusAsync(EaHostStatus.Ready);
             stage = "launch";
-            if (await ReadCommand(startup.Token) != "launch") return 1;
-            RequireAccount(await sessions.Load(startup.Token), request.AccountId);
+            if (await ReadCommandAsync(startup.Token) != "launch") return 1;
+            RequireAccount(await sessions.LoadAsync(startup.Token), request.AccountId);
             var battlelog = request.BattlelogArguments is null ? null : plan.Title.Battlelog;
             var lingers = battlelog is { LauncherOutlivesGame: true };
             // One left over from an earlier session would still hold its port and keep the new one from starting.
@@ -84,14 +84,14 @@ internal static class EaSessionHost
             started = ownership;
             var appeared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var watch = plan.Title.Processes.Count > 0
-                ? Watch(plan.Title.Processes, ownership, lingers ? Task.CompletedTask : game.Exited, appeared) : null;
+                ? WatchAsync(plan.Title.Processes, ownership, lingers ? Task.CompletedTask : game.Exited, appeared) : null;
             var completion = watch ?? game.Exited;
             if (battlelog is not null)
             {
                 stage = "connect";
-                await WaitForGame(lsx?.GameConnected ?? appeared.Task, completion, lsx?.Completion);
+                await WaitForGameAsync(lsx?.GameConnected ?? appeared.Task, completion, lsx?.Completion);
             }
-            await Status(EaHostStatus.Started);
+            await StatusAsync(EaHostStatus.Started);
             stage = "game";
             if (lsx is not null && await Task.WhenAny(completion, lsx.Completion) != completion)
             {
@@ -102,23 +102,23 @@ internal static class EaSessionHost
             await completion;
             if (battlelog is { ServersFailJoins: true } && watch is not null && (await watch).CrashedEarly) throw new EaJoinException();
             if (lingers) ownership.TerminateAll();
-            await Status(EaHostStatus.Finished);
+            await StatusAsync(EaHostStatus.Finished);
             return 0;
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             // Without this helper the game has no SDK server and the app no longer sees a session; never leave it running.
             started?.TerminateAll();
-            await Status(EaHostStatus.Failed(Classify(error, stage, startup.IsCancellationRequested), stage, error.GetType().Name));
+            await StatusAsync(EaHostStatus.Failed(Classify(error, stage, startup.IsCancellationRequested), stage, error.GetType().Name));
             return 1;
         }
         finally { if (lsx is not null) await lsx.DisposeAsync(); }
     }
     private static EaSdkServices CreateSdkServices(EaApi api, EaLicenseService licenses, EaTitle title, string licenseRoot,
         Func<CancellationToken, Task<EaSession>> currentSession) =>
-        new(async (clientId, ct) => await api.GetGameAuthCode(await currentSession(ct), clientId, ct),
+        new(async (clientId, ct) => await api.GetGameAuthCodeAsync(await currentSession(ct), clientId, ct),
             title.ExchangesLicense
-                ? async (ticket, ct) => await licenses.Exchange(await currentSession(ct), title, ticket, licenseRoot, ct) : null);
+                ? async (ticket, ct) => await licenses.ExchangeAsync(await currentSession(ct), title, ticket, licenseRoot, ct) : null);
     private static ProcessStartInfo CreateStartInfo(EaLaunchPlan plan)
     {
         var info = new ProcessStartInfo(plan.Executable, plan.Arguments)
@@ -159,7 +159,7 @@ internal static class EaSessionHost
     }
 
     /// <summary>Battlelog is told the launch worked only when the game is really up.</summary>
-    private static async Task WaitForGame(Task ready, Task completion, Task? bridge)
+    private static async Task WaitForGameAsync(Task ready, Task completion, Task? bridge)
     {
         if (await Task.WhenAny(bridge is null ? [ready, completion] : [ready, completion, bridge]) == ready) return;
         if (completion.IsCompleted) await completion;
@@ -170,7 +170,7 @@ internal static class EaSessionHost
     /// A launcher or activation tool starts the game and exits. The game must appear within two minutes once the launcher is gone; a
     /// launcher still waiting on a first-run or elevation prompt keeps the session alive.
     /// </summary>
-    internal static async Task<EaGameExit> Watch(IReadOnlyList<string> names, EaProcessOwnership ownership, Task launcherExited, TaskCompletionSource appeared)
+    internal static async Task<EaGameExit> WatchAsync(IReadOnlyList<string> names, EaProcessOwnership ownership, Task launcherExited, TaskCompletionSource appeared)
     {
         using var game = new EaGameExitProbe();
         var started = Stopwatch.StartNew();
@@ -216,12 +216,17 @@ internal static class EaSessionHost
         public void Follow(int id)
         {
             if (_process is not null) return;
+            Process? process = null;
             try
             {
-                _process = Process.GetProcessById(id);
-                _ = _process.SafeHandle;
+                process = Process.GetProcessById(id);
+                _ = process.SafeHandle;
+                _process = process;
             }
-            catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                process?.Dispose();
+            }
         }
 
         public EaGameExit Result
@@ -237,7 +242,7 @@ internal static class EaSessionHost
     }
 
     /// <summary>Console input reads synchronously and ignores tokens, so the read runs aside and only the wait is bounded.</summary>
-    private static Task<string> ReadCommand(CancellationToken ct) => Task.Run(() =>
+    private static Task<string> ReadCommandAsync(CancellationToken ct) => Task.Run(() =>
     {
         var line = new System.Text.StringBuilder();
         int value;
@@ -249,7 +254,7 @@ internal static class EaSessionHost
         }
         throw new EndOfStreamException();
     }, CancellationToken.None).WaitAsync(ct);
-    private static async Task Status(string value)
+    private static async Task StatusAsync(string value)
     {
         try { await Console.Out.WriteLineAsync(value); await Console.Out.FlushAsync(); }
         catch (IOException) { }

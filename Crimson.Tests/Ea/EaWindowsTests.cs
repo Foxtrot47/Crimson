@@ -47,6 +47,18 @@ public sealed class EaWindowsTests
         Assert.Equal("""install -locale en_US -installPath "E:\Games\BF3" -Opt:InstallPB""", EaInstallPlatform.TouchupArguments(manifest, installed, action));
     }
 
+    [Fact]
+    public void Setup_accepts_a_folder_with_braces_but_no_unknown_variable()
+    {
+        static EaManifest Manifest(string parameters) => EaManifest.Parse($"""
+            <game gameVersion="1.0"><metadata /><executable><filePath>/Touchup.exe</filePath><parameters>{parameters}</parameters></executable></game>
+            """);
+        var installed = new EaInstalledGame { OfferId = "game", InstallPath = @"E:\{Games}\BF3", ManifestPath = "installerdata.xml", Locale = "en_US" };
+        Assert.Equal("""install -installPath "E:\{Games}\BF3" """.TrimEnd(),
+            EaInstallPlatform.TouchupArguments(Manifest("""install -installPath "{installLocation}" """), installed, ActionType.Install).TrimEnd());
+        Assert.Throws<InvalidDataException>(() => EaInstallPlatform.TouchupArguments(Manifest("install {unknown}"), installed, ActionType.Install));
+    }
+
     [Theory]
     [InlineData("-1073741819", true)]
     [InlineData("0", false)]
@@ -59,7 +71,7 @@ public sealed class EaWindowsTests
             var game = Path.Combine(folder.FullName, name + ".exe");
             File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), game);
             var appeared = new TaskCompletionSource();
-            var watch = EaSessionHost.Watch([name], new EaProcessOwnership(folder.FullName), Task.CompletedTask, appeared);
+            var watch = EaSessionHost.WatchAsync([name], new EaProcessOwnership(folder.FullName), Task.CompletedTask, appeared);
             using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(game, $"/c ping -n 3 127.0.0.1 >nul & exit {exitCode}")
             { UseShellExecute = false, CreateNoWindow = true })!;
             await appeared.Task.WaitAsync(TimeSpan.FromSeconds(30));
@@ -76,6 +88,7 @@ public sealed class EaWindowsTests
 
     [Theory]
     [InlineData(@"""{0}\EAInstaller\Battlefield 3\Cleanup.exe"" uninstall_game -autologging", true)]
+    [InlineData(@"""{0}\EAInstaller\Battlefield 3\Cleanup.exe"" uninstall_game -locale ""en_US""", true)]
     [InlineData(@"""{0}\EAInstaller\..\Other\Cleanup.exe"" uninstall_game -autologging", false)]
     [InlineData(@"""{0}\EAInstaller\Battlefield 3\Other.exe"" uninstall_game -autologging", false)]
     [InlineData(@"""{0}\EAInstaller\Battlefield 3\Cleanup.exe"" install", false)]
@@ -113,8 +126,8 @@ public sealed class EaWindowsTests
                 """);
             var game = new EaInstalledGame { OfferId = "game", InstallPath = root.FullName, ManifestPath = "installerdata.xml", Locale = "en_US" };
             var platform = new EaInstallPlatform(null!, Serilog.Core.Logger.None);
-            await Assert.ThrowsAsync<InvalidDataException>(() => platform.RunTouchup(manifest, game, ActionType.Install, CancellationToken.None));
-            await platform.RunTouchup(manifest, game with { OfferId = "addon", BaseOfferId = "game" }, ActionType.Install, CancellationToken.None);
+            await Assert.ThrowsAsync<InvalidDataException>(() => platform.RunTouchupAsync(manifest, game, ActionType.Install, CancellationToken.None));
+            await platform.RunTouchupAsync(manifest, game with { OfferId = "addon", BaseOfferId = "game" }, ActionType.Install, CancellationToken.None);
         }
         finally { root.Delete(recursive: true); }
     }
@@ -146,6 +159,30 @@ public sealed class EaWindowsTests
     }
 
     [Fact]
+    public async Task A_link_in_EAs_setup_folder_is_never_followed_out_of_the_game()
+    {
+        var game = Directory.CreateTempSubdirectory("crimson ea game ");
+        var outside = Directory.CreateTempSubdirectory("crimson-ea-outside-");
+        try
+        {
+            var setup = game.CreateSubdirectory("__Installer");
+            var link = Path.Combine(setup.CreateSubdirectory("vc").FullName, "link");
+            using var create = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe",
+                $"/c mklink /J \"{link}\" \"{outside.FullName}\"") { UseShellExecute = false, CreateNoWindow = true })!;
+            await create.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.True(Directory.Exists(link));
+
+            Assert.Throws<InvalidDataException>(() => EaInstallPlatform.UnlockCommand(setup.FullName));
+            Directory.Delete(link);
+        }
+        finally
+        {
+            game.Delete(recursive: true);
+            outside.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Signature_checks_work_when_Crimson_was_started_from_another_PowerShell_version()
     {
         var modules = Directory.CreateTempSubdirectory("crimson-ea-modules-");
@@ -157,7 +194,7 @@ public sealed class EaWindowsTests
                 "@{ ModuleVersion = '7.0.0.0'; PowerShellVersion = '7.0'; CmdletsToExport = 'Get-AuthenticodeSignature' }");
             Environment.SetEnvironmentVariable("PSModulePath", modules.FullName + Path.PathSeparator + inherited);
 
-            var status = await EaWindows.PowerShell(
+            var status = await EaWindows.PowerShellAsync(
                 "$ErrorActionPreference = 'Stop'; (Get-AuthenticodeSignature -LiteralPath $env:CRIMSON_EA_FILE).Status",
                 CancellationToken.None, Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"));
 

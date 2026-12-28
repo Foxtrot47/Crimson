@@ -12,7 +12,7 @@ public sealed class EaBundledClientTests
         using var http = new HttpClient();
         var auth = new EaAuthentication(new EaApi(http), new UnusedSessionStore(), EaBundledClient.Load(), new Machine());
 
-        var attempt = await auth.BeginSignIn();
+        var attempt = await auth.BeginSignInAsync();
 
         var parameters = attempt.Uri.Query[1..].Split('&')
             .Select(pair => pair.Split('=', 2))
@@ -27,9 +27,9 @@ public sealed class EaBundledClientTests
 
     private sealed class UnusedSessionStore : IEaSessionStore
     {
-        public Task<EaSession?> Load(CancellationToken ct) => throw new InvalidOperationException("Sign-in must not require existing account or bootstrap files.");
-        public Task Save(EaSession session, CancellationToken ct) => throw new NotSupportedException();
-        public Task Delete() => throw new NotSupportedException();
+        public Task<EaSession?> LoadAsync(CancellationToken ct) => throw new InvalidOperationException("Sign-in must not require existing account or bootstrap files.");
+        public Task SaveAsync(EaSession session, CancellationToken ct) => throw new NotSupportedException();
+        public Task DeleteAsync() => throw new NotSupportedException();
     }
     private sealed class Machine : IEaMachineProbe
     {

@@ -37,7 +37,7 @@ public sealed partial class EaStorePage : Page, ILauncherStoreView
     {
         _auth.StatusChanged += AuthChanged;
         if (e.Parameter is Uri uri && EaContentPolicy.IsStoreUri(uri)) _target = uri;
-        await Initialize();
+        await InitializeAsync();
     }
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
@@ -46,7 +46,7 @@ public sealed partial class EaStorePage : Page, ILauncherStoreView
         CloseBrowser();
         base.OnNavigatedFrom(e);
     }
-    private async Task Initialize()
+    private async Task InitializeAsync()
     {
         CloseBrowser();
         _lifetime = new CancellationTokenSource();
@@ -64,7 +64,7 @@ public sealed partial class EaStorePage : Page, ILauncherStoreView
             await webView.EnsureCoreWebView2Async(environment);
             ct.ThrowIfCancellationRequested();
             _environment = environment;
-            if (_auth.AuthenticationStatus != AuthenticationStatus.LoggedIn) await EaLoginPage.ClearProfile(webView.CoreWebView2);
+            if (_auth.AuthenticationStatus != AuthenticationStatus.LoggedIn) await EaLoginPage.ClearProfileAsync(webView.CoreWebView2);
             ct.ThrowIfCancellationRequested();
             webView.CoreWebView2.NavigationStarting += EaBrowserPopup.BlockNonHttps;
             webView.CoreWebView2.NavigationCompleted += (_, args) =>
@@ -92,7 +92,7 @@ public sealed partial class EaStorePage : Page, ILauncherStoreView
         try
         {
             if (_environment is not null && _lifetime is not null)
-                e.NewWindow = await EaBrowserPopup.Create(_environment, e.WindowFeatures, _log, _lifetime.Token);
+                e.NewWindow = await EaBrowserPopup.CreateAsync(_environment, e.WindowFeatures, _log, _lifetime.Token);
         }
         catch (Exception error) when (error is not OutOfMemoryException) { _log.Warning("EA store popup failed ({ErrorType})", error.GetType().Name); }
         finally { deferral.Complete(); }
@@ -102,10 +102,10 @@ public sealed partial class EaStorePage : Page, ILauncherStoreView
         if (status != AuthenticationStatus.LoggedOut) return;
         DispatcherQueue.TryEnqueue(async () =>
         {
-            if (_lifetime is not null) await Initialize();
+            if (_lifetime is not null) await InitializeAsync();
         });
     }
-    private async void Retry_Click(object sender, RoutedEventArgs e) => await Initialize();
+    private async void Retry_Click(object sender, RoutedEventArgs e) => await InitializeAsync();
     private void CloseBrowser()
     {
         _lifetime?.Cancel(); _lifetime?.Dispose(); _lifetime = null;

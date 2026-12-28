@@ -51,7 +51,7 @@ public sealed class EaMachineProbe : IEaMachineProbe, IEaLicenseMachine
         try
         {
             if (_inputs is not null) return _inputs;
-            using var json = JsonDocument.Parse(await EaWindows.PowerShell(CimScript, cancellationToken));
+            using var json = JsonDocument.Parse(await EaWindows.PowerShellAsync(CimScript, cancellationToken));
             var root = json.RootElement;
             var vendor = X86Base.CpuId(0, 0);
             var features = X86Base.CpuId(1, 0);
@@ -68,20 +68,20 @@ public sealed class EaMachineProbe : IEaMachineProbe, IEaLicenseMachine
         finally { _gate.Release(); }
     }
 
-    public async Task<string> GetLicenseMachineHash(EaTitle title, CancellationToken ct)
+    public async Task<string> GetLicenseMachineHashAsync(EaTitle title, CancellationToken ct)
     {
         var inputs = await CollectAsync(ct);
         return title.MachineBinding switch
         {
             EaMachineBinding.Legacy => LegacyHash(inputs),
-            EaMachineBinding.AccessDrm => await AccessDrmHash(inputs, ct),
+            EaMachineBinding.AccessDrm => await AccessDrmHashAsync(inputs, ct),
             _ => Convert.ToHexStringLower(SHA1.HashData(EaPcSign.BuildFingerprint(inputs)))
         };
     }
 
-    private static async Task<string> AccessDrmHash(EaMachineInputs inputs, CancellationToken ct)
+    private static async Task<string> AccessDrmHashAsync(EaMachineInputs inputs, CancellationToken ct)
     {
-        using var json = JsonDocument.Parse(await EaWindows.PowerShell(AccessDrmScript, ct));
+        using var json = JsonDocument.Parse(await EaWindows.PowerShellAsync(AccessDrmScript, ct));
         return AccessDrmHash(inputs, Environment.MachineName,
             EaApi.Text(json.RootElement, "installDate") ?? "", EaApi.Text(json.RootElement, "serial") ?? "");
     }
@@ -162,7 +162,7 @@ public sealed class EaMachineProbe : IEaMachineProbe, IEaLicenseMachine
 
 internal static class EaWindows
 {
-    internal static async Task<string> PowerShell(string script, CancellationToken ct, string? file = null)
+    internal static async Task<string> PowerShellAsync(string script, CancellationToken ct, string? file = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));

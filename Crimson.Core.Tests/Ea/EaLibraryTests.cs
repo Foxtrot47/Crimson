@@ -24,7 +24,7 @@ public sealed class EaLibraryTests
         await using var context = new EaTestContext();
         await context.Connect();
         Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot))).Status);
-        var cached = await context.Catalog.Get();
+        var cached = await context.Catalog.GetAsync();
         var game = cached.Offers[0];
         await EaCatalogTests.WriteCache(context, cached with
         {
@@ -105,7 +105,7 @@ public sealed class EaLibraryTests
         await using var context = new EaTestContext();
         await context.Connect();
         Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot))).Status);
-        var cached = await context.Catalog.Get();
+        var cached = await context.Catalog.GetAsync();
         await EaCatalogTests.WriteCache(context, cached with { Offers = [.. cached.Offers, cached.Offers[0] with { OfferId = "other-offer" }] });
         var catalog = new EaCatalog(context.Auth, context.Api, context.ProviderRoot, context.Protector);
         var runtime = new Runtime();
@@ -129,14 +129,14 @@ public sealed class EaLibraryTests
     {
         await using var context = new EaTestContext();
         await context.Connect();
-        await context.Catalog.Get();
-        await context.Catalog.GetDetails(EaTestContext.App);
+        await context.Catalog.GetAsync();
+        await context.Catalog.GetDetailsAsync(EaTestContext.App);
         var fetched = context.MediaRequests;
         Assert.True(fetched > 0);
-        await context.Catalog.GetDetails(EaTestContext.App);
+        await context.Catalog.GetDetailsAsync(EaTestContext.App);
         Assert.Equal(fetched, context.MediaRequests);
         new EaStore(context.Catalog).ClearCache();
-        await context.Catalog.GetDetails(EaTestContext.App);
+        await context.Catalog.GetDetailsAsync(EaTestContext.App);
         Assert.True(context.MediaRequests > fetched);
     }
 
@@ -146,7 +146,7 @@ public sealed class EaLibraryTests
         internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal Running Game { get; } = new();
-        public async Task<IEaRunningGame> Start(EaSession session, EaOffer offer, EaInstalledGame installed, string? battlelogArguments, CancellationToken ct)
+        public async Task<IEaRunningGame> StartAsync(EaSession session, EaOffer offer, EaInstalledGame installed, string? battlelogArguments, CancellationToken ct)
         {
             Entered.TrySetResult();
             await Release.Task.WaitAsync(ct);

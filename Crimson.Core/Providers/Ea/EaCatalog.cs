@@ -20,31 +20,43 @@ public sealed class EaCatalog(
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly EaMetadata _metadata = new(api, logger);
-    private EaCatalogSnapshot? _snapshot;
-    private bool _invalidated;
+    private volatile EaCatalogSnapshot? _snapshot;
+    // Counted, so an invalidation that arrives while a refresh is on its way is not answered by it.
+    private int _invalidations;
+    private int _handledInvalidations;
     private string? _heldEmptyReplyFor;
     private long _metadataClearedAt;
+    private long _metadataRetryAt;
     private int _backgroundRefresh;
     public event Action? Changed;
-    public EaCatalogSnapshot? Snapshot => _snapshot?.UserId == auth.Session?.Identity.UserId ? _snapshot : null;
+    public EaCatalogSnapshot? Snapshot =>
+        _snapshot is { } snapshot && snapshot.UserId == auth.Session?.Identity.UserId ? snapshot : null;
+
+    /// <summary>How long store details stay missing after EA failed to send them.</summary>
+    internal TimeSpan MetadataRetryInterval { get; set; } = TimeSpan.FromMinutes(1);
 
     /// <summary>The most recent background refresh, so tests can observe its outcome.</summary>
     internal Task BackgroundRefresh { get; private set; } = Task.CompletedTask;
 
-    public void Invalidate() => _invalidated = true;
+    public void Invalidate() => Interlocked.Increment(ref _invalidations);
+    private bool IsInvalidated => Volatile.Read(ref _invalidations) != Volatile.Read(ref _handledInvalidations);
 
     /// <summary>Drops the cached store details: the next lookup fetches metadata and screenshots again.</summary>
-    public void ClearMetadata() => Interlocked.Exchange(ref _metadataClearedAt, DateTimeOffset.UtcNow.UtcTicks);
+    public void ClearMetadata()
+    {
+        Interlocked.Exchange(ref _metadataClearedAt, DateTimeOffset.UtcNow.UtcTicks);
+        Interlocked.Exchange(ref _metadataRetryAt, 0);
+    }
 
     /// <summary>
     /// A cached library (in memory or on disk) is returned at once; when stale it is refreshed in the background and
     /// published through <see cref="Changed"/>. Only a missing, invalidated or forced library waits on EA.
     /// </summary>
-    public async Task<EaCatalogSnapshot> Get(bool force = false, CancellationToken ct = default)
+    public async Task<EaCatalogSnapshot> GetAsync(bool force = false, CancellationToken ct = default)
     {
         var locale = EaMetadata.CurrentLocale;
         // A refresh in progress holds _gate; the library already in memory never waits for it.
-        if (!force && !_invalidated && Snapshot is { } current)
+        if (!force && !IsInvalidated && Snapshot is { } current)
         {
             ct.ThrowIfCancellationRequested();
             if (NeedsRefresh(current, locale)) RefreshInBackground(current.UserId, auth.Generation, locale);
@@ -58,15 +70,15 @@ public sealed class EaCatalog(
         await _gate.WaitAsync(ct);
         try
         {
-            session = await auth.RequireSession(ct);
+            session = await auth.RequireSessionAsync(ct);
             generation = auth.Generation;
-            var cached = Snapshot ?? await ReadCache(session, ct);
-            if (cached is not null && !force && !_invalidated)
+            var cached = Snapshot ?? await ReadCacheAsync(session, ct);
+            if (cached is not null && !force && !IsInvalidated)
             {
                 snapshot = cached;
                 stale = NeedsRefresh(cached, locale);
             }
-            else snapshot = await Refresh(session, generation, cached, force, locale, ct);
+            else snapshot = await RefreshAsync(session, generation, cached, force, locale, ct);
             RequireCurrent(session, generation);
             changed = !ReferenceEquals(_snapshot, snapshot);
             _snapshot = snapshot;
@@ -77,14 +89,14 @@ public sealed class EaCatalog(
         return snapshot;
     }
 
-    public async Task<EaOffer> RequireOffer(string appName, CancellationToken ct = default)
+    public async Task<EaOffer> RequireOfferAsync(string appName, CancellationToken ct = default)
     {
         var id = EaLauncherProvider.NativeId(appName);
-        return (await Get(ct: ct)).Offers.FirstOrDefault(offer => offer.OfferId == id)
+        return (await GetAsync(ct: ct)).Offers.FirstOrDefault(offer => offer.OfferId == id)
             ?? throw new EaAuthException("An active entitlement is required for this EA game.");
     }
 
-    public async Task<EaOffer?> GetDetails(string appName, CancellationToken ct = default)
+    public async Task<EaOffer?> GetDetailsAsync(string appName, CancellationToken ct = default)
     {
         var id = EaLauncherProvider.NativeId(appName);
         var generation = auth.Generation;
@@ -102,25 +114,21 @@ public sealed class EaCatalog(
         if (string.IsNullOrWhiteSpace(offer.GameSlug) || metadata.ScreenshotsCheckedAt is { } checkedAt && !IsOutdated(checkedAt))
             return offer;
         // Fetched without the gate: a slow page must not hold up the library or other games.
-        var screenshots = await _metadata.GetScreenshots(offer.GameSlug, metadata.Locale, ct);
+        var screenshots = await _metadata.GetScreenshotsAsync(offer.GameSlug, metadata.Locale, ct);
         await _gate.WaitAsync(ct);
         try
         {
             RequireCurrent(session, generation);
             if (Snapshot is not { } snapshot || FindBaseGame(id) is not { } latest) return null;
             var latestMetadata = MetadataOf(latest);
-            // The library switched to another language meanwhile; these screenshots belong to the old one.
-            if (latestMetadata.Locale != metadata.Locale) return latest;
+            // The request failed and the next visit tries again, or the library switched to another language meanwhile.
+            if (screenshots is null || latestMetadata.Locale != metadata.Locale) return latest;
             var updated = latest with
             {
-                Metadata = latestMetadata with
-                {
-                    Screenshots = screenshots ?? latestMetadata.Screenshots,
-                    ScreenshotsCheckedAt = DateTimeOffset.UtcNow
-                }
+                Metadata = latestMetadata with { Screenshots = screenshots, ScreenshotsCheckedAt = DateTimeOffset.UtcNow }
             };
             snapshot = snapshot with { Offers = snapshot.Offers.Select(item => item.OfferId == id ? updated : item).ToArray() };
-            await Save(session, snapshot, ct);
+            await SaveAsync(session, snapshot, ct);
             RequireCurrent(session, generation);
             _snapshot = snapshot;
             return updated;
@@ -132,30 +140,31 @@ public sealed class EaCatalog(
     private static EaGameMetadata MetadataOf(EaOffer offer) => offer.Metadata ?? new EaGameMetadata { Locale = EaMetadata.CurrentLocale };
 
     // Called under _gate. Returns the given snapshot when nothing changed.
-    private async Task<EaCatalogSnapshot> Refresh(EaSession session, int generation, EaCatalogSnapshot? snapshot,
+    private async Task<EaCatalogSnapshot> RefreshAsync(EaSession session, int generation, EaCatalogSnapshot? snapshot,
         bool force, string locale, CancellationToken ct)
     {
         var original = snapshot;
-        if (force || _invalidated || snapshot is null || IsExpired(snapshot.RefreshedAt))
-            snapshot = await RefreshOffers(session, generation, snapshot, force, ct);
+        if (force || IsInvalidated || snapshot is null || IsExpired(snapshot.RefreshedAt))
+            snapshot = await RefreshOffersAsync(session, generation, snapshot, force, ct);
         if (force || NeedsMetadata(snapshot, locale))
-            snapshot = await RefreshMetadata(snapshot, locale, ct);
+            snapshot = await RefreshMetadataAsync(snapshot, locale, ct);
         RequireCurrent(session, generation);
         if (!ReferenceEquals(snapshot, original))
         {
-            await Save(session, snapshot, ct);
+            await SaveAsync(session, snapshot, ct);
             RequireCurrent(session, generation);
         }
         return snapshot;
     }
 
-    private async Task<EaCatalogSnapshot> RefreshOffers(EaSession session, int generation, EaCatalogSnapshot? cached,
+    private async Task<EaCatalogSnapshot> RefreshOffersAsync(EaSession session, int generation, EaCatalogSnapshot? cached,
         bool force, CancellationToken ct)
     {
         EaCatalogSnapshot fresh;
+        var invalidations = Volatile.Read(ref _invalidations);
         try
         {
-            fresh = await (cached is null ? api.GetFirstCatalog(session, ct) : api.GetCatalog(session, ct));
+            fresh = await (cached is null ? api.GetFirstCatalogAsync(session, ct) : api.GetCatalogAsync(session, ct));
             RequireCurrent(session, generation);
         }
         catch (Exception error) when (!force && cached is not null && !ct.IsCancellationRequested && IsServiceFailure(error))
@@ -173,7 +182,7 @@ public sealed class EaCatalog(
             return cached;
         }
         _heldEmptyReplyFor = null;
-        _invalidated = false;
+        Volatile.Write(ref _handledInvalidations, invalidations);
         var previous = cached?.Offers.ToDictionary(offer => offer.OfferId, StringComparer.Ordinal);
         return fresh with
         {
@@ -185,13 +194,19 @@ public sealed class EaCatalog(
         };
     }
 
-    private async Task<EaCatalogSnapshot> RefreshMetadata(EaCatalogSnapshot snapshot, string locale, CancellationToken ct)
+    private async Task<EaCatalogSnapshot> RefreshMetadataAsync(EaCatalogSnapshot snapshot, string locale, CancellationToken ct)
     {
-        var metadata = await _metadata.GetOffers(snapshot.Offers, locale, ct);
+        var (metadata, isComplete) = await _metadata.GetOffersAsync(snapshot.Offers, locale, ct);
+        if (!isComplete)
+        {
+            // Not marked as checked, so the missing details are asked for again soon instead of at the next regular refresh.
+            Interlocked.Exchange(ref _metadataRetryAt, (DateTimeOffset.UtcNow + MetadataRetryInterval).UtcTicks);
+            if (metadata.Count == 0) return snapshot;
+        }
         return snapshot with
         {
-            MetadataLocale = locale,
-            MetadataCheckedAt = DateTimeOffset.UtcNow,
+            MetadataLocale = isComplete ? locale : snapshot.MetadataLocale,
+            MetadataCheckedAt = isComplete ? DateTimeOffset.UtcNow : snapshot.MetadataCheckedAt,
             Offers = snapshot.Offers.Select(offer => metadata.TryGetValue(offer.OfferId, out var details)
                 ? offer with { Metadata = Merge(details, offer.Metadata) }
                 : offer).ToArray()
@@ -215,7 +230,7 @@ public sealed class EaCatalog(
         if (Interlocked.Exchange(ref _backgroundRefresh, 1) != 0) return;
         BackgroundRefresh = Task.Run(async () =>
         {
-            try { await RefreshStale(userId, generation, locale); }
+            try { await RefreshStaleAsync(userId, generation, locale); }
             catch (OperationCanceledException) when (generation != auth.Generation)
             {
                 // The account changed; its own load replaces this library.
@@ -228,16 +243,16 @@ public sealed class EaCatalog(
         });
     }
 
-    private async Task RefreshStale(string userId, int generation, string locale)
+    private async Task RefreshStaleAsync(string userId, int generation, string locale)
     {
-        var session = await auth.RequireSession();
+        var session = await auth.RequireSessionAsync();
         if (session.Identity.UserId != userId || generation != auth.Generation) return;
         bool changed;
         await _gate.WaitAsync();
         try
         {
-            if (Snapshot is not { } snapshot || !_invalidated && !NeedsRefresh(snapshot, locale)) return;
-            var refreshed = await Refresh(session, generation, snapshot, force: false, locale, CancellationToken.None);
+            if (Snapshot is not { } snapshot || !IsInvalidated && !NeedsRefresh(snapshot, locale)) return;
+            var refreshed = await RefreshAsync(session, generation, snapshot, force: false, locale, CancellationToken.None);
             changed = !ReferenceEquals(_snapshot, refreshed);
             _snapshot = refreshed;
         }
@@ -245,7 +260,7 @@ public sealed class EaCatalog(
         if (changed) Changed?.Invoke();
     }
 
-    private async Task<EaCatalogSnapshot?> ReadCache(EaSession session, CancellationToken ct)
+    private async Task<EaCatalogSnapshot?> ReadCacheAsync(EaSession session, CancellationToken ct)
     {
         var file = CacheFile(session.Identity.UserId);
         if (!File.Exists(file)) return null;
@@ -262,11 +277,11 @@ public sealed class EaCatalog(
         }
     }
 
-    private async Task Save(EaSession session, EaCatalogSnapshot snapshot, CancellationToken ct)
+    private async Task SaveAsync(EaSession session, EaCatalogSnapshot snapshot, CancellationToken ct)
     {
         try
         {
-            await EaFile.WriteAtomic(CacheFile(session.Identity.UserId),
+            await EaFile.WriteAtomicAsync(CacheFile(session.Identity.UserId),
                 protector.Protect(JsonSerializer.Serialize(snapshot, EaJsonContext.Default.EaCatalogSnapshot)), ct);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -283,7 +298,8 @@ public sealed class EaCatalog(
     private bool NeedsRefresh(EaCatalogSnapshot snapshot, string locale) =>
         IsExpired(snapshot.RefreshedAt) || NeedsMetadata(snapshot, locale);
     private bool NeedsMetadata(EaCatalogSnapshot snapshot, string locale) =>
-        snapshot.MetadataLocale != locale || snapshot.MetadataCheckedAt is not { } checkedAt || IsOutdated(checkedAt);
+        (snapshot.MetadataLocale != locale || snapshot.MetadataCheckedAt is not { } checkedAt || IsOutdated(checkedAt)) &&
+        DateTimeOffset.UtcNow.UtcTicks >= Interlocked.Read(ref _metadataRetryAt);
     // Store details expire with the library and whenever the store cache is cleared.
     private bool IsOutdated(DateTimeOffset checkedAt) =>
         IsExpired(checkedAt) || checkedAt.UtcTicks <= Interlocked.Read(ref _metadataClearedAt);

@@ -15,7 +15,7 @@ namespace Crimson.Providers.Ea;
 
 public interface IEaLicenseMachine
 {
-    Task<string> GetLicenseMachineHash(EaTitle title, CancellationToken ct);
+    Task<string> GetLicenseMachineHashAsync(EaTitle title, CancellationToken ct);
 }
 
 public sealed record EaSignedLicense(string ContentId, byte[] Body, byte[] Signature)
@@ -38,24 +38,24 @@ public sealed record EaSignedLicense(string ContentId, byte[] Body, byte[] Signa
     }
 }
 
-/// <param name="licenseKey">Needed only by <see cref="Exchange"/>.</param>
+/// <param name="licenseKey">Needed only by <see cref="ExchangeAsync"/>.</param>
 public sealed class EaLicenseService(HttpClient http, IEaLicenseMachine machine, ICredentialProtector protector, string providerRoot,
     byte[]? licenseKey = null)
 {
-    public async Task Install(EaSession session, EaTitle title, string licenseRoot, CancellationToken ct)
+    public async Task InstallAsync(EaSession session, EaTitle title, string licenseRoot, CancellationToken ct)
     {
-        var hash = await machine.GetLicenseMachineHash(title, ct);
-        await Save(await Fetch(session, title.ContentId, hash, null, ct), title.MachineBinding, licenseRoot, ct);
+        var hash = await machine.GetLicenseMachineHashAsync(title, ct);
+        await SaveAsync(await FetchAsync(session, title.ContentId, hash, null, ct), title.MachineBinding, licenseRoot, ct);
     }
 
     /// <summary>Trades the game's SDK ticket for a license from EA, installs it and returns the game token EA put inside.</summary>
-    public async Task<string> Exchange(EaSession session, EaTitle title, string ticket, string licenseRoot, CancellationToken ct)
+    public async Task<string> ExchangeAsync(EaSession session, EaTitle title, string ticket, string licenseRoot, CancellationToken ct)
     {
-        var hash = await machine.GetLicenseMachineHash(title, ct);
-        var signed = await Fetch(session, title.ContentId, hash, ticket, ct);
+        var hash = await machine.GetLicenseMachineHashAsync(title, ct);
+        var signed = await FetchAsync(session, title.ContentId, hash, ticket, ct);
         var token = ReadGameToken(signed, session.Identity.UserId, hash, licenseKey ??
             throw new InvalidDataException("This build has no EA license key."));
-        await Save(signed, title.MachineBinding, licenseRoot, ct);
+        await SaveAsync(signed, title.MachineBinding, licenseRoot, ct);
         return token;
     }
 
@@ -82,7 +82,7 @@ public sealed class EaLicenseService(HttpClient http, IEaLicenseMachine machine,
         return Field("GameToken") is { Length: > 0 } token ? token : throw new InvalidDataException("The EA license has no game token.");
     }
 
-    internal async Task<EaSignedLicense> Fetch(EaSession session, string contentId, string machineHash, string? ticket, CancellationToken ct)
+    internal async Task<EaSignedLicense> FetchAsync(EaSession session, string contentId, string machineHash, string? ticket, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get,
             "https://gateway.ea.com/proxy/access/licenses?contentId=" + Uri.EscapeDataString(contentId) +
@@ -112,21 +112,23 @@ public sealed class EaLicenseService(HttpClient http, IEaLicenseMachine machine,
         try { return Convert.FromBase64String(signature); }
         catch (FormatException) { throw new InvalidDataException("The EA license signature is malformed."); }
     }
-    private async Task Save(EaSignedLicense signed, EaMachineBinding binding, string licenseRoot, CancellationToken ct)
+    private async Task SaveAsync(EaSignedLicense signed, EaMachineBinding binding, string licenseRoot, CancellationToken ct)
     {
         var root = EaPaths.Root(licenseRoot);
         var path = EaPaths.Resolve(root, signed.ContentId + ".dlf");
         if (File.Exists(path))
         {
             // The shared license folder is writable by other software; never back up more than a license can hold.
-            if (new FileInfo(path).Length > EaSignedLicense.MaximumDlfBytes)
+            await using var existing = File.OpenRead(path);
+            if (existing.Length > EaSignedLicense.MaximumDlfBytes)
                 throw new InvalidDataException("The existing EA license file is too large.");
-            var previous = await File.ReadAllBytesAsync(path, ct);
+            var previous = new byte[existing.Length];
+            await existing.ReadExactlyAsync(previous, ct);
             var backup = Path.Combine(providerRoot, "license-backups", signed.ContentId + "-" +
                 Convert.ToHexStringLower(SHA256.HashData(previous)) + ".dat");
-            if (!File.Exists(backup)) await EaFile.WriteAtomic(backup, protector.Protect(Convert.ToBase64String(previous)), ct);
+            if (!File.Exists(backup)) await EaFile.WriteAtomicAsync(backup, protector.Protect(Convert.ToBase64String(previous)), ct);
         }
-        await EaFile.WriteAtomic(path, signed.ToDlf(binding), ct);
+        await EaFile.WriteAtomicAsync(path, signed.ToDlf(binding), ct);
     }
 
     // Public verification parameters, not license/signing secrets (EA Desktop 13.809).

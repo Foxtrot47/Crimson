@@ -9,6 +9,25 @@ namespace Crimson.Core.Tests.Ea;
 public sealed class EaArchiveTests
 {
     [Fact]
+    public void Every_filter_group_of_a_language_counts()
+    {
+        var manifest = EaManifest.Parse("""
+            <DiPManifest>
+              <installMetaData>
+                <locales>en_US,fr_FR</locales>
+                <localeFilters>
+                  <includes locale="fr_FR"><include>audio/fr/*</include></includes>
+                  <includes locale="fr_FR"><include>video/fr/*</include></includes>
+                </localeFilters>
+              </installMetaData>
+            </DiPManifest>
+            """);
+        EaArchiveEntry[] entries = [new("audio/fr/a.bin", 0, 1, 1), new("video/fr/v.bin", 0, 1, 1), new("game.exe", 0, 1, 1)];
+        Assert.Equal(["game.exe"], manifest.SelectFiles(entries, "en_US").Select(entry => entry.FullName));
+        Assert.Equal(3, manifest.SelectFiles(entries, "fr_FR").Count);
+    }
+
+    [Fact]
     public async Task Locale_selection_keeps_shared_and_unassigned_files_but_not_other_languages_or_patches()
     {
         await using var context = new EaTestContext();
@@ -283,8 +302,9 @@ public sealed class EaArchiveTests
     [Fact]
     public void A_slow_download_that_keeps_moving_does_not_time_out()
     {
-        using var cdn = new Cdn(RandomBytes(0)) { Trickle = TimeSpan.FromMilliseconds(100) };
-        using var stream = cdn.Open(timeout: TimeSpan.FromMilliseconds(600));
+        // Ten parts take longer than the timeout, while a busy test run may delay each one by well over a second.
+        using var cdn = new Cdn(RandomBytes(0)) { Trickle = TimeSpan.FromMilliseconds(300) };
+        using var stream = cdn.Open(timeout: TimeSpan.FromSeconds(2));
         stream.ReadExactly(new byte[cdn.Bytes.Length]);
         Assert.Equal(1, cdn.Requests);
     }

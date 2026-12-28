@@ -49,7 +49,7 @@ public sealed class EaCloudSavesTests : IDisposable
         WriteSave("profile.pro", "progress");
         WriteSave("slots/1.sav", "slot");
         WriteSave("settings.pro", "local settings");
-        await Create().SyncAfterExit(Session, Offer, Installed);
+        await Create().SyncAfterExitAsync(Session, Offer, Installed);
 
         Assert.Equal(["%Documents%/Game/save/profile.pro", "%Documents%/Game/save/slots/1.sav"], _cloud.Names);
         Assert.Equal("write/test-user/master_mp", _cloud.LastWriteLock);
@@ -57,7 +57,7 @@ public sealed class EaCloudSavesTests : IDisposable
 
         Directory.Delete(Saves, recursive: true);
         Directory.Delete(Provider, recursive: true);
-        await Create().SyncBeforeLaunch(Session, Offer, Installed, CancellationToken.None);
+        await Create().SyncBeforeLaunchAsync(Session, Offer, Installed, CancellationToken.None);
         Assert.Equal("progress", ReadSave("profile.pro"));
         Assert.Equal("slot", ReadSave("slots/1.sav"));
         Assert.False(File.Exists(Path.Combine(Saves, "settings.pro")));
@@ -70,12 +70,12 @@ public sealed class EaCloudSavesTests : IDisposable
         WriteSave("a.sav", "a1");
         WriteSave("b.sav", "b1");
         var saves = Create();
-        await saves.SyncAfterExit(Session, Offer, Installed);
+        await saves.SyncAfterExitAsync(Session, Offer, Installed);
         WriteSave("notes.txt", "never synced");
         File.Delete(Path.Combine(Saves, "notes.txt"));
         _cloud.Publish(("%Documents%/Game/save/a.sav", "a2"));
 
-        await saves.SyncBeforeLaunch(Session, Offer, Installed, CancellationToken.None);
+        await saves.SyncBeforeLaunchAsync(Session, Offer, Installed, CancellationToken.None);
 
         Assert.Equal("a2", ReadSave("a.sav"));
         Assert.False(File.Exists(Path.Combine(Saves, "b.sav")));
@@ -89,18 +89,18 @@ public sealed class EaCloudSavesTests : IDisposable
     {
         WriteSave("a.sav", "a1");
         var saves = Create();
-        await saves.SyncAfterExit(Session, Offer, Installed);
+        await saves.SyncAfterExitAsync(Session, Offer, Installed);
         WriteSave("a.sav", "a2");
 
-        await saves.SyncBeforeLaunch(Session, Offer, Installed, CancellationToken.None);
+        await saves.SyncBeforeLaunchAsync(Session, Offer, Installed, CancellationToken.None);
         Assert.Equal("a2", ReadSave("a.sav"));
         Assert.Single(_cloud.Snapshots);
 
-        await saves.SyncAfterExit(Session, Offer, Installed);
+        await saves.SyncAfterExitAsync(Session, Offer, Installed);
         Assert.Equal("a2", _cloud.Content("%Documents%/Game/save/a.sav"));
         Assert.Equal(2, _cloud.Snapshots.Distinct().Count());
         var uploads = _cloud.Uploads;
-        await saves.SyncAfterExit(Session, Offer, Installed);
+        await saves.SyncAfterExitAsync(Session, Offer, Installed);
         Assert.Equal(uploads, _cloud.Uploads);
     }
 
@@ -116,8 +116,8 @@ public sealed class EaCloudSavesTests : IDisposable
         var saves = Create();
         saves.ConflictResolver = conflict => { asked.Add(conflict); return Task.FromResult(answer); };
 
-        await saves.SyncBeforeLaunch(Session, Offer, Installed, CancellationToken.None);
-        if (answer != CloudSaveResolution.Skip) await saves.SyncAfterExit(Session, Offer, Installed);
+        await saves.SyncBeforeLaunchAsync(Session, Offer, Installed, CancellationToken.None);
+        if (answer != CloudSaveResolution.Skip) await saves.SyncAfterExitAsync(Session, Offer, Installed);
 
         Assert.Equal(EaTestContext.App, Assert.Single(asked).AppName);
         Assert.Equal(local, ReadSave("a.sav"));
@@ -134,7 +134,7 @@ public sealed class EaCloudSavesTests : IDisposable
     public async Task A_cloud_name_outside_the_games_saves_changes_nothing(string name)
     {
         _cloud.Publish(("%Documents%/Game/save/a.sav", "cloud"), (name, "hostile"));
-        await Create().SyncBeforeLaunch(Session, Offer, Installed, CancellationToken.None);
+        await Create().SyncBeforeLaunchAsync(Session, Offer, Installed, CancellationToken.None);
         Assert.False(Directory.Exists(Saves));
         Assert.Equal(0, _cloud.HeldLocks);
     }
@@ -144,12 +144,12 @@ public sealed class EaCloudSavesTests : IDisposable
     {
         WriteSave("a.sav", "a1");
         var saves = Create();
-        await saves.SyncAfterExit(Session, Offer, Installed);
+        await saves.SyncAfterExitAsync(Session, Offer, Installed);
         File.Delete(Path.Combine(Saves, "a.sav"));
-        await saves.SyncAfterExit(Session, Offer, Installed);
+        await saves.SyncAfterExitAsync(Session, Offer, Installed);
         Assert.False(File.Exists(Path.Combine(Saves, "a.sav")));
         Assert.Equal("a1", _cloud.Content("%Documents%/Game/save/a.sav"));
-        await saves.SyncBeforeLaunch(Session, Offer, Installed, CancellationToken.None);
+        await saves.SyncBeforeLaunchAsync(Session, Offer, Installed, CancellationToken.None);
         Assert.Equal("a1", ReadSave("a.sav"));
     }
 
@@ -157,7 +157,7 @@ public sealed class EaCloudSavesTests : IDisposable
     public async Task Cloud_names_that_differ_only_in_case_change_nothing()
     {
         _cloud.Publish(("%Documents%/Game/save/a.sav", "one"), ("%Documents%/Game/save/A.sav", "two"));
-        await Create().SyncBeforeLaunch(Session, Offer, Installed, CancellationToken.None);
+        await Create().SyncBeforeLaunchAsync(Session, Offer, Installed, CancellationToken.None);
         Assert.False(Directory.Exists(Saves));
     }
 
@@ -167,17 +167,17 @@ public sealed class EaCloudSavesTests : IDisposable
         WriteSave("a.sav", "a1");
         WriteSave("b.sav", "b1");
         var saves = Create();
-        await saves.SyncAfterExit(Session, Offer, Installed);
+        await saves.SyncAfterExitAsync(Session, Offer, Installed);
         var narrowed = Offer with { CloudSaveCriteria = "<saveFileCriteria><include>%Documents%/Game/save/a.sav</include></saveFileCriteria>" };
         _cloud.Publish(("%Documents%/Game/save/a.sav", "a2"));
         var asked = 0;
         saves.ConflictResolver = _ => { asked++; return Task.FromResult(CloudSaveResolution.KeepCloud); };
-        await saves.SyncBeforeLaunch(Session, narrowed, Installed, CancellationToken.None);
+        await saves.SyncBeforeLaunchAsync(Session, narrowed, Installed, CancellationToken.None);
         Assert.Equal(("a2", "b1"), (ReadSave("a.sav"), ReadSave("b.sav")));
 
         // The state was saved, so later progress is an ordinary upload instead of another conflict.
         WriteSave("a.sav", "a3");
-        await saves.SyncAfterExit(Session, narrowed, Installed);
+        await saves.SyncAfterExitAsync(Session, narrowed, Installed);
         Assert.Equal((1, "a3"), (asked, _cloud.Content("%Documents%/Game/save/a.sav")));
     }
 
@@ -186,10 +186,10 @@ public sealed class EaCloudSavesTests : IDisposable
     {
         WriteSave("a.sav", "a1");
         var saves = Create();
-        await saves.SyncAfterExit(Session, Offer, Installed);
+        await saves.SyncAfterExitAsync(Session, Offer, Installed);
         _cloud.Publish(("%Documents%/Game/save/a.sav", "a2"), ("%Documents%/Game/save/b.sav", "b2"));
         _cloud.Corrupt("b2");
-        await saves.SyncBeforeLaunch(Session, Offer, Installed, CancellationToken.None);
+        await saves.SyncBeforeLaunchAsync(Session, Offer, Installed, CancellationToken.None);
         Assert.Equal("a1", ReadSave("a.sav"));
         Assert.Equal(["a.sav"], Directory.GetFiles(Saves).Select(Path.GetFileName));
     }
@@ -199,14 +199,14 @@ public sealed class EaCloudSavesTests : IDisposable
     {
         WriteSave("a.sav", "a1");
         var saves = Create();
-        await saves.SyncAfterExit(Session, Offer, Installed);
+        await saves.SyncAfterExitAsync(Session, Offer, Installed);
         WriteSave("a.sav", "a2");
         _cloud.FailUploads = true;
-        await saves.SyncAfterExit(Session, Offer, Installed);
+        await saves.SyncAfterExitAsync(Session, Offer, Installed);
         Assert.Equal("a1", _cloud.Content("%Documents%/Game/save/a.sav"));
         Assert.Equal(0, _cloud.HeldLocks);
         _cloud.FailUploads = false;
-        await saves.SyncAfterExit(Session, Offer, Installed);
+        await saves.SyncAfterExitAsync(Session, Offer, Installed);
         Assert.Equal("a2", _cloud.Content("%Documents%/Game/save/a.sav"));
     }
 
@@ -217,7 +217,7 @@ public sealed class EaCloudSavesTests : IDisposable
         var saves = Create();
         var reported = new List<CloudSaveSyncStatus>();
         saves.SyncStatusChanged += (app, status) => { Assert.Equal(EaTestContext.App, app); reported.Add(status); };
-        await saves.SyncAfterExit(Session, Offer, Installed);
+        await saves.SyncAfterExitAsync(Session, Offer, Installed);
         Assert.Equal([CloudSaveSyncStatus.Checking, CloudSaveSyncStatus.Uploading, CloudSaveSyncStatus.Idle], reported);
     }
 
@@ -249,6 +249,22 @@ public sealed class EaCloudSavesTests : IDisposable
     [InlineData("<saveFileCriteria><maybe>%Documents%/Game/</maybe></saveFileCriteria>")]
     public void Unclear_criteria_mean_no_cloud_saves(string criteria) =>
         Assert.False(Create().Supports(Offer with { CloudSaveCriteria = criteria }));
+
+    [Theory]
+    [InlineData("<include>%Documents%/Game/</include>")]
+    [InlineData("<include>%Documents%/Game/</include><include>%Profile%/Game/</include>")]
+    public async Task A_missing_save_folder_turns_cloud_saves_off_instead_of_stopping_the_launch(string rules)
+    {
+        // What Windows reports while Documents is on a drive that is not there.
+        var folders = Folders();
+        folders["%Documents%"] = "";
+        var saves = new EaCloudSaves(Provider, new EaCloudSync(new EaApi(new HttpClient(_cloud)), new HttpClient(_cloud)),
+            Serilog.Core.Logger.None, _ => folders, () => _now);
+        var offer = Offer with { CloudSaveCriteria = $"<saveFileCriteria>{rules}</saveFileCriteria>" };
+        Assert.False(saves.Supports(offer));
+        await saves.SyncBeforeLaunchAsync(Session, offer, Installed, CancellationToken.None);
+        Assert.Empty(_cloud.Names);
+    }
 
     [Fact]
     public void Snapshot_ids_follow_the_reference_implementation()

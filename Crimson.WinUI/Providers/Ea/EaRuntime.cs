@@ -37,7 +37,7 @@ public sealed class EaRuntime(EaClientSecrets client, ILogger log) : IEaRuntime
         }
         catch (UnauthorizedAccessException) { return true; }
     }
-    public async Task<IEaRunningGame> Start(EaSession session, EaOffer offer, EaInstalledGame installed, string? battlelogArguments,
+    public async Task<IEaRunningGame> StartAsync(EaSession session, EaOffer offer, EaInstalledGame installed, string? battlelogArguments,
         CancellationToken ct)
     {
         var helper = Path.Combine(AppContext.BaseDirectory, "EADesktop.exe");
@@ -68,7 +68,6 @@ public sealed class EaRuntime(EaClientSecrets client, ILogger log) : IEaRuntime
         }
         catch
         {
-            process.StandardInput.Close();
             Stop(process, log);
             process.Dispose();
             throw;
@@ -118,8 +117,8 @@ public sealed class EaRuntime(EaClientSecrets client, ILogger log) : IEaRuntime
         private readonly Process _process;
         private readonly ILogger _log;
         public Task Completion { get; }
-        public Running(Process process, ILogger log) { _process = process; _log = log; Completion = Observe(); }
-        private async Task Observe()
+        public Running(Process process, ILogger log) { _process = process; _log = log; Completion = ObserveAsync(); }
+        private async Task ObserveAsync()
         {
             var result = await _process.StandardOutput.ReadLineAsync();
             await _process.WaitForExitAsync();

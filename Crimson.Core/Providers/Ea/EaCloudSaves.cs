@@ -52,21 +52,21 @@ public sealed class EaCloudSaves : ICloudSaveConflictSource
     public bool Supports(EaOffer offer) => Rules(offer, null) is not null;
 
     /// <summary>Never throws, except when the launch it belongs to is cancelled.</summary>
-    public async Task SyncBeforeLaunch(EaSession session, EaOffer offer, EaInstalledGame installed, CancellationToken ct)
+    public async Task SyncBeforeLaunchAsync(EaSession session, EaOffer offer, EaInstalledGame installed, CancellationToken ct)
     {
-        await Run(session, offer, installed, afterExit: false, ct);
+        await RunAsync(session, offer, installed, afterExit: false, ct);
         ct.ThrowIfCancellationRequested();
     }
 
     /// <summary>Never throws.</summary>
-    public Task SyncAfterExit(EaSession session, EaOffer offer, EaInstalledGame installed) =>
-        Run(session, offer, installed, afterExit: true, CancellationToken.None);
+    public Task SyncAfterExitAsync(EaSession session, EaOffer offer, EaInstalledGame installed) =>
+        RunAsync(session, offer, installed, afterExit: true, CancellationToken.None);
 
-    private async Task Run(EaSession session, EaOffer offer, EaInstalledGame installed, bool afterExit, CancellationToken ct)
+    private async Task RunAsync(EaSession session, EaOffer offer, EaInstalledGame installed, bool afterExit, CancellationToken ct)
     {
         if (Rules(offer, installed.InstallPath) is not { } rules) return;
         await _gate.WaitAsync(ct);
-        try { await Sync(new Job(session, offer, rules), afterExit, ct); }
+        try { await SyncAsync(new Job(session, offer, rules), afterExit, ct); }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             // Sync problems never block playing; the saved state is unchanged, so the next sync compares again.
@@ -84,33 +84,33 @@ public sealed class EaCloudSaves : ICloudSaveConflictSource
         offer.CloudSaveCriteria.Length == 0 || offer.MasterTitleId.Length == 0
             ? null : EaCloudSaveRules.Parse(offer.CloudSaveCriteria, _folders(installPath));
 
-    private async Task Sync(Job job, bool afterExit, CancellationToken ct)
+    private async Task SyncAsync(Job job, bool afterExit, CancellationToken ct)
     {
         SetStatus(job.AppName, CloudSaveSyncStatus.Checking);
-        var local = await ReadLocal(job.Rules, ct);
-        var remote = await _cloud.WithLock(job.Session, job.CloudId, write: false, held => _cloud.GetManifest(held, ct), ct);
-        var state = await LoadState(job, ct);
+        var local = await ReadLocalAsync(job.Rules, ct);
+        var remote = await _cloud.WithLockAsync(job.Session, job.CloudId, write: false, held => _cloud.GetManifestAsync(held, ct), ct);
+        var state = await LoadStateAsync(job, ct);
         var direction = Compare(local, remote, state);
-        if (direction == Direction.Conflict) direction = await Resolve(job, local, remote);
+        if (direction == Direction.Conflict) direction = await ResolveAsync(job, local, remote);
         switch (direction)
         {
             case Direction.None:
-                await SaveState(job, remote, ct);
+                await SaveStateAsync(job, remote, ct);
                 break;
             case Direction.Download when afterExit && local.Files.Count == 0:
                 // The saves were just deleted in the game. They are only restored before the next launch, as with Ubisoft.
                 break;
             case Direction.Download:
                 SetStatus(job.AppName, CloudSaveSyncStatus.Downloading);
-                await Download(job, remote, state, ct);
+                await DownloadAsync(job, remote, state, ct);
                 break;
             case Direction.Upload when afterExit:
                 SetStatus(job.AppName, CloudSaveSyncStatus.Uploading);
-                await Upload(job, local, remote, ct);
+                await UploadAsync(job, local, remote, ct);
                 break;
             case Direction.Upload:
                 // The game is about to change these saves again; acknowledging the cloud state makes the upload after exit unambiguous.
-                await SaveState(job, remote, ct);
+                await SaveStateAsync(job, remote, ct);
                 break;
         }
     }
@@ -126,7 +126,7 @@ public sealed class EaCloudSaves : ICloudSaveConflictSource
         return Direction.Conflict;
     }
 
-    private async Task<Direction> Resolve(Job job, EaCloudManifest local, EaCloudManifest remote)
+    private async Task<Direction> ResolveAsync(Job job, EaCloudManifest local, EaCloudManifest remote)
     {
         if (ConflictResolver is not { } resolver) return Direction.Skip;
         var resolution = await resolver(new CloudSaveConflict(job.AppName, LastModified(local), LastModified(remote),
@@ -142,7 +142,7 @@ public sealed class EaCloudSaves : ICloudSaveConflictSource
         manifest.Files.SelectMany(file => file.Names).Max(name => name.Modified);
     private static long TotalSize(EaCloudFile file) => file.Size * file.Names.Count;
 
-    private static async Task<EaCloudManifest> ReadLocal(EaCloudSaveRules rules, CancellationToken ct)
+    private static async Task<EaCloudManifest> ReadLocalAsync(EaCloudSaveRules rules, CancellationToken ct)
     {
         var files = new List<(string Md5, long Size, EaCloudName Name)>();
         foreach (var path in rules.FindFiles())
@@ -157,7 +157,7 @@ public sealed class EaCloudSaves : ICloudSaveConflictSource
             .Select(group => new EaCloudFile(group.Key.Md5, group.Key.Size, group.Select(file => file.Name).ToArray())).ToArray(), []);
     }
 
-    private async Task Download(Job job, EaCloudManifest remote, EaCloudSaveState? state, CancellationToken ct)
+    private async Task DownloadAsync(Job job, EaCloudManifest remote, EaCloudSaveState? state, CancellationToken ct)
     {
         // Resolved before anything is fetched: one bad name in the manifest leaves every local file alone.
         var targets = remote.Files.SelectMany(file => file.Names.Select(name => (File: file, Name: name, Path: job.Rules.ToLocal(name.Name)))).ToArray();
@@ -166,11 +166,11 @@ public sealed class EaCloudSaves : ICloudSaveConflictSource
         var staged = new List<(string Temporary, string Path, DateTimeOffset Modified)>();
         try
         {
-            await _cloud.WithLock(job.Session, job.CloudId, write: false, async held =>
+            await _cloud.WithLockAsync(job.Session, job.CloudId, write: false, async held =>
             {
                 foreach (var group in targets.GroupBy(target => target.File))
                 {
-                    var bytes = await _cloud.Download(held, group.Key, ct);
+                    var bytes = await _cloud.DownloadAsync(held, group.Key, ct);
                     foreach (var target in group)
                     {
                         var temporary = target.Path + EaCloudSaveRules.TemporaryExtension;
@@ -192,10 +192,10 @@ public sealed class EaCloudSaves : ICloudSaveConflictSource
         }
         finally
         {
-            foreach (var (temporary, _, _) in staged) File.Delete(temporary);
+            foreach (var (temporary, _, _) in staged) EaFile.TryDelete(temporary);
         }
         PruneBackups(job);
-        await SaveState(job, remote, CancellationToken.None);
+        await SaveStateAsync(job, remote, CancellationToken.None);
         _log.Information("EA cloud save: restored {Count} file(s) of {Offer}", targets.Length, job.Offer.OfferId);
     }
 
@@ -220,24 +220,24 @@ public sealed class EaCloudSaves : ICloudSaveConflictSource
         }
     }
 
-    private async Task Upload(Job job, EaCloudManifest local, EaCloudManifest expected, CancellationToken ct)
+    private async Task UploadAsync(Job job, EaCloudManifest local, EaCloudManifest expected, CancellationToken ct)
     {
-        await _cloud.WithLock(job.Session, job.CloudId, write: true, async held =>
+        await _cloud.WithLockAsync(job.Session, job.CloudId, write: true, async held =>
         {
-            var remote = await _cloud.GetManifest(held, ct);
+            var remote = await _cloud.GetManifestAsync(held, ct);
             if (remote.SnapshotId != expected.SnapshotId) throw new InvalidDataException("The EA cloud save changed during the sync.");
             var stored = remote.Files.Select(file => file.Href).ToHashSet(StringComparer.Ordinal);
             foreach (var file in local.Files.Where(file => !stored.Contains(file.Href)))
-                await _cloud.Upload(held, file, await ReadUnchanged(job.Rules, file, ct), ct);
+                await _cloud.UploadAsync(held, file, await ReadUnchangedAsync(job.Rules, file, ct), ct);
             // EA's own client tells a newer state from a conflict by this history.
-            await _cloud.Publish(held, local with { Snapshots = [.. remote.Snapshots, local.SnapshotId] }, ct);
+            await _cloud.PublishAsync(held, local with { Snapshots = [.. remote.Snapshots, local.SnapshotId] }, ct);
             return true;
         }, ct);
-        await SaveState(job, local, CancellationToken.None);
+        await SaveStateAsync(job, local, CancellationToken.None);
         _log.Information("EA cloud save: uploaded {Count} file(s) of {Offer}", local.Files.Count, job.Offer.OfferId);
     }
 
-    private static async Task<byte[]> ReadUnchanged(EaCloudSaveRules rules, EaCloudFile file, CancellationToken ct)
+    private static async Task<byte[]> ReadUnchangedAsync(EaCloudSaveRules rules, EaCloudFile file, CancellationToken ct)
     {
         var bytes = await File.ReadAllBytesAsync(rules.ToLocal(file.Names[0].Name), ct);
         return Convert.ToHexStringLower(MD5.HashData(bytes)) == file.Md5
@@ -270,14 +270,14 @@ public sealed class EaCloudSaves : ICloudSaveConflictSource
     }
 
     private string StatePath(Job job) => Path.Combine(_root, "cloudsaves", UserKey(job.Session), OfferKey(job.Offer) + ".json");
-    private async Task<EaCloudSaveState?> LoadState(Job job, CancellationToken ct)
+    private async Task<EaCloudSaveState?> LoadStateAsync(Job job, CancellationToken ct)
     {
         var path = StatePath(job);
         if (!File.Exists(path)) return null;
         try { return JsonSerializer.Deserialize(await File.ReadAllTextAsync(path, ct), EaJsonContext.Default.EaCloudSaveState); }
         catch (JsonException) { return null; }
     }
-    private Task SaveState(Job job, EaCloudManifest manifest, CancellationToken ct) => EaFile.WriteAtomic(StatePath(job),
+    private Task SaveStateAsync(Job job, EaCloudManifest manifest, CancellationToken ct) => EaFile.WriteAtomicAsync(StatePath(job),
         JsonSerializer.Serialize(new EaCloudSaveState(manifest.SnapshotId,
             manifest.Files.SelectMany(file => file.Names).Select(name => name.Name).ToArray()), EaJsonContext.Default.EaCloudSaveState), ct);
 

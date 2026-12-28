@@ -191,7 +191,7 @@ public sealed class EaInstallerTests
     {
         await using var context = new EaTestContext();
         await context.Connect();
-        await context.Catalog.Get();
+        await context.Catalog.GetAsync();
         var requests = 0;
         context.BeforeDownload = () =>
         {
@@ -207,7 +207,7 @@ public sealed class EaInstallerTests
     {
         await using var context = new EaTestContext { DownloadRefused = true };
         await context.Connect();
-        await context.Catalog.Get();
+        await context.Catalog.GetAsync();
         var requests = 0;
         context.BeforeDownload = () => requests++;
         var result = await context.Run(new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot));
@@ -292,7 +292,7 @@ public sealed class EaInstallerTests
         Directory.CreateDirectory(context.ProviderRoot);
         var file = Path.Combine(context.ProviderRoot, "installed.json");
         await File.WriteAllTextAsync(file, "{ not json");
-        await context.Installed.Load();
+        await context.Installed.LoadAsync();
         Assert.Empty(context.Installed.Games);
         await context.Connect();
         Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot))).Status);
@@ -388,7 +388,7 @@ public sealed class EaInstallerTests
             [EaTestContext.Offer with { ContentId = EaTestContext.Offer.ContentId + "_oa" }]));
         Assert.Equal(EaTestContext.App, Assert.Single(await context.Installer.DiscoverImportCandidates()).AppName);
 
-        await context.Installed.Save(new EaInstalledGame
+        await context.Installed.SaveAsync(new EaInstalledGame
         { OfferId = "full-game", InstallPath = context.GameRoot, ManifestPath = "__Installer/installerdata.xml", Locale = "en_US" }, CancellationToken.None);
         Assert.Empty(await context.Installer.DiscoverImportCandidates());
     }
@@ -438,7 +438,7 @@ public sealed class EaInstallerTests
         context.Package = Package(("data", "old file"), ("logs/old.bin", "old child"));
         Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot))).Status);
         var old = context.Installed.Find("test-offer")!;
-        await context.Installed.Save(old with { InstalledAt = DateTimeOffset.UtcNow.AddDays(-1) }, CancellationToken.None);
+        await context.Installed.SaveAsync(old with { InstalledAt = DateTimeOffset.UtcNow.AddDays(-1) }, CancellationToken.None);
         await File.WriteAllTextAsync(Path.Combine(context.GameRoot, "save.dat"), "player save");
         context.Package = Package(("data/new.bin", "new child"), ("data/second.bin", "second child"), ("logs", "new file"));
         Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Update, ""))).Status);
@@ -523,7 +523,7 @@ public sealed class EaInstallerTests
             new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot))).Status);
         Assert.Equal("installed", await File.ReadAllTextAsync(owned));
         var restored = new EaInstalledStore(context.ProviderRoot);
-        await restored.Load();
+        await restored.LoadAsync();
         Assert.False(restored.Find("test-offer")!.Files.Single(file => file.Path == "later.bin").IsOwned);
         await File.WriteAllTextAsync(later, "user file");
         Assert.Equal(ActionStatus.Success, (await context.Run(
@@ -645,7 +645,7 @@ public sealed class EaInstallerTests
             }
         };
         await File.WriteAllTextAsync(Path.Combine(context.ProviderRoot, "installed.json"), JsonSerializer.Serialize(legacy));
-        await context.Installed.Load();
+        await context.Installed.LoadAsync();
         Assert.True(Assert.Single(context.Installed.Find("offer")!.Files).IsOwned);
     }
 
@@ -680,7 +680,7 @@ public sealed class EaInstallerTests
         await context.Installer.StopProcessing();
         var moved = Path.Combine(context.Root, "moved");
         Directory.Move(context.GameRoot, moved);
-        await context.Installed.Save(context.Installed.Find("test-offer")! with
+        await context.Installed.SaveAsync(context.Installed.Find("test-offer")! with
         {
             InstallPath = moved,
             SetupPending = true
@@ -770,7 +770,7 @@ public sealed class EaInstallerTests
         await using var context = new EaTestContext();
         await context.Connect();
         Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot))).Status);
-        await context.Installed.Save(new EaInstalledGame
+        await context.Installed.SaveAsync(new EaInstalledGame
         {
             OfferId = "other",
             InstallPath = Path.Combine(context.GameRoot, "nested"),

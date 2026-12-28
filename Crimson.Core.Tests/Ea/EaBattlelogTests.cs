@@ -130,11 +130,28 @@ public sealed class EaBattlelogTests
     }
 
     [Fact]
+    public async Task Stopping_the_bridge_waits_for_requests_it_is_still_answering()
+    {
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource<long?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var server = new EaBattlelogServer((_, _) => [Ready], (_, _) => Task.FromResult(true), 0)
+        { Ping = _ => { asked.SetResult(); return answer.Task; } };
+        var request = Send(server.Port, "/ping/gameservers?ipAddrList=8.8.8.8", HttpMethod.Post);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var stopping = server.DisposeAsync().AsTask();
+        await Task.Delay(100);
+        Assert.False(stopping.IsCompleted);
+        answer.SetResult(1);
+        await stopping.WaitAsync(TimeSpan.FromSeconds(10));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => request);
+    }
+
+    [Fact]
     public async Task The_bridge_runs_only_while_a_Battlelog_game_is_installed_for_the_connected_account()
     {
         await using var context = new EaTestContext();
         await context.Connect();
-        var cached = await context.Catalog.Get();
+        var cached = await context.Catalog.GetAsync();
         await EaCatalogTests.WriteCache(context, cached with { Offers = [cached.Offers[0] with { ContentId = EaTitles.Bf4ContentId }] });
         var catalog = new EaCatalog(context.Auth, context.Api, context.ProviderRoot, context.Protector);
         var runtime = new Runtime();
@@ -144,7 +161,7 @@ public sealed class EaBattlelogTests
         Assert.Equal(0, bridge.Port);
 
         Install(context.GameRoot);
-        await context.Installed.Save(new EaInstalledGame
+        await context.Installed.SaveAsync(new EaInstalledGame
         { OfferId = "test-offer", InstallPath = context.GameRoot, ManifestPath = "__Installer/installerdata.xml", Locale = "en_US" }, CancellationToken.None);
         Assert.NotEqual(0, bridge.Port);
         var begun = await Send(bridge.Port, "/game/launch?offerIds=test-offer&cmdParams=-join", HttpMethod.Post);
@@ -161,14 +178,14 @@ public sealed class EaBattlelogTests
     {
         await using var context = new EaTestContext();
         await context.Connect();
-        var cached = await context.Catalog.Get();
+        var cached = await context.Catalog.GetAsync();
         await EaCatalogTests.WriteCache(context, cached with { Offers = [cached.Offers[0] with { ContentId = EaTitles.Bf3ContentId }] });
         var catalog = new EaCatalog(context.Auth, context.Api, context.ProviderRoot, context.Protector);
         var library = new EaLibrary(context.Auth, catalog, context.Installed, new Runtime(), Serilog.Core.Logger.None);
         await using var bridge = new EaBattlelog(context.Auth, catalog, library, Serilog.Core.Logger.None, port: 0);
         await library.GetLibraryData();
         Directory.CreateDirectory(Path.Combine(context.GameRoot, "Data", "Win32", "Levels", "XP1_001"));
-        await context.Installed.Save(new EaInstalledGame
+        await context.Installed.SaveAsync(new EaInstalledGame
         { OfferId = "test-offer", InstallPath = context.GameRoot, ManifestPath = "__Installer/installerdata.xml", Locale = "en_US" }, CancellationToken.None);
 
         var offers = (await Send(bridge.Port, "/game/status?masterTitleId=50182")).Body!.Value.GetProperty("offers").EnumerateArray()
@@ -184,7 +201,7 @@ public sealed class EaBattlelogTests
         await using var context = new EaTestContext();
         context.Addons.Add(EaTestContext.Addon);
         await context.Connect();
-        var cached = await context.Catalog.Get();
+        var cached = await context.Catalog.GetAsync();
         await EaCatalogTests.WriteCache(context, cached with
         { Offers = cached.Offers.Select(offer => offer.IsAddon ? offer : offer with { ContentId = EaTitles.Bf4ContentId }).ToArray() });
         var catalog = new EaCatalog(context.Auth, context.Api, context.ProviderRoot, context.Protector);
@@ -193,12 +210,12 @@ public sealed class EaBattlelogTests
         await library.GetLibraryData();
         var game = new EaInstalledGame
         { OfferId = "test-offer", InstallPath = context.GameRoot, ManifestPath = "__Installer/installerdata.xml", Locale = "en_US" };
-        await context.Installed.Save(game, CancellationToken.None);
+        await context.Installed.SaveAsync(game, CancellationToken.None);
         var addon = game with { OfferId = "test-addon", BaseOfferId = "test-offer", SetupPending = true, InstallPending = true };
-        await context.Installed.Save(addon, CancellationToken.None);
+        await context.Installed.SaveAsync(addon, CancellationToken.None);
         Assert.Equal(["test-offer"], await Reported());
 
-        await context.Installed.Save(addon with { SetupPending = false, InstallPending = false }, CancellationToken.None);
+        await context.Installed.SaveAsync(addon with { SetupPending = false, InstallPending = false }, CancellationToken.None);
         Assert.Equal(["test-offer", "test-addon"], await Reported());
 
         async Task<string[]> Reported() => (await Send(bridge.Port, "/game/status?masterTitleId=76889")).Body!.Value
@@ -235,7 +252,7 @@ public sealed class EaBattlelogTests
     private sealed class Runtime : IEaRuntime
     {
         internal string? Arguments { get; private set; }
-        public Task<IEaRunningGame> Start(EaSession session, EaOffer offer, EaInstalledGame installed, string? battlelogArguments, CancellationToken ct)
+        public Task<IEaRunningGame> StartAsync(EaSession session, EaOffer offer, EaInstalledGame installed, string? battlelogArguments, CancellationToken ct)
         {
             Arguments = battlelogArguments;
             return Task.FromResult<IEaRunningGame>(new Running());

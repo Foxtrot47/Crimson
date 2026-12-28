@@ -30,7 +30,7 @@ public sealed partial class EaLoginPage : Page, ILauncherSignInView
         try
         {
             LoadingRing.IsActive = true;
-            await StartBrowser(ct);
+            await StartBrowserAsync(ct);
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { if (!ct.IsCancellationRequested) ShowError(error); }
@@ -38,10 +38,10 @@ public sealed partial class EaLoginPage : Page, ILauncherSignInView
     }
     private void Retry_Click(object sender, RoutedEventArgs e) => InitializeSignIn();
 
-    private async Task StartBrowser(CancellationToken ct)
+    private async Task StartBrowserAsync(CancellationToken ct)
     {
         ErrorPanel.Visibility = Visibility.Collapsed;
-        _attempt = await _auth.BeginSignIn(ct);
+        _attempt = await _auth.BeginSignInAsync(ct);
         var webView = new WebView2();
         _webView = webView;
         WebViewHost.Children.Add(webView);
@@ -51,7 +51,7 @@ public sealed partial class EaLoginPage : Page, ILauncherSignInView
         await webView.EnsureCoreWebView2Async(environment);
         ct.ThrowIfCancellationRequested();
         _environment = environment;
-        await ClearProfile(webView.CoreWebView2);
+        await ClearProfileAsync(webView.CoreWebView2);
         ct.ThrowIfCancellationRequested();
         webView.CoreWebView2.NavigationStarting += NavigationStarting;
         webView.CoreWebView2.NewWindowRequested += NewWindowRequested;
@@ -68,7 +68,7 @@ public sealed partial class EaLoginPage : Page, ILauncherSignInView
         if (_completing || _attempt is null || _lifetime is null) return;
         var ct = _lifetime.Token;
         _completing = true;
-        try { await _auth.CompleteSignIn(_attempt, e.Uri, ct); }
+        try { await _auth.CompleteSignInAsync(_attempt, e.Uri, ct); }
         catch (OperationCanceledException) { }
         catch (Exception error) { if (!ct.IsCancellationRequested) ShowError(error); }
         finally { if (!ct.IsCancellationRequested) _completing = false; }
@@ -80,13 +80,13 @@ public sealed partial class EaLoginPage : Page, ILauncherSignInView
         try
         {
             if (_environment is null || _lifetime is null) return;
-            e.NewWindow = await EaBrowserPopup.Create(_environment, e.WindowFeatures, _log, _lifetime.Token, NavigationStarting);
+            e.NewWindow = await EaBrowserPopup.CreateAsync(_environment, e.WindowFeatures, _log, _lifetime.Token, NavigationStarting);
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { _log.Warning("EA login popup failed ({ErrorType})", error.GetType().Name); }
         finally { deferral.Complete(); }
     }
-    internal static async Task ClearProfile(CoreWebView2 webView)
+    internal static async Task ClearProfileAsync(CoreWebView2 webView)
     {
         webView.CookieManager.DeleteAllCookies();
         await webView.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.Cookies | CoreWebView2BrowsingDataKinds.AllDomStorage);

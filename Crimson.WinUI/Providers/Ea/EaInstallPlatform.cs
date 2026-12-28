@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,8 +19,9 @@ namespace Crimson.Providers.Ea;
 public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : IEaInstallPlatform
 {
     private const string OrganizationOid = "2.5.4.10";
+    private const string FolderVariable = "{installLocation}";
 
-    public Task<IReadOnlyList<string>> FindInstallFolders(CancellationToken ct) => Task.Run<IReadOnlyList<string>>(() =>
+    public Task<IReadOnlyList<string>> FindInstallFoldersAsync(CancellationToken ct) => Task.Run<IReadOnlyList<string>>(() =>
         Registrations(ct).Select(game => game.Folder).Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), ct);
 
     /// <summary>EA games in Windows' list of installed apps.</summary>
@@ -42,21 +44,23 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
                         game.GetValue("InstallLocation") is string folder && Path.IsPathFullyQualified(folder))
                         games.Add((Path.GetFullPath(folder), game.GetValue("UninstallString") as string));
                 }
-                catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException or IOException) { }
+                catch (Exception error) when (IsUnreadable(error)) { }
             }
         }
         return games;
     }
 
-    public async Task RunTouchup(EaManifest manifest, EaInstalledGame installed, ActionType action, CancellationToken ct)
+    private static bool IsUnreadable(Exception error) => error is UnauthorizedAccessException or SecurityException or IOException;
+
+    public async Task RunTouchupAsync(EaManifest manifest, EaInstalledGame installed, ActionType action, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(manifest.Touchup.FilePath)) return;
         var file = EaPaths.Resolve(installed.InstallPath, manifest.Touchup.FilePath.TrimStart('/', '\\'));
         if (!File.Exists(file) || !Path.GetFileName(file).Equals("Touchup.exe", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The EA touchup executable is missing or unsupported.");
         using var fileLock = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (installed.BaseOfferId is null) await RequireEaSignature(file, ct);
-        else if (!await HasEaSignature(file, ct))
+        if (installed.BaseOfferId is null) await RequireEaSignatureAsync(file, ct);
+        else if (!await HasEaSignatureAsync(file, ct))
         {
             // EA signed some with a certificate Windows does not trust, or not at all. An add-on's setup only registers its uninstaller,
             // so the add-on works without it.
@@ -65,7 +69,7 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
         }
         var arguments = TouchupArguments(manifest, installed, action);
         ct.ThrowIfCancellationRequested();
-        using var process = await StartTouchup(file, arguments, installed.InstallPath, ct)
+        using var process = await StartTouchupAsync(file, arguments, installed.InstallPath, ct)
             ?? throw new EaOperationException(new OperationFailure(OperationFailureKind.Permission, "ea_setup_pending",
                 UiStrings.EaElevationRequired, UiStrings.RetryTheRepairIfItFailsAgainReportTheProblem, true));
         // Do not cancel a signed installer halfway through its registry/prerequisite updates.
@@ -77,17 +81,17 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
                 UiStrings.EaSetupFailed, UiStrings.RetryTheOperationIfItFailsAgainReportTheProblem, true));
     }
 
-    public async Task<bool> RunCleanup(EaInstalledGame installed, CancellationToken ct)
+    public async Task<bool> RunCleanupAsync(EaInstalledGame installed, CancellationToken ct)
     {
         if (FindCleanup(installed, ct) is not { } file) return true;
         using var fileLock = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-        await RequireEaSignature(file, ct);
+        await RequireEaSignatureAsync(file, ct);
         ct.ThrowIfCancellationRequested();
         // The program removes its own folder afterwards, so it must not be the working directory.
         var cleanup = new ProcessStartInfo(file, CleanupOperation(installed) + " -autologging")
         { UseShellExecute = true, WorkingDirectory = Environment.SystemDirectory };
         var reason = installed.BaseOfferId is null ? UiStrings.EaCleanupRequired : UiStrings.EaAddonCleanupRequired;
-        using var process = await StartElevated(cleanup, reason, ct)
+        using var process = await StartElevatedAsync(cleanup, reason, ct)
             ?? throw new EaOperationException(new OperationFailure(OperationFailureKind.Permission, "ea_cleanup_declined",
                 reason, UiStrings.RetryTheOperationIfItFailsAgainReportTheProblem, true));
         await process.WaitForExitAsync();
@@ -118,12 +122,16 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
             using var games = root.OpenSubKey(@"SOFTWARE\EA Games");
             foreach (var title in games?.GetSubKeyNames() ?? [])
             {
-                using var game = games!.OpenSubKey(title);
-                if (game?.GetValue("Install Dir") is not string folder || !Path.IsPathFullyQualified(folder) ||
-                    !IsSameFolder(folder, addon.InstallPath)) continue;
-                using var registration = game.OpenSubKey($@"DLCs\{name}");
-                if (registration?.GetValue("UninstallerPath") is string program)
-                    commands.Add($"{program} {registration.GetValue("UninstallerArgs")}");
+                try
+                {
+                    using var game = games!.OpenSubKey(title);
+                    if (game?.GetValue("Install Dir") is not string folder || !Path.IsPathFullyQualified(folder) ||
+                        !IsSameFolder(folder, addon.InstallPath)) continue;
+                    using var registration = game.OpenSubKey($@"DLCs\{name}");
+                    if (registration?.GetValue("UninstallerPath") is string program)
+                        commands.Add($"\"{program.Trim('"')}\" {registration.GetValue("UninstallerArgs")}");
+                }
+                catch (Exception error) when (IsUnreadable(error)) { }
             }
         }
         return commands;
@@ -139,7 +147,7 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
     /// </summary>
     internal static string? CleanupProgram(string? command, string operation)
     {
-        if (command?.Split('"') is not ["", var program, var arguments] || !Path.IsPathFullyQualified(program) ||
+        if (command?.Split('"', 3) is not ["", var program, var arguments] || !Path.IsPathFullyQualified(program) ||
             !arguments.TrimStart().StartsWith(operation, StringComparison.Ordinal)) return null;
         program = Path.GetFullPath(program);
         return Path.GetFileName(program).Equals("Cleanup.exe", StringComparison.OrdinalIgnoreCase) &&
@@ -149,11 +157,11 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
             ? program : null;
     }
 
-    public async Task UnlockFolder(string folder, CancellationToken ct)
+    public async Task UnlockFolderAsync(string folder, CancellationToken ct)
     {
         var unlock = UnlockCommand(folder);
         unlock.UseShellExecute = true;
-        using var process = await StartElevated(unlock, UiStrings.EaUnlockRequired, ct)
+        using var process = await StartElevatedAsync(unlock, UiStrings.EaUnlockRequired, ct)
             ?? throw new EaOperationException(new OperationFailure(OperationFailureKind.Permission, "ea_setup_folder_locked",
                 UiStrings.EaUnlockRequired, UiStrings.RetryTheOperationIfItFailsAgainReportTheProblem, true));
         await process.WaitForExitAsync();
@@ -162,18 +170,24 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
     }
 
     /// <summary>Replaces the permissions of the folder and everything in it with the ones inherited from its parent.</summary>
-    internal static ProcessStartInfo UnlockCommand(string folder) =>
-        new(Path.Combine(Environment.SystemDirectory, "icacls.exe"), $"\"{folder}\" /reset /T /Q")
-        { WindowStyle = ProcessWindowStyle.Hidden, CreateNoWindow = true };
-
-    private async Task RequireEaSignature(string file, CancellationToken ct)
+    internal static ProcessStartInfo UnlockCommand(string folder)
     {
-        if (!await HasEaSignature(file, ct)) throw new InvalidDataException("The EA touchup signature did not verify.");
+        // icacls follows links even with /L, so as administrator it would also reset permissions outside the game.
+        var everything = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false };
+        if (new DirectoryInfo(folder).EnumerateFileSystemInfos("*", everything).Any(entry => entry.Attributes.HasFlag(FileAttributes.ReparsePoint)))
+            throw new InvalidDataException("The EA setup folder contains a link; refusing to change its permissions.");
+        return new(Path.Combine(Environment.SystemDirectory, "icacls.exe"), $"\"{folder}\" /reset /T /Q")
+        { WindowStyle = ProcessWindowStyle.Hidden, CreateNoWindow = true };
     }
 
-    private async Task<bool> HasEaSignature(string file, CancellationToken ct)
+    private async Task RequireEaSignatureAsync(string file, CancellationToken ct)
     {
-        try { return await IsSignedByEa(file, ct); }
+        if (!await HasEaSignatureAsync(file, ct)) throw new InvalidDataException("The EA touchup signature did not verify.");
+    }
+
+    private async Task<bool> HasEaSignatureAsync(string file, CancellationToken ct)
+    {
+        try { return await IsSignedByEaAsync(file, ct); }
         catch (IOException)
         {
             log.Warning("EA setup did not start: Windows PowerShell could not check its signature");
@@ -181,9 +195,9 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
         }
     }
 
-    internal static async Task<bool> IsSignedByEa(string file, CancellationToken ct)
+    internal static async Task<bool> IsSignedByEaAsync(string file, CancellationToken ct)
     {
-        var signer = await EaWindows.PowerShell("""
+        var signer = await EaWindows.PowerShellAsync("""
             $ErrorActionPreference = 'Stop'
             $signature = Get-AuthenticodeSignature -LiteralPath $env:CRIMSON_EA_FILE
             if ($signature.Status -eq 'Valid') { [Convert]::ToBase64String($signature.SignerCertificate.RawData) }
@@ -211,25 +225,26 @@ public sealed class EaInstallPlatform(ElevationNotice elevation, ILogger log) : 
         };
         if (string.IsNullOrEmpty(template)) template = manifest.Touchup.InstallArguments;
         var arguments = string.Join(' ', [template, .. manifest.SetupOptions])
-            .Replace("{locale}", manifest.ResolveLocale(installed.Locale), StringComparison.Ordinal)
-            .Replace("{installLocation}", installed.InstallPath, StringComparison.Ordinal);
-        if (arguments.Contains('{') || arguments.Contains('}')) throw new InvalidDataException("Unsupported EA touchup arguments.");
-        return arguments;
+            .Replace("{locale}", manifest.ResolveLocale(installed.Locale), StringComparison.Ordinal);
+        // Checked before the folder goes in, because its name may hold braces of its own.
+        if (arguments.Replace(FolderVariable, "", StringComparison.Ordinal).AsSpan().ContainsAny('{', '}'))
+            throw new InvalidDataException("Unsupported EA touchup arguments.");
+        return arguments.Replace(FolderVariable, installed.InstallPath, StringComparison.Ordinal);
     }
 
     /// <summary>Null when the installer needs elevation and the user declined it or it could not start.</summary>
-    private async Task<Process?> StartTouchup(string file, string arguments, string folder, CancellationToken ct)
+    private async Task<Process?> StartTouchupAsync(string file, string arguments, string folder, CancellationToken ct)
     {
         var setup = new ProcessStartInfo(file, arguments) { UseShellExecute = false, WorkingDirectory = folder };
         try { return Process.Start(setup); }
         catch (Win32Exception error) when (error.NativeErrorCode == 740)
         {
             setup.UseShellExecute = true;
-            return await StartElevated(setup, UiStrings.EaElevationRequired, ct);
+            return await StartElevatedAsync(setup, UiStrings.EaElevationRequired, ct);
         }
     }
 
-    private async Task<Process?> StartElevated(ProcessStartInfo command, string reason, CancellationToken ct)
+    private async Task<Process?> StartElevatedAsync(ProcessStartInfo command, string reason, CancellationToken ct)
     {
         command.Verb = "runas";
         Process? process = null;

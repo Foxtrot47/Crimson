@@ -69,16 +69,11 @@ public sealed class EaManifest
     private static string[] ReadContentIds(XElement root) =>
         Children(Child(root, "contentIDs"), "contentID").Select(node => node.Value.Trim()).ToArray();
 
-    private static Dictionary<string, string[]> ReadLocalePaths(IEnumerable<XElement> groups, string name)
-    {
-        var paths = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
-        foreach (var group in groups)
-        {
-            if ((string?)group.Attribute("locale") is not { Length: > 0 } locale) continue;
-            paths[locale] = Children(group, name).Select(node => node.Value.Trim()).Where(value => value.Length > 0).ToArray();
-        }
-        return paths;
-    }
+    private static Dictionary<string, string[]> ReadLocalePaths(IEnumerable<XElement> groups, string name) =>
+        groups.Where(group => !string.IsNullOrEmpty((string?)group.Attribute("locale")))
+            .GroupBy(group => (string)group.Attribute("locale")!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(locale => locale.Key, locale => locale.SelectMany(group => Children(group, name))
+                .Select(node => node.Value.Trim()).Where(value => value.Length > 0).ToArray(), StringComparer.OrdinalIgnoreCase);
 
     private static EaManifestLauncher[] ReadLaunchers(XElement root) =>
         Children(Child(root, "runtime"), "launcher").Select(node => new EaManifestLauncher(

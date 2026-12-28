@@ -56,10 +56,10 @@ public sealed class EaLsxServer : IAsyncDisposable
         _secondary = new TcpListener(IPAddress.Loopback, secondaryPort) { ExclusiveAddressUse = true };
         try { _listener.Start(MaximumClients); _secondary.Start(MaximumDrains); }
         catch { _listener.Stop(); _secondary.Stop(); _lifetime.Dispose(); throw; }
-        _listeners = [Accept(_listener, challenge: true), Accept(_secondary, challenge: false)];
+        _listeners = [AcceptAsync(_listener, challenge: true), AcceptAsync(_secondary, challenge: false)];
         Completion = Task.WhenAny(_listeners).Unwrap();
     }
-    private async Task Accept(TcpListener listener, bool challenge)
+    private async Task AcceptAsync(TcpListener listener, bool challenge)
     {
         var clients = challenge ? _clients : _drains;
         var limit = challenge ? MaximumClients : MaximumDrains;
@@ -79,7 +79,7 @@ public sealed class EaLsxServer : IAsyncDisposable
                 lock (_sync)
                 {
                     if (clients.Count >= limit) { client.Dispose(); continue; }
-                    var task = Handle(client, challenge);
+                    var task = HandleAsync(client, challenge);
                     clients.Add(task);
                     _ = task.ContinueWith(completed => { lock (_sync) clients.Remove(completed); }, TaskScheduler.Default);
                 }
@@ -97,15 +97,15 @@ public sealed class EaLsxServer : IAsyncDisposable
         }
         catch (SocketException) { return false; }
     }
-    private async Task Handle(TcpClient client, bool challenge)
+    private async Task HandleAsync(TcpClient client, bool challenge)
     {
         using (client)
         {
             try
             {
                 var stream = client.GetStream();
-                if (challenge) await Serve(stream);
-                else await Discard(stream);
+                if (challenge) await ServeAsync(stream);
+                else await DiscardAsync(stream);
             }
             catch (Exception error) when (error is IOException or InvalidDataException or SocketException or OperationCanceledException or
                 System.Xml.XmlException or InvalidOperationException or FormatException or CryptographicException)
@@ -114,25 +114,25 @@ public sealed class EaLsxServer : IAsyncDisposable
             }
         }
     }
-    private async Task Discard(NetworkStream stream)
+    private async Task DiscardAsync(NetworkStream stream)
     {
         var buffer = new byte[1024];
         while (await stream.ReadAsync(buffer, _lifetime.Token) != 0) { }
     }
-    private async Task Serve(NetworkStream stream)
+    private async Task ServeAsync(NetworkStream stream)
     {
         var frames = new Frames(stream);
-        if (await Authenticate(stream, frames) is not { } codec) return;
+        if (await AuthenticateAsync(stream, frames) is not { } codec) return;
         _gameConnected.TrySetResult();
         while (!_lifetime.IsCancellationRequested)
         {
-            var packet = EaLsxProtocol.Decode(await frames.Read(_lifetime.Token), codec);
-            var response = await _session.Reply(EaLsxProtocol.Parse(packet), _lifetime.Token);
+            var packet = EaLsxProtocol.Decode(await frames.ReadAsync(_lifetime.Token), codec);
+            var response = await _session.ReplyAsync(EaLsxProtocol.Parse(packet), _lifetime.Token);
             if (response is not null) await stream.WriteAsync(EaLsxProtocol.Encode(response, codec), _lifetime.Token);
         }
     }
     /// <summary>Runs the challenge handshake; returns the connection's codec key, or null when the client's proof is wrong.</summary>
-    private async Task<byte[]?> Authenticate(NetworkStream stream, Frames frames)
+    private async Task<byte[]?> AuthenticateAsync(NetworkStream stream, Frames frames)
     {
         using var startup = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         startup.CancelAfter(TimeSpan.FromSeconds(15));
@@ -140,7 +140,7 @@ public sealed class EaLsxServer : IAsyncDisposable
         await stream.WriteAsync(EaLsxProtocol.Packet(new XElement("Event", new XAttribute("sender", "EALS"),
             new XElement("Challenge", new XAttribute("key", key), new XAttribute("version", "13,809,0,6322"),
                 new XAttribute("build", "release"))), terminated: true), startup.Token);
-        var request = EaLsxProtocol.Parse(await frames.Read(startup.Token));
+        var request = EaLsxProtocol.Parse(await frames.ReadAsync(startup.Token));
         var id = (string?)request.Attribute("id");
         var proof = request.Elements().SingleOrDefault();
         if (request.Name != "Request" || proof?.Name != "ChallengeResponse" || !EaLsxProtocol.RequestId(id) ||
@@ -159,13 +159,13 @@ public sealed class EaLsxServer : IAsyncDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         await _lifetime.CancelAsync();
         _listener.Stop(); _secondary.Stop();
-        await Drain(_listeners);
+        await DrainAsync(_listeners);
         Task[] clients;
         lock (_sync) clients = [.. _clients, .. _drains];
-        await Drain(clients);
+        await DrainAsync(clients);
         _lifetime.Dispose();
     }
-    private static async Task Drain(Task[] tasks)
+    private static async Task DrainAsync(Task[] tasks)
     {
         try { await Task.WhenAll(tasks); }
         catch (Exception) { }
@@ -175,7 +175,7 @@ public sealed class EaLsxServer : IAsyncDisposable
         private readonly byte[] _buffer = new byte[8192];
         private int _offset;
         private int _count;
-        public async Task<byte[]> Read(CancellationToken ct)
+        public async Task<byte[]> ReadAsync(CancellationToken ct)
         {
             using var packet = new MemoryStream();
             while (true)

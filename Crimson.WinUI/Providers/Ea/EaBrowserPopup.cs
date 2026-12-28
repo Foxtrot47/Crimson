@@ -32,7 +32,7 @@ internal sealed partial class EaBrowserPopup : Window
             s_openWindows.Remove(this);
         };
     }
-    public static async Task<CoreWebView2> Create(CoreWebView2Environment environment, CoreWebView2WindowFeatures? features,
+    public static async Task<CoreWebView2> CreateAsync(CoreWebView2Environment environment, CoreWebView2WindowFeatures? features,
         ILogger log, CancellationToken ct,
         TypedEventHandler<CoreWebView2, CoreWebView2NavigationStartingEventArgs>? navigation = null)
     {
@@ -52,7 +52,7 @@ internal sealed partial class EaBrowserPopup : Window
             {
                 args.Handled = true;
                 var deferral = args.GetDeferral();
-                try { args.NewWindow = await Create(environment, args.WindowFeatures, log, ct, navigation); }
+                try { args.NewWindow = await CreateAsync(environment, args.WindowFeatures, log, ct, navigation); }
                 catch (OperationCanceledException) { }
                 catch (Exception error) when (error is not OutOfMemoryException)
                 {

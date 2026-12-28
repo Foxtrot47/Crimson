@@ -139,10 +139,10 @@ internal sealed class EaRangeStream(
         _pending.Enqueue(block);
         if (_workers >= Concurrency) return;
         _workers++;
-        _ = Task.Run(Work, CancellationToken.None);
+        _ = Task.Run(WorkAsync, CancellationToken.None);
     }
 
-    private async Task Work()
+    private async Task WorkAsync()
     {
         while (TakePending() is { } block)
         {
@@ -150,7 +150,7 @@ internal sealed class EaRangeStream(
             {
                 using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, block.Cancellation.Token);
                 if (pause is not null) await pause.WaitAsync(stop.Token).ConfigureAwait(false);
-                block.Source.SetResult(await Fetch(block.Start, block.End, stop.Token).ConfigureAwait(false));
+                block.Source.SetResult(await FetchAsync(block.Start, block.End, stop.Token).ConfigureAwait(false));
             }
             catch (OperationCanceledException) { block.Source.SetCanceled(CancellationToken.None); }
             catch (Exception error)
@@ -174,7 +174,7 @@ internal sealed class EaRangeStream(
         }
     }
 
-    private async Task<byte[]> Fetch(long start, long end, CancellationToken token)
+    private async Task<byte[]> FetchAsync(long start, long end, CancellationToken token)
     {
         var renewed = false;
         for (var attempt = 1; ; attempt++)
@@ -182,7 +182,7 @@ internal sealed class EaRangeStream(
             var current = _descriptor;
             if (!EaContentPolicy.IsDownloadUri(current.Uri)) throw new InvalidDataException("Untrusted EA download destination.");
             byte[]? bytes;
-            try { bytes = await Request(current.Uri, start, end, token).ConfigureAwait(false); }
+            try { bytes = await RequestAsync(current.Uri, start, end, token).ConfigureAwait(false); }
             catch (Exception error) when (!token.IsCancellationRequested && error is HttpRequestException or IOException or OperationCanceledException)
             {
                 // A deadline or dropped connection is a network failure, never the caller's cancellation. The inner
@@ -195,12 +195,12 @@ internal sealed class EaRangeStream(
             if (renewed) throw new HttpRequestException("The EA package URL could not be renewed.");
             renewed = true;
             attempt--;
-            await Renew(current, token).ConfigureAwait(false);
+            await RenewAsync(current, token).ConfigureAwait(false);
         }
     }
 
     /// <summary>Requests in flight are refused together when the signed URL expires; the first one renews it for all.</summary>
-    private async Task Renew(EaDownloadDescriptor refused, CancellationToken token)
+    private async Task RenewAsync(EaDownloadDescriptor refused, CancellationToken token)
     {
         await _renewal.WaitAsync(token).ConfigureAwait(false);
         try
@@ -214,7 +214,7 @@ internal sealed class EaRangeStream(
     }
 
     /// <summary>The requested range, or null when the signed URL was refused and must be renewed.</summary>
-    private async Task<byte[]?> Request(Uri uri, long start, long end, CancellationToken cancellation)
+    private async Task<byte[]?> RequestAsync(Uri uri, long start, long end, CancellationToken cancellation)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(RequestTimeout);

@@ -90,6 +90,44 @@ public sealed class EaAddonTests
     }
 
     [Fact]
+    public async Task A_cancelled_add_on_leaves_the_files_it_found_in_the_game_folder()
+    {
+        await using var context = new EaTestContext();
+        context.Addons.Add(EaTestContext.Addon);
+        await Connect(context);
+        await Run(context, EaTestContext.App, ActionType.Install, context.GameRoot);
+        Directory.CreateDirectory(Path.GetDirectoryName(Maps(context.GameRoot))!);
+        await File.WriteAllTextAsync(Maps(context.GameRoot), "synthetic maps");
+
+        context.InstallPlatform.OnSetup = () =>
+        {
+            context.Installer.CancelInstall(EaTestContext.AddonApp);
+            throw new OperationCanceledException();
+        };
+        Assert.Equal(ActionStatus.Cancelled,
+            (await context.Run(new InstallItem(EaTestContext.AddonApp, ActionType.Install, context.GameRoot))).Status);
+        Assert.Null(context.Installed.Find("test-addon"));
+        Assert.True(File.Exists(Maps(context.GameRoot)));
+        Assert.False(File.Exists(Path.Combine(context.GameRoot, "__Installer", "DLC", "Xpack5", "__Installer", "installerdata.xml")));
+    }
+
+    [Fact]
+    public async Task An_add_on_cannot_be_moved_away_from_its_game()
+    {
+        await using var context = new EaTestContext();
+        context.Addons.Add(EaTestContext.Addon);
+        await Connect(context);
+        await Run(context, EaTestContext.App, ActionType.Install, context.GameRoot);
+        await Run(context, EaTestContext.AddonApp, ActionType.Install, context.GameRoot);
+
+        var elsewhere = Path.Combine(context.Root, "elsewhere");
+        Assert.Equal(ActionStatus.Failed, (await context.Run(
+            new InstallItem(EaTestContext.AddonApp, ActionType.Move, context.GameRoot) { MoveLocation = elsewhere })).Status);
+        Assert.False(Directory.Exists(elsewhere));
+        Assert.All(context.Installed.Games, game => Assert.Equal(context.GameRoot, game.InstallPath));
+    }
+
+    [Fact]
     public async Task An_add_on_needs_its_game_and_does_not_outlive_its_failed_install()
     {
         await using var context = new EaTestContext();
@@ -139,7 +177,7 @@ public sealed class EaAddonTests
     private static async Task<EaLibrary> Connect(EaTestContext context)
     {
         await context.Connect();
-        await context.Catalog.Get();
+        await context.Catalog.GetAsync();
         var library = new EaLibrary(context.Auth, context.Catalog, context.Installed, new Runtime(), Serilog.Core.Logger.None);
         context.FindGame = library.GetGameInfo;
         return library;
@@ -150,7 +188,7 @@ public sealed class EaAddonTests
 
     private sealed class Runtime : IEaRuntime
     {
-        public Task<IEaRunningGame> Start(EaSession session, EaOffer offer, EaInstalledGame installed, string? battlelogArguments, CancellationToken ct) =>
+        public Task<IEaRunningGame> StartAsync(EaSession session, EaOffer offer, EaInstalledGame installed, string? battlelogArguments, CancellationToken ct) =>
             throw new NotSupportedException();
     }
 }

@@ -54,7 +54,7 @@ public sealed class EaCatalogTests
                 }
             });
         }));
-        var catalog = await new EaApi(http).GetCatalog(EaTestContext.Session(), CancellationToken.None);
+        var catalog = await new EaApi(http).GetCatalogAsync(EaTestContext.Session(), CancellationToken.None);
         Assert.Equal(2, pages);
         Assert.Equal(["addon", "keep", "steam"], catalog.Offers.Select(offer => offer.OfferId).Order().ToArray());
         Assert.Equal("Localized Game", catalog.Offers.Single(offer => offer.OfferId == "keep").Title);
@@ -67,7 +67,7 @@ public sealed class EaCatalogTests
         {
             data = new { me = new { legacyEntitlements = new { next = "same", items = Array.Empty<object>() } } }
         }))));
-        await Assert.ThrowsAsync<InvalidDataException>(() => new EaApi(http).GetCatalog(EaTestContext.Session(), CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidDataException>(() => new EaApi(http).GetCatalogAsync(EaTestContext.Session(), CancellationToken.None));
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class EaCatalogTests
     {
         await using var context = new EaTestContext();
         await context.Connect();
-        var cached = await context.Catalog.Get();
+        var cached = await context.Catalog.GetAsync();
         context.Catalog.Invalidate();
         var requests = 0;
         context.ApiResponse = (_, _) =>
@@ -83,13 +83,13 @@ public sealed class EaCatalogTests
             requests++;
             throw new HttpRequestException("synthetic offline failure");
         };
-        Assert.Same(cached, await context.Catalog.Get());
+        Assert.Same(cached, await context.Catalog.GetAsync());
         // Starting an installed game offline must not wait for retries.
         Assert.Equal(1, requests);
         await context.Connect(EaTestContext.Session("another-user"));
         Assert.Null(context.Catalog.Snapshot);
         requests = 0;
-        await Assert.ThrowsAsync<HttpRequestException>(() => context.Catalog.Get());
+        await Assert.ThrowsAsync<HttpRequestException>(() => context.Catalog.GetAsync());
         Assert.Equal(Crimson.Utils.ConnectionRetry.Retries + 1, requests);
     }
 
@@ -98,10 +98,10 @@ public sealed class EaCatalogTests
     {
         await using var context = new EaTestContext();
         await context.Connect();
-        await context.Catalog.Get();
+        await context.Catalog.GetAsync();
         context.Catalog.Invalidate();
         context.ApiResponse = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
-        await Assert.ThrowsAsync<EaApiException>(() => context.Catalog.Get());
+        await Assert.ThrowsAsync<EaApiException>(() => context.Catalog.GetAsync());
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed class EaCatalogTests
     {
         await using var context = new EaTestContext();
         await context.Connect();
-        var cached = await context.Catalog.Get();
+        var cached = await context.Catalog.GetAsync();
         await WriteCache(context, cached with { RefreshedAt = DateTimeOffset.UtcNow.AddHours(-1) });
         context.CatalogVersion = "2.0";
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -126,14 +126,14 @@ public sealed class EaCatalogTests
         var refreshed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         catalog.Changed += () => { if (catalog.Snapshot?.Offers.Single().Version == "2.0") refreshed.TrySetResult(); };
 
-        Assert.Equal("1.0", Assert.Single((await catalog.Get().WaitAsync(TimeSpan.FromSeconds(5))).Offers).Version);
-        Assert.Equal("1.0", Assert.Single((await catalog.Get().WaitAsync(TimeSpan.FromSeconds(5))).Offers).Version);
+        Assert.Equal("1.0", Assert.Single((await catalog.GetAsync().WaitAsync(TimeSpan.FromSeconds(5))).Offers).Version);
+        Assert.Equal("1.0", Assert.Single((await catalog.GetAsync().WaitAsync(TimeSpan.FromSeconds(5))).Offers).Version);
         release.SetResult();
         await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await catalog.BackgroundRefresh.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(1, entitlementRequests);
-        Assert.Equal("2.0", Assert.Single((await catalog.Get()).Offers).Version);
+        Assert.Equal("2.0", Assert.Single((await catalog.GetAsync()).Offers).Version);
     }
 
     [Fact]
@@ -141,19 +141,19 @@ public sealed class EaCatalogTests
     {
         await using var context = new EaTestContext();
         await context.Connect();
-        var cached = await context.Catalog.Get();
+        var cached = await context.Catalog.GetAsync();
         context.ApiResponse = (_, _) => Task.FromResult(EaTestContext.Json(new
         {
             data = new { me = new { legacyEntitlements = new { items = Array.Empty<object>() } } }
         }));
 
         context.Catalog.Invalidate();
-        Assert.Same(cached, await context.Catalog.Get());
+        Assert.Same(cached, await context.Catalog.GetAsync());
         var restarted = new EaCatalog(context.Auth, context.Api, context.ProviderRoot, context.Protector);
-        Assert.Single((await restarted.Get()).Offers);
+        Assert.Single((await restarted.GetAsync()).Offers);
 
         context.Catalog.Invalidate();
-        Assert.Empty((await context.Catalog.Get()).Offers);
+        Assert.Empty((await context.Catalog.GetAsync()).Offers);
     }
 
     [Theory]
@@ -163,13 +163,60 @@ public sealed class EaCatalogTests
     {
         await using var context = new EaTestContext();
         await context.Connect();
-        var cached = await context.Catalog.Get();
+        var cached = await context.Catalog.GetAsync();
         context.Catalog.Invalidate();
         context.ApiResponse = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json")
         });
-        Assert.Same(cached, await context.Catalog.Get());
+        Assert.Same(cached, await context.Catalog.GetAsync());
+    }
+
+    [Fact]
+    public async Task An_invalidation_during_a_refresh_is_not_lost()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        EaCatalog? catalog = null;
+        var requests = 0;
+        using var http = new HttpClient(new EaTestContext.Handler(async (request, ct) =>
+        {
+            var body = await request.Content!.ReadAsStringAsync(ct);
+            // The user leaves the store, maybe after buying a game, while an older request is still on its way.
+            if (body.Contains("getLegacyEntitlements", StringComparison.Ordinal) && ++requests == 1) catalog!.Invalidate();
+            return await Forward(context.Http, request, body, ct);
+        }));
+        catalog = new EaCatalog(context.Auth, new EaApi(http), context.ProviderRoot, context.Protector);
+        await catalog.GetAsync();
+        await catalog.GetAsync();
+        Assert.Equal(2, requests);
+        await catalog.GetAsync();
+        Assert.Equal(2, requests);
+    }
+
+    [Fact]
+    public async Task Empty_catalog_fields_fall_back_like_missing_ones()
+    {
+        using var http = new HttpClient(new EaTestContext.Handler(async (request, ct) =>
+            (await request.Content!.ReadAsStringAsync(ct)).Contains("getLegacyEntitlements")
+                ? EaTestContext.Json(new { data = new { me = new { legacyEntitlements = new { items = new[] { Entitlement("game") } } } } })
+                : EaTestContext.Json(new
+                {
+                    data = new
+                    {
+                        legacyOffers = new[]
+                        {
+                            new
+                            {
+                                offerId = "game", displayName = "Game", dipManifestRelativePath = "", softwarePlatform = "", basePlatform = "PCWIN",
+                                downloads = new[] { new { gameVersion = "", version = "1.0" } }
+                            }
+                        },
+                        gameProducts = new { items = new[] { new { originOfferId = "game", name = "", baseItem = new { title = "" } } } }
+                    }
+                })));
+        var offer = Assert.Single((await new EaApi(http).GetCatalogAsync(EaTestContext.Session(), CancellationToken.None)).Offers);
+        Assert.Equal(("Game", "PCWIN", "1.0", "__Installer/installerdata.xml"), (offer.Title, offer.Platform, offer.Version, offer.ManifestPath));
     }
 
     [Fact]
@@ -179,10 +226,10 @@ public sealed class EaCatalogTests
         await context.Connect();
         // A directory in place of the cache file makes every write fail.
         Directory.CreateDirectory(CacheFile(context, "test-user"));
-        var snapshot = await context.Catalog.Get();
+        var snapshot = await context.Catalog.GetAsync();
         Assert.Single(snapshot.Offers);
         Assert.Same(snapshot, context.Catalog.Snapshot);
-        Assert.NotNull(await context.Catalog.GetDetails(EaTestContext.App));
+        Assert.NotNull(await context.Catalog.GetDetailsAsync(EaTestContext.App));
     }
 
     [Fact]
@@ -190,7 +237,7 @@ public sealed class EaCatalogTests
     {
         await using var context = new EaTestContext();
         await context.Connect();
-        await context.Catalog.Get();
+        await context.Catalog.GetAsync();
         var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         context.MetadataResponse = async (request, ct) =>
@@ -201,9 +248,9 @@ public sealed class EaCatalogTests
             await release.Task.WaitAsync(ct);
             return EaTestContext.Json(new { data = new { gameHubCollection = new { items = Array.Empty<object>() } } });
         };
-        var details = context.Catalog.GetDetails(EaTestContext.App);
+        var details = context.Catalog.GetDetailsAsync(EaTestContext.App);
         await requested.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await context.Catalog.Get(force: true).WaitAsync(TimeSpan.FromSeconds(5));
+        await context.Catalog.GetAsync(force: true).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.False(details.IsCompleted);
         release.SetResult();
         Assert.NotNull((await details)!.Metadata!.ScreenshotsCheckedAt);
@@ -217,8 +264,8 @@ public sealed class EaCatalogTests
         var reentered = false;
         // A synchronous observer that reads the catalog again must not wait on the catalog's own lock.
         context.Catalog.Changed += () =>
-            reentered = Task.Run(() => context.Catalog.GetDetails(EaTestContext.App)).Wait(TimeSpan.FromSeconds(5));
-        await context.Catalog.Get();
+            reentered = Task.Run(() => context.Catalog.GetDetailsAsync(EaTestContext.App)).Wait(TimeSpan.FromSeconds(5));
+        await context.Catalog.GetAsync();
         Assert.True(reentered);
     }
 

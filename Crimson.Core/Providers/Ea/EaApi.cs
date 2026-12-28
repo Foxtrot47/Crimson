@@ -123,28 +123,28 @@ public sealed class EaApi(HttpClient http)
         }
         """;
 
-    public async Task<EaTokenSet> ExchangeToken(
+    public async Task<EaTokenSet> ExchangeTokenAsync(
         IReadOnlyList<KeyValuePair<string, string>> form, EaTokenSet? previous, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, EaOAuth.TokenEndpoint)
         {
             Content = new FormUrlEncodedContent(form)
         };
-        using var response = await Send(request, ct);
+        using var response = await SendAsync(request, ct);
         if (!response.IsSuccessStatusCode)
         {
             throw new EaApiException(response.StatusCode, response.StatusCode == HttpStatusCode.Unauthorized ||
-                response.StatusCode == HttpStatusCode.BadRequest && await IsRejectedGrant(response, ct));
+                response.StatusCode == HttpStatusCode.BadRequest && await IsRejectedGrantAsync(response, ct));
         }
-        using var json = await ReadJson(response, ct);
+        using var json = await ReadJsonAsync(response, ct);
         return EaTokenSet.FromResponse(json.RootElement, DateTimeOffset.UtcNow, previous);
     }
 
-    private static async Task<bool> IsRejectedGrant(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<bool> IsRejectedGrantAsync(HttpResponseMessage response, CancellationToken ct)
     {
         try
         {
-            using var error = await ReadJson(response, ct);
+            using var error = await ReadJsonAsync(response, ct);
             return Text(error.RootElement, "error") is "invalid_grant" or "invalid_token";
         }
         catch (JsonException)
@@ -154,9 +154,9 @@ public sealed class EaApi(HttpClient http)
         }
     }
 
-    public async Task<EaIdentity> GetIdentity(string accessToken, CancellationToken ct)
+    public async Task<EaIdentity> GetIdentityAsync(string accessToken, CancellationToken ct)
     {
-        var data = await GraphQl(accessToken, CurrentUserQuery, null, ct);
+        var data = await GraphQlAsync(accessToken, CurrentUserQuery, null, ct);
         var me = Object(data, "me");
         if (Boolean(me, "isBanned")) throw new EaAuthException("This EA account is unavailable.");
         var id = Text(me, "userId");
@@ -171,15 +171,15 @@ public sealed class EaApi(HttpClient http)
     }
 
     /// <summary>For a caller with no saved library to fall back on, which waits for EA to be reachable again.</summary>
-    internal Task<EaCatalogSnapshot> GetFirstCatalog(EaSession session, CancellationToken ct) =>
-        _retry.ExecuteAsync(async token => await GetCatalog(session, token), ct).AsTask();
+    internal Task<EaCatalogSnapshot> GetFirstCatalogAsync(EaSession session, CancellationToken ct) =>
+        _retry.ExecuteAsync(async token => await GetCatalogAsync(session, token), ct).AsTask();
 
-    public async Task<EaCatalogSnapshot> GetCatalog(EaSession session, CancellationToken ct)
+    public async Task<EaCatalogSnapshot> GetCatalogAsync(EaSession session, CancellationToken ct)
     {
-        var active = (await GetEntitlements(session, ct)).Where(item => Text(item, "status") == "ACTIVE" &&
+        var active = (await GetEntitlementsAsync(session, ct)).Where(item => Text(item, "status") == "ACTIVE" &&
             !Boolean(item, "isSubscriptionExpired") && !string.IsNullOrEmpty(Text(item, "productId"))).ToArray();
         var ids = active.Select(item => Text(item, "productId")!).Distinct(StringComparer.Ordinal).ToArray();
-        var batches = await GetCatalogBatches(session, ids, ct);
+        var batches = await GetCatalogBatchesAsync(session, ids, ct);
         var offers = IndexBy(batches.SelectMany(data => RequiredArray(data, "legacyOffers")), "offerId");
         var products = IndexBy(batches.SelectMany(data => RequiredArray(Object(data, "gameProducts"), "items")), "originOfferId");
         var suppressed = SuppressedOffers(active, offers);
@@ -188,14 +188,14 @@ public sealed class EaApi(HttpClient http)
                 .Select(id => ToOffer(id, offers[id], products.GetValueOrDefault(id))).ToArray());
     }
 
-    private async Task<List<JsonElement>> GetEntitlements(EaSession session, CancellationToken ct)
+    private async Task<List<JsonElement>> GetEntitlementsAsync(EaSession session, CancellationToken ct)
     {
         var entitlements = new List<JsonElement>();
         var cursors = new HashSet<string>(StringComparer.Ordinal);
         string? cursor = null;
         do
         {
-            var data = await GraphQl(session.Tokens.AccessToken, EntitlementsQuery, writer =>
+            var data = await GraphQlAsync(session.Tokens.AccessToken, EntitlementsQuery, writer =>
             {
                 writer.WriteNumber("limit", 100);
                 writer.WriteString("next", cursor);
@@ -212,7 +212,7 @@ public sealed class EaApi(HttpClient http)
         return entitlements;
     }
 
-    private async Task<JsonElement[]> GetCatalogBatches(EaSession session, string[] ids, CancellationToken ct)
+    private async Task<JsonElement[]> GetCatalogBatchesAsync(EaSession session, string[] ids, CancellationToken ct)
     {
         using var gate = new SemaphoreSlim(3);
         return await Task.WhenAll(ids.Chunk(16).Select(async batch =>
@@ -220,7 +220,7 @@ public sealed class EaApi(HttpClient http)
             await gate.WaitAsync(ct);
             try
             {
-                return await GraphQl(session.Tokens.AccessToken, CatalogQuery, writer =>
+                return await GraphQlAsync(session.Tokens.AccessToken, CatalogQuery, writer =>
                 {
                     writer.WriteString("locale", "DEFAULT");
                     writer.WriteStartArray("offerIds");
@@ -276,12 +276,12 @@ public sealed class EaApi(HttpClient http)
         };
     }
 
-    public async Task<EaDownloadDescriptor> GetDownload(EaSession session, string offerId, CancellationToken ct)
+    public async Task<EaDownloadDescriptor> GetDownloadAsync(EaSession session, string offerId, CancellationToken ct)
     {
         JsonElement data;
         try
         {
-            data = await _retry.ExecuteAsync(async token => await GraphQl(session.Tokens.AccessToken, DownloadQuery,
+            data = await _retry.ExecuteAsync(async token => await GraphQlAsync(session.Tokens.AccessToken, DownloadQuery,
                 writer => writer.WriteString("offerId", offerId), token), ct);
         }
         catch (EaApiException error) when (error.StatusCode == HttpStatusCode.Forbidden)
@@ -299,12 +299,12 @@ public sealed class EaApi(HttpClient http)
     }
 
     /// <summary>A fresh one-use code that signs the account in to a game's own online service.</summary>
-    public async Task<string> GetGameAuthCode(EaSession session, string clientId, CancellationToken ct)
+    public async Task<string> GetGameAuthCodeAsync(EaSession session, string clientId, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get,
             EaOAuth.AuthBase + "/connect/auth?client_id=" + Uri.EscapeDataString(clientId) +
             "&release_type=prod&response_type=code&access_token=" + Uri.EscapeDataString(session.Tokens.AccessToken));
-        using var response = await Send(request, ct);
+        using var response = await SendAsync(request, ct);
         if (response.StatusCode != HttpStatusCode.Found || response.Headers.Location is not { } location)
             throw new EaApiException(response.StatusCode, response.StatusCode == HttpStatusCode.Unauthorized);
         var uri = location.IsAbsoluteUri ? location : new Uri(new Uri(EaOAuth.AuthBase), location);
@@ -315,7 +315,7 @@ public sealed class EaApi(HttpClient http)
         return codes[0].Value;
     }
 
-    internal async Task<JsonElement> GraphQl(string? accessToken, string query, Action<Utf8JsonWriter>? variables,
+    internal async Task<JsonElement> GraphQlAsync(string? accessToken, string query, Action<Utf8JsonWriter>? variables,
         CancellationToken ct, string endpoint = GraphQlEndpoint)
     {
         using var body = new MemoryStream();
@@ -331,9 +331,9 @@ public sealed class EaApi(HttpClient http)
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = new ByteArrayContent(body.ToArray()) };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         if (accessToken is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        using var response = await Send(request, ct);
+        using var response = await SendAsync(request, ct);
         if (!response.IsSuccessStatusCode) throw new EaApiException(response.StatusCode, response.StatusCode == HttpStatusCode.Unauthorized);
-        using var json = await ReadJson(response, ct);
+        using var json = await ReadJsonAsync(response, ct);
         if (json.RootElement.TryGetProperty("errors", out var errors) &&
             errors.ValueKind is not JsonValueKind.Null && (errors.ValueKind != JsonValueKind.Array || errors.GetArrayLength() != 0))
             throw IsForbidden(errors) ? new EaApiException(HttpStatusCode.Forbidden) : new InvalidDataException("EA returned a GraphQL error.");
@@ -342,7 +342,7 @@ public sealed class EaApi(HttpClient http)
         return data.Clone();
     }
 
-    internal async Task<HttpResponseMessage> Send(HttpRequestMessage request, CancellationToken ct)
+    internal async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
         try { return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct); }
@@ -358,16 +358,24 @@ public sealed class EaApi(HttpClient http)
     private static bool IsForbidden(JsonElement errors) => errors.ValueKind == JsonValueKind.Array &&
         errors.EnumerateArray().Any(error => Text(Object(error, "extensions"), "code") == "FORBIDDEN");
 
-    private static async Task<JsonDocument> ReadJson(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response, CancellationToken ct)
     {
         await response.Content.LoadIntoBufferAsync(16 * 1024 * 1024, ct);
         return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
     }
 
-    internal static string? Text(JsonElement element, string name) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value)
-            ? value.ValueKind == JsonValueKind.String ? value.GetString() : value.ValueKind == JsonValueKind.Number ? value.GetRawText() : null
-            : null;
+    /// <summary>Null when the field is missing or empty, so an empty one never hides a fallback.</summary>
+    internal static string? Text(JsonElement element, string name)
+    {
+        if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(name, out var value)) return null;
+        var text = value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Number => value.GetRawText(),
+            _ => null
+        };
+        return string.IsNullOrEmpty(text) ? null : text;
+    }
     internal static bool Boolean(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
     internal static JsonElement Object(JsonElement element, string name) =>

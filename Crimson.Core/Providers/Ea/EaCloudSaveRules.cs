@@ -90,7 +90,9 @@ internal sealed class EaCloudSaveRules
     {
         var end = value.IndexOf("%/", StringComparison.Ordinal);
         if (!value.StartsWith('%') || end < 1) throw new InvalidDataException("An EA save path has no root.");
-        return _folders.TryGetValue(value[..(end + 1)], out var folder) ? (folder, value[(end + 2)..]) : null;
+        if (!_folders.TryGetValue(value[..(end + 1)], out var folder)) return null;
+        // Windows has no path for a folder on a missing drive. Leaving such a rule out would make its saves look deleted.
+        return Path.IsPathFullyQualified(folder) ? (folder, value[(end + 2)..]) : throw new InvalidDataException("An EA save folder is unavailable.");
     }
 
     public bool Matches(string path) => !_ignoredExtensions.Contains(Path.GetExtension(path)) &&

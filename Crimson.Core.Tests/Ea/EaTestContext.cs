@@ -138,7 +138,7 @@ internal sealed class EaTestContext : IAsyncDisposable
 
     internal async Task Connect(EaSession? session = null)
     {
-        await Sessions.Save(session ?? Session(), CancellationToken.None);
+        await Sessions.SaveAsync(session ?? Session(), CancellationToken.None);
         Assert.Equal(AuthenticationStatus.LoggedIn, await Auth.CheckAuthStatus());
     }
 
@@ -252,16 +252,16 @@ internal sealed class EaTestContext : IAsyncDisposable
         internal int Setups;
         internal Func<Task>? OnSetup;
         internal IReadOnlyList<string> InstallFolders { get; set; } = [];
-        public Task<IReadOnlyList<string>> FindInstallFolders(CancellationToken ct) => Task.FromResult(InstallFolders);
-        public Task RunTouchup(EaManifest manifest, EaInstalledGame installed, ActionType action, CancellationToken ct)
+        public Task<IReadOnlyList<string>> FindInstallFoldersAsync(CancellationToken ct) => Task.FromResult(InstallFolders);
+        public Task RunTouchupAsync(EaManifest manifest, EaInstalledGame installed, ActionType action, CancellationToken ct)
         {
             Setups++;
             return OnSetup?.Invoke() ?? Task.CompletedTask;
         }
         internal Func<string, Task> OnUnlock { get; set; } = _ => Task.CompletedTask;
-        public Task UnlockFolder(string folder, CancellationToken ct) => OnUnlock(folder);
+        public Task UnlockFolderAsync(string folder, CancellationToken ct) => OnUnlock(folder);
         internal Func<string, bool>? OnCleanup { get; set; }
-        public Task<bool> RunCleanup(EaInstalledGame installed, CancellationToken ct) =>
+        public Task<bool> RunCleanupAsync(EaInstalledGame installed, CancellationToken ct) =>
             Task.FromResult(OnCleanup?.Invoke(installed.InstallPath) ?? true);
     }
     private sealed class Shortcuts(EaTestContext context) : IGameShortcutManager

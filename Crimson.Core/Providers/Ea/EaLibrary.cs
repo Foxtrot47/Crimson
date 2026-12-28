@@ -18,7 +18,7 @@ public interface IEaRuntime
     /// <summary>Whether this build has everything the title needs to start.</summary>
     bool CanStart(EaTitle title) => true;
     /// <param name="battlelogArguments">Battlelog's join parameters, or null to open the game itself.</param>
-    Task<IEaRunningGame> Start(EaSession session, EaOffer offer, EaInstalledGame installed, string? battlelogArguments, CancellationToken ct);
+    Task<IEaRunningGame> StartAsync(EaSession session, EaOffer offer, EaInstalledGame installed, string? battlelogArguments, CancellationToken ct);
 }
 
 public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloudSaves
@@ -62,8 +62,8 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
 
     public async Task<IEnumerable<LauncherGame>> GetLibraryData(bool forceUpdate = false)
     {
-        await _installed.Load();
-        await _catalog.Get(forceUpdate);
+        await _installed.LoadAsync();
+        await _catalog.GetAsync(forceUpdate);
         var games = Snapshot();
         Notify(() => LibraryUpdated?.Invoke(games));
         return games;
@@ -141,7 +141,7 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
     public async Task<StoreProductDetails?> GetStoreProductDetails(string appName, CancellationToken cancellationToken = default)
     {
         var generation = _auth.Generation;
-        var offer = await _catalog.GetDetails(appName, cancellationToken);
+        var offer = await _catalog.GetDetailsAsync(appName, cancellationToken);
         if (offer is null || generation != _auth.Generation) return null;
         var metadata = offer.Metadata;
         var images = new List<StoreProductImage>();
@@ -173,12 +173,12 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
         _cloudSaves is not null && Find(EaLauncherProvider.NativeId(appName)) is { } offer && CanStart(offer) && _cloudSaves.Supports(offer);
     public CloudSaveSyncStatus GetSyncStatus(string appName) => _cloudSaves?.GetSyncStatus(appName) ?? CloudSaveSyncStatus.Idle;
 
-    public Task<bool> LaunchApp(string appName) => Launch(appName, null);
+    public Task<bool> LaunchApp(string appName) => LaunchAsync(appName, null);
 
     /// <summary>Joins the server Battlelog picked. Succeeds only once the game itself is up.</summary>
-    internal Task<bool> LaunchFromBattlelog(string appName, string arguments) => Launch(appName, arguments);
+    internal Task<bool> LaunchFromBattlelogAsync(string appName, string arguments) => LaunchAsync(appName, arguments);
 
-    private async Task<bool> Launch(string appName, string? battlelogArguments)
+    private async Task<bool> LaunchAsync(string appName, string? battlelogArguments)
     {
         var id = EaLauncherProvider.NativeId(appName);
         await _launchGate.WaitAsync();
@@ -191,9 +191,9 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
             lock (_sync) { _startup = startup; _starting = id; }
             if (_hasOperation(appName)) throw new EaLaunchException(UiStrings.FinishOperationsBeforePlaying);
             var generation = _auth.Generation;
-            var session = await _auth.RequireSession(startup.Token);
-            var offer = await _catalog.RequireOffer(appName, startup.Token);
-            await _installed.Load(startup.Token);
+            var session = await _auth.RequireSessionAsync(startup.Token);
+            var offer = await _catalog.RequireOfferAsync(appName, startup.Token);
+            await _installed.LoadAsync(startup.Token);
             var installed = _installed.Find(id) ?? throw new EaLaunchException(UiStrings.RepairRequired);
             if (!CanStart(offer)) throw new EaLaunchException(UiStrings.EaLaunchNotSupported);
             EaLaunch.Resolve(offer, installed, battlelogArguments);
@@ -201,16 +201,16 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
             {
                 // A conflict waits for the user, so only signing out ends the sync early.
                 startup.CancelAfter(Timeout.InfiniteTimeSpan);
-                await _cloudSaves.SyncBeforeLaunch(session, offer, installed, startup.Token);
+                await _cloudSaves.SyncBeforeLaunchAsync(session, offer, installed, startup.Token);
                 startup.CancelAfter(s_startupLimit);
             }
             if (_auth.Generation != generation) throw new OperationCanceledException("The EA account changed.");
-            var running = await _runtime.Start(session, offer, installed, battlelogArguments, startup.Token);
+            var running = await _runtime.StartAsync(session, offer, installed, battlelogArguments, startup.Token);
             _running = running;
             lock (_sync) _playing = id;
             NotifyGame(id);
             Notify(() => RunningStateChanged?.Invoke(appName, true));
-            _ = Observe(running, offer, installed, session.Identity.UserId);
+            _ = ObserveAsync(running, offer, installed, session.Identity.UserId);
             return true;
         }
         catch (Exception error) when (error is not OutOfMemoryException)
@@ -227,17 +227,21 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
             _launchGate.Release();
         }
     }
-    private async Task SyncAfterExit(EaOffer offer, EaInstalledGame installed, string userId)
+    private async Task SyncAfterExitAsync(EaOffer offer, EaInstalledGame installed, string userId)
     {
-        // The session may have been renewed while playing; never upload under another account.
-        if (_cloudSaves is null || _auth.Session?.Identity.UserId != userId) return;
-        try { await _cloudSaves.SyncAfterExit(await _auth.RequireSession(), offer, installed); }
+        if (_cloudSaves is null) return;
+        try
+        {
+            var session = await _auth.RequireSessionAsync();
+            // The account may have changed while playing; never upload under another one.
+            if (session.Identity.UserId == userId) await _cloudSaves.SyncAfterExitAsync(session, offer, installed);
+        }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             _log.Warning("EA cloud save upload could not start ({ErrorType})", error.GetType().Name);
         }
     }
-    private async Task Observe(IEaRunningGame running, EaOffer offer, EaInstalledGame installed, string userId)
+    private async Task ObserveAsync(IEaRunningGame running, EaOffer offer, EaInstalledGame installed, string userId)
     {
         var id = offer.OfferId;
         try { await running.Completion; }
@@ -255,7 +259,7 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
                 _log.Warning("EA game session cleanup failed ({ErrorType})", error.GetType().Name);
             }
             // The game stays marked as running until the upload ends, so it cannot start again in the middle of it.
-            await SyncAfterExit(offer, installed, userId);
+            await SyncAfterExitAsync(offer, installed, userId);
             await _launchGate.WaitAsync();
             try
             {

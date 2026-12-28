@@ -11,26 +11,29 @@ namespace Crimson.Providers.Ea;
 
 public interface IEaSessionStore
 {
-    ValueTask<IAsyncDisposable?> AcquireLock(CancellationToken ct) => ValueTask.FromResult<IAsyncDisposable?>(null);
-    Task<EaSession?> Load(CancellationToken ct);
-    Task Save(EaSession session, CancellationToken ct);
-    Task Delete();
+    ValueTask<IAsyncDisposable?> AcquireLockAsync(CancellationToken ct) => ValueTask.FromResult<IAsyncDisposable?>(null);
+    Task<EaSession?> LoadAsync(CancellationToken ct);
+    Task SaveAsync(EaSession session, CancellationToken ct);
+    Task DeleteAsync();
 }
 
 public sealed class EaSessionStore(string providerRoot, ICredentialProtector protector) : IEaSessionStore
 {
     private readonly string _file = Path.Combine(providerRoot, "session.dat");
-    public async ValueTask<IAsyncDisposable?> AcquireLock(CancellationToken ct)
+    public async ValueTask<IAsyncDisposable?> AcquireLockAsync(CancellationToken ct)
     {
         Directory.CreateDirectory(providerRoot);
         while (true)
         {
             ct.ThrowIfCancellationRequested();
             try { return new FileStream(_file + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-            catch (IOException) { await Task.Delay(50, ct); }
+            catch (IOException error) when (IsHeldElsewhere(error)) { await Task.Delay(50, ct); }
         }
     }
-    public async Task<EaSession?> Load(CancellationToken ct)
+    /// <summary>Any other failure, such as a missing drive, would never end and must not be waited out.</summary>
+    private static bool IsHeldElsewhere(IOException error) =>
+        !OperatingSystem.IsWindows() || (error.HResult & 0xFFFF) is 32 or 33; // sharing or lock violation
+    public async Task<EaSession?> LoadAsync(CancellationToken ct)
     {
         if (!File.Exists(_file)) return null;
         try
@@ -43,9 +46,9 @@ public sealed class EaSessionStore(string providerRoot, ICredentialProtector pro
             return null;
         }
     }
-    public Task Save(EaSession session, CancellationToken ct) =>
-        EaFile.WriteAtomic(_file, protector.Protect(JsonSerializer.Serialize(session, EaJsonContext.Default.EaSession)), ct);
-    public Task Delete()
+    public Task SaveAsync(EaSession session, CancellationToken ct) =>
+        EaFile.WriteAtomicAsync(_file, protector.Protect(JsonSerializer.Serialize(session, EaJsonContext.Default.EaSession)), ct);
+    public Task DeleteAsync()
     {
         if (File.Exists(_file)) File.Delete(_file);
         return Task.CompletedTask;
@@ -73,7 +76,7 @@ public sealed class EaAuthentication(EaApi api, IEaSessionStore store, EaClientS
     public AuthenticationStatus AuthenticationStatus { get; private set; } = AuthenticationStatus.Checking;
     public event Action<AuthenticationStatus>? StatusChanged;
 
-    public async Task<EaSignInRequest> BeginSignIn(CancellationToken ct = default)
+    public async Task<EaSignInRequest> BeginSignInAsync(CancellationToken ct = default)
     {
         var attempt = Interlocked.Increment(ref _attempts);
         var fields = EaPcSign.DeriveFields(await machine.CollectAsync(ct));
@@ -88,7 +91,7 @@ public sealed class EaAuthentication(EaApi api, IEaSessionStore store, EaClientS
         };
     }
 
-    public async Task CompleteSignIn(EaSignInRequest attempt, string redirectUri, CancellationToken ct = default)
+    public async Task CompleteSignInAsync(EaSignInRequest attempt, string redirectUri, CancellationToken ct = default)
     {
         var redirect = EaOAuth.ParseRedirect(redirectUri);
         if (!redirect.Succeeded || redirect.State != attempt.State)
@@ -96,19 +99,19 @@ public sealed class EaAuthentication(EaApi api, IEaSessionStore store, EaClientS
         await _gate.WaitAsync(ct);
         try
         {
-            await using var lease = await store.AcquireLock(ct);
+            await using var lease = await store.AcquireLockAsync(ct);
             RequireCurrent(attempt, ct);
-            var previous = await store.Load(ct);
-            var tokens = await api.ExchangeToken(EaOAuth.CodeTokenForm(redirect.Code!, attempt.Verifier, client.ClientSecret), null, ct);
-            var identity = await api.GetIdentity(tokens.AccessToken, ct);
+            var previous = await store.LoadAsync(ct);
+            var tokens = await api.ExchangeTokenAsync(EaOAuth.CodeTokenForm(redirect.Code!, attempt.Verifier, client.ClientSecret), null, ct);
+            var identity = await api.GetIdentityAsync(tokens.AccessToken, ct);
             RequireCurrent(attempt, ct);
             var session = new EaSession(tokens, identity);
-            await store.Save(session, ct);
+            await store.SaveAsync(session, ct);
             try { RequireCurrent(attempt, ct); }
             catch
             {
-                if (previous is null) await store.Delete();
-                else await store.Save(previous, CancellationToken.None);
+                if (previous is null) await store.DeleteAsync();
+                else await store.SaveAsync(previous, CancellationToken.None);
                 throw;
             }
             Adopt(session);
@@ -123,10 +126,10 @@ public sealed class EaAuthentication(EaApi api, IEaSessionStore store, EaClientS
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-            await using var lease = await store.AcquireLock(timeout.Token);
-            var session = await store.Load(timeout.Token);
+            await using var lease = await store.AcquireLockAsync(timeout.Token);
+            var session = await store.LoadAsync(timeout.Token);
             if (session is null) { Session = null; Publish(AuthenticationStatus.LoggedOut); return AuthenticationStatus; }
-            var renewed = await Refresh(session, timeout.Token);
+            var renewed = await RefreshAsync(session, timeout.Token);
             RequireCurrent(generation, timeout.Token);
             Adopt(renewed);
         }
@@ -150,16 +153,16 @@ public sealed class EaAuthentication(EaApi api, IEaSessionStore store, EaClientS
         return AuthenticationStatus;
     }
 
-    public async Task<EaSession> RequireSession(CancellationToken ct = default)
+    public async Task<EaSession> RequireSessionAsync(CancellationToken ct = default)
     {
         var generation = Generation;
         await _gate.WaitAsync(ct);
         try
         {
-            await using var lease = await store.AcquireLock(ct);
+            await using var lease = await store.AcquireLockAsync(ct);
             RequireCurrent(generation, ct);
             var session = Session ?? throw new EaAuthException("Connect an EA account first.");
-            var stored = await store.Load(ct);
+            var stored = await store.LoadAsync(ct);
             if (stored is null || stored.Identity.UserId != session.Identity.UserId)
             {
                 // Another process removed or replaced the session (or it became unreadable): the account is gone.
@@ -169,7 +172,7 @@ public sealed class EaAuthentication(EaApi api, IEaSessionStore store, EaClientS
                 Publish(AuthenticationStatus.LoggedOut);
                 throw new EaAuthException("The stored EA account changed.");
             }
-            var renewed = await Refresh(stored, ct);
+            var renewed = await RefreshAsync(stored, ct);
             RequireCurrent(generation, ct);
             return Session = renewed;
         }
@@ -184,22 +187,23 @@ public sealed class EaAuthentication(EaApi api, IEaSessionStore store, EaClientS
         finally { _gate.Release(); }
     }
 
-    private async Task<EaSession> Refresh(EaSession session, CancellationToken ct)
+    private async Task<EaSession> RefreshAsync(EaSession session, CancellationToken ct)
     {
         if (session.Tokens.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(2)) return session;
         try
         {
             if (string.IsNullOrEmpty(session.Tokens.RefreshToken))
                 throw new EaApiException(System.Net.HttpStatusCode.Unauthorized, requiresSignIn: true);
-            var tokens = await api.ExchangeToken(EaOAuth.RefreshTokenForm(session.Tokens.RefreshToken, client.ClientSecret), session.Tokens, ct);
+            var tokens = await api.ExchangeTokenAsync(EaOAuth.RefreshTokenForm(session.Tokens.RefreshToken, client.ClientSecret), session.Tokens, ct);
             var renewed = session with { Tokens = tokens };
-            await store.Save(renewed, ct);
+            // EA may have replaced the refresh token, so a caller that gives up now must not lose the new one.
+            await store.SaveAsync(renewed, CancellationToken.None);
             return renewed;
         }
         catch (EaApiException error) when (error.RequiresSignIn)
         {
             // The cross-process lease is still held: never delete a newer account's session.
-            await store.Delete();
+            await store.DeleteAsync();
             throw;
         }
     }
@@ -218,9 +222,9 @@ public sealed class EaAuthentication(EaApi api, IEaSessionStore store, EaClientS
         await _gate.WaitAsync();
         try
         {
-            await using var lease = await store.AcquireLock(CancellationToken.None);
+            await using var lease = await store.AcquireLockAsync(CancellationToken.None);
             Session = null;
-            await store.Delete();
+            await store.DeleteAsync();
             Publish(AuthenticationStatus.LoggedOut);
         }
         finally { _gate.Release(); }
@@ -254,8 +258,8 @@ public sealed class EaAuthentication(EaApi api, IEaSessionStore store, EaClientS
 
 internal static class EaFile
 {
-    public static Task WriteAtomic(string file, string content, CancellationToken ct) => WriteAtomic(file, Encoding.UTF8.GetBytes(content), ct);
-    public static async Task WriteAtomic(string file, byte[] content, CancellationToken ct)
+    public static Task WriteAtomicAsync(string file, string content, CancellationToken ct) => WriteAtomicAsync(file, Encoding.UTF8.GetBytes(content), ct);
+    public static async Task WriteAtomicAsync(string file, byte[] content, CancellationToken ct)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         var temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -265,6 +269,12 @@ internal static class EaFile
             ct.ThrowIfCancellationRequested();
             File.Move(temporary, file, overwrite: true);
         }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        finally { TryDelete(temporary); }
+    }
+    /// <summary>For cleanup that must not replace the error that led to it.</summary>
+    public static void TryDelete(string file)
+    {
+        try { File.Delete(file); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 }
