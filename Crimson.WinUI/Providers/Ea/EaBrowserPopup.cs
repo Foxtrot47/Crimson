@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Crimson.Utils;
@@ -12,15 +11,16 @@ using Windows.Graphics;
 
 namespace Crimson.Providers.Ea;
 
+/// <summary>A window opened by EA's sign-in or store page. It closes when that page cancels its token, on the UI thread.</summary>
 internal sealed partial class EaBrowserPopup : Window
 {
-    private static readonly HashSet<EaBrowserPopup> s_openWindows = [];
     /// <summary>A reasonable size for a sign-in or checkout popup that doesn't specify its own dimensions.</summary>
     private static readonly SizeInt32 s_defaultSize = new(480, 760);
     private readonly WebView2 _webView = new();
     private bool _closed;
-    private EaBrowserPopup(CoreWebView2WindowFeatures? features)
+    private EaBrowserPopup(CoreWebView2WindowFeatures? features, CancellationToken ct)
     {
+        var pageClosed = ct.Register(Close);
         Title = "EA";
         Content = _webView;
         AppWindow.Resize(features is { HasSize: true } size ? new SizeInt32((int)size.Width, (int)size.Height) : s_defaultSize);
@@ -29,15 +29,15 @@ internal sealed partial class EaBrowserPopup : Window
         {
             _closed = true;
             _webView.Close();
-            s_openWindows.Remove(this);
+            pageClosed.Dispose();
         };
     }
     public static async Task<CoreWebView2> CreateAsync(CoreWebView2Environment environment, CoreWebView2WindowFeatures? features,
         ILogger log, CancellationToken ct,
         TypedEventHandler<CoreWebView2, CoreWebView2NavigationStartingEventArgs>? navigation = null)
     {
-        var window = new EaBrowserPopup(features);
-        s_openWindows.Add(window);
+        ct.ThrowIfCancellationRequested();
+        var window = new EaBrowserPopup(features, ct);
         try
         {
             window.Activate();
@@ -67,9 +67,5 @@ internal sealed partial class EaBrowserPopup : Window
     internal static void BlockNonHttps(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
         if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) e.Cancel = true;
-    }
-    public static void CloseAll()
-    {
-        foreach (var window in new List<EaBrowserPopup>(s_openWindows)) window.Close();
     }
 }

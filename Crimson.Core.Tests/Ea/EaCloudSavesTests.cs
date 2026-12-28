@@ -248,7 +248,16 @@ public sealed class EaCloudSavesTests : IDisposable
     [InlineData("<saveFileCriteria><include>C:/Saves/a</include></saveFileCriteria>")]
     [InlineData("<saveFileCriteria><maybe>%Documents%/Game/</maybe></saveFileCriteria>")]
     public void Unclear_criteria_mean_no_cloud_saves(string criteria) =>
-        Assert.False(Create().Supports(Offer with { CloudSaveCriteria = criteria }));
+        Assert.False(Create().Supports(Offer with { CloudSaveCriteria = criteria }, null));
+
+    [Fact]
+    public void Saves_kept_in_the_game_folder_count_once_the_game_is_installed()
+    {
+        var saves = new EaCloudSaves(Provider, new EaCloudSync(new EaApi(new HttpClient(_cloud)), new HttpClient(_cloud)), Serilog.Core.Logger.None);
+        var offer = Offer with { CloudSaveCriteria = "<saveFileCriteria><include>%InstallDir%/saves/*.sav</include></saveFileCriteria>" };
+        Assert.False(saves.Supports(offer, null));
+        Assert.True(saves.Supports(offer, _root));
+    }
 
     [Theory]
     [InlineData("<include>%Documents%/Game/</include>")]
@@ -261,7 +270,7 @@ public sealed class EaCloudSavesTests : IDisposable
         var saves = new EaCloudSaves(Provider, new EaCloudSync(new EaApi(new HttpClient(_cloud)), new HttpClient(_cloud)),
             Serilog.Core.Logger.None, _ => folders, () => _now);
         var offer = Offer with { CloudSaveCriteria = $"<saveFileCriteria>{rules}</saveFileCriteria>" };
-        Assert.False(saves.Supports(offer));
+        Assert.False(saves.Supports(offer, null));
         await saves.SyncBeforeLaunchAsync(Session, offer, Installed, CancellationToken.None);
         Assert.Empty(_cloud.Names);
     }

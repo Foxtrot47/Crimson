@@ -139,6 +139,7 @@
                                         <Image
                                             HorizontalAlignment="Center"
                                             VerticalAlignment="Center"
+                                            AutomationProperties.AccessibilityView="Raw"
                                             Source="{x:Bind CoverImage.Source, Mode=OneWay}"
                                             Stretch="UniformToFill" />
                                         <Border Background="{StaticResource CoverBlurBrush}" />
@@ -163,6 +164,7 @@
                                         Margin="16"
                                         HorizontalAlignment="Center"
                                         VerticalAlignment="Center"
+                                        AutomationProperties.AccessibilityView="Raw"
                                         IsHitTestVisible="False"
                                         Source="{x:Bind ViewModel.CoverLogoUrl, Mode=OneWay, Converter={StaticResource ImageUrlConverter}}"
                                         Stretch="Uniform" />

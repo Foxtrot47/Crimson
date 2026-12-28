@@ -171,7 +171,8 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
 
     // Saves are only synced around a launch, so games Crimson cannot start have none to show.
     public bool Supports(string appName) =>
-        _cloudSaves is not null && Find(EaLauncherProvider.NativeId(appName)) is { } offer && CanStart(offer) && _cloudSaves.Supports(offer);
+        _cloudSaves is not null && Find(EaLauncherProvider.NativeId(appName)) is { } offer && CanStart(offer) &&
+        _cloudSaves.Supports(offer, _installed.Find(offer.OfferId)?.InstallPath);
     public CloudSaveSyncStatus GetSyncStatus(string appName) => _cloudSaves?.GetSyncStatus(appName) ?? CloudSaveSyncStatus.Idle;
 
     public Task<bool> LaunchApp(string appName) => LaunchAsync(appName, null);

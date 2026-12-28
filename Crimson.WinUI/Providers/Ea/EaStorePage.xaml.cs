@@ -109,7 +109,6 @@ public sealed partial class EaStorePage : Page, ILauncherStoreView
     private void CloseBrowser()
     {
         _lifetime?.Cancel(); _lifetime?.Dispose(); _lifetime = null;
-        EaBrowserPopup.CloseAll();
         _webView?.Close(); _webView = null; _environment = null;
         WebViewHost.Children.Clear();
     }

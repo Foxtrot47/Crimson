@@ -104,7 +104,6 @@ public sealed partial class EaLoginPage : Page, ILauncherSignInView
         _lifetime?.Dispose();
         _lifetime = null;
         _attempt = null;
-        EaBrowserPopup.CloseAll();
         if (_webView?.CoreWebView2 is { } core)
         {
             core.NavigationStarting -= NavigationStarting;

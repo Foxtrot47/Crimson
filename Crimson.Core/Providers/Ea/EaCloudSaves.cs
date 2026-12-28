@@ -49,7 +49,8 @@ public sealed class EaCloudSaves : ICloudSaveConflictSource
     public Func<CloudSaveConflict, Task<CloudSaveResolution>>? ConflictResolver { get; set; }
     public CloudSaveSyncStatus GetSyncStatus(string appName) => _status.GetValueOrDefault(appName, CloudSaveSyncStatus.Idle);
 
-    public bool Supports(EaOffer offer) => Rules(offer, null) is not null;
+    /// <param name="installPath">Null while the game is not installed; saves kept inside its folder then do not count.</param>
+    public bool Supports(EaOffer offer, string? installPath) => Rules(offer, installPath) is not null;
 
     /// <summary>Never throws, except when the launch it belongs to is cancelled.</summary>
     public async Task SyncBeforeLaunchAsync(EaSession session, EaOffer offer, EaInstalledGame installed, CancellationToken ct)

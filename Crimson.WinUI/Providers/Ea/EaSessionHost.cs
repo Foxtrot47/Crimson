@@ -158,10 +158,13 @@ internal static class EaSessionHost
         return false;
     }
 
+    /// <summary>Shorter than the app's own limit, after which it ends this helper and nothing would close the game.</summary>
+    private static readonly TimeSpan s_connectLimit = TimeSpan.FromSeconds(150);
+
     /// <summary>Battlelog is told the launch worked only when the game is really up.</summary>
     private static async Task WaitForGameAsync(Task ready, Task completion, Task? bridge)
     {
-        if (await Task.WhenAny(bridge is null ? [ready, completion] : [ready, completion, bridge]) == ready) return;
+        if (await Task.WhenAny(bridge is null ? [ready, completion] : [ready, completion, bridge]).WaitAsync(s_connectLimit) == ready) return;
         if (completion.IsCompleted) await completion;
         throw new IOException("The EA game ended before it connected.");
     }
