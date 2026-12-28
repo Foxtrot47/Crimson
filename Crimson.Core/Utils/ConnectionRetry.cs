@@ -11,13 +11,13 @@ namespace Crimson.Utils;
 public static class ConnectionRetry
 {
     internal const int Retries = 5;
-    private static readonly TimeSpan s_delay = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan FirstDelay = TimeSpan.FromSeconds(2);
 
     public static void Configure<T>(RetryStrategyOptions<T> options)
     {
         options.MaxRetryAttempts = Retries;
         options.BackoffType = DelayBackoffType.Exponential;
-        options.Delay = s_delay;
+        options.Delay = FirstDelay;
         options.UseJitter = true;
     }
 
@@ -25,7 +25,7 @@ public static class ConnectionRetry
     {
         var options = new RetryStrategyOptions { ShouldHandle = new PredicateBuilder().Handle(isConnectionFailure) };
         Configure(options);
-        options.Delay = delay ?? s_delay;
+        options.Delay = delay ?? FirstDelay;
         return new ResiliencePipelineBuilder().AddRetry(options).Build();
     }
 }

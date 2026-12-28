@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using Crimson.Providers.Ea;
+using Crimson.Utils;
 
 namespace Crimson.Core.Tests.Ea;
 
@@ -149,7 +150,7 @@ public sealed class EaArchiveTests
     {
         await using var context = new EaTestContext();
         var descriptor = new EaDownloadDescriptor(new Uri("https://download.dm.origin.com/test.zip"), context.Package.Length);
-        var drops = 1;
+        var drops = ConnectionRetry.Retries;
         context.CdnResponse = request => Interlocked.Decrement(ref drops) >= 0
             ? throw new HttpRequestException("synthetic dropped connection")
             : EaTestContext.Range(request, context.Package);
@@ -157,13 +158,14 @@ public sealed class EaArchiveTests
                { RetryDelay = TimeSpan.Zero })
         using (var archive = new EaArchive(stream, EaTestContext.Offer))
             Assert.Equal(EaTitles.MohpaContentId, Assert.Single(archive.Manifest.ContentIds));
-        Assert.Equal(2, context.RangeRequests);
+        Assert.Equal(ConnectionRetry.Retries + 1, context.RangeRequests);
 
+        context.RangeRequests = 0;
         context.CdnResponse = request => Stalled(request, context.Package.Length);
         using var stalled = new EaRangeStream(context.Cdn, descriptor, _ => Task.FromResult(descriptor), CancellationToken.None)
         { RequestTimeout = TimeSpan.FromMilliseconds(100), RetryDelay = TimeSpan.Zero };
         Assert.Throws<HttpRequestException>(() => stalled.Read(new byte[1]));
-        Assert.Equal(5, context.RangeRequests);
+        Assert.Equal(ConnectionRetry.Retries + 1, context.RangeRequests);
     }
 
     [Fact]

@@ -86,7 +86,8 @@ Downloads use up to 16 parallel range requests, like the other stores. Each conn
 the next 1 MiB block as soon as it finishes one; up to 64 MiB wait in memory while the files
 are unpacked in package order. Blocks already in flight still arrive after a pause.
 Asking EA for the package is retried five times over about a minute when EA cannot be reached
-(`ConnectionRetry`, shared by all stores), and so is loading the library when none is saved yet.
+(`ConnectionRetry`, shared by all stores). So is each block of a download, and loading the library
+when none is saved yet.
 Sign-in, license and game-code requests are never repeated.
 
 The shared downloads queue supports progress, transfer graphs, pause, resume and

@@ -229,7 +229,7 @@ public sealed class EaInstallerTests
         Assert.Equal(ActionStatus.Failed, result.Status);
         Assert.Equal("network_unavailable", result.Failure!.Code);
         Assert.True(result.Failure.CanRetry);
-        Assert.Equal(3, context.RangeRequests);
+        Assert.Equal(ConnectionRetry.Retries + 1, context.RangeRequests);
         Assert.True(Assert.Single(errors).ShowErrorDialog);
     }
 
@@ -660,17 +660,17 @@ public sealed class EaInstallerTests
         // Larger than one download block, so part of it is still fetched after the archive listing was read.
         var package = context.Package = Package(("large.bin", new string('x', 3 * 1024 * 1024)));
         var delayed = false;
+        OperationSnapshot? last = null;
         context.CdnResponse = request =>
         {
             if (!delayed && context.Installer.CurrentInstall?.Phase == OperationPhase.Transferring)
             {
                 delayed = true;
-                Thread.Sleep(2500);
+                SpinWait.SpinUntil(() => Volatile.Read(ref last)?.TransferHistory?.Count >= 2, TimeSpan.FromSeconds(12));
             }
             return EaTestContext.Range(request, package);
         };
-        OperationSnapshot? last = null;
-        context.Installer.TransferRatesUpdated += snapshot => last = snapshot;
+        context.Installer.TransferRatesUpdated += snapshot => Volatile.Write(ref last, snapshot);
         Assert.Equal(ActionStatus.Success, (await context.Run(
             new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot))).Status);
         Assert.True(delayed);

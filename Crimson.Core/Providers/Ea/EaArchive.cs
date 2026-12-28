@@ -10,6 +10,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Crimson.Core;
+using Crimson.Utils;
 
 namespace Crimson.Providers.Ea;
 
@@ -23,7 +24,7 @@ internal sealed class EaRangeStream(
     CancellationToken ct, Action<int>? transferred = null, Action? waitForResume = null, PauseGate? pause = null) : Stream
 {
     private const int BlockSize = 1024 * 1024;
-    private const int Attempts = 3;
+    private const int Attempts = ConnectionRetry.Retries + 1;
     internal const int Concurrency = 16;
     /// <summary>Blocks kept in memory during a transfer: requested, or finished and not read yet.</summary>
     internal const int TransferBlocks = 64;
@@ -31,7 +32,7 @@ internal sealed class EaRangeStream(
     /// <summary>What reading the package's directory and manifest may cost; a transfer has no limit.</summary>
     private const long MaximumMetadataBytes = 64L * 1024 * 1024;
     internal static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(60);
-    internal static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromSeconds(1);
+    internal static readonly TimeSpan DefaultRetryDelay = ConnectionRetry.FirstDelay;
     private readonly object _sync = new();
     private readonly Dictionary<long, Block> _blocks = [];
     private readonly Queue<Block> _pending = [];
@@ -188,7 +189,7 @@ internal sealed class EaRangeStream(
                 // A deadline or dropped connection is a network failure, never the caller's cancellation. The inner
                 // exception is dropped because its message can carry the signed download URL.
                 if (attempt >= Attempts) throw new HttpRequestException("The EA package could not be downloaded.");
-                await Task.Delay(RetryDelay * attempt, token).ConfigureAwait(false);
+                await Task.Delay(RetryDelay * Math.Pow(2, attempt - 1), token).ConfigureAwait(false);
                 continue;
             }
             if (bytes is not null) return bytes;
