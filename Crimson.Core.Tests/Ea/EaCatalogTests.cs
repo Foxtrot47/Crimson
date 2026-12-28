@@ -56,7 +56,8 @@ public sealed class EaCatalogTests
         }));
         var catalog = await new EaApi(http).GetCatalogAsync(EaTestContext.Session(), CancellationToken.None);
         Assert.Equal(2, pages);
-        Assert.Equal(["addon", "keep", "steam"], catalog.Offers.Select(offer => offer.OfferId).Order().ToArray());
+        Assert.Equal(["addon", "keep", "old", "steam"], catalog.Offers.Select(offer => offer.OfferId).Order().ToArray());
+        Assert.Equal("old", Assert.Single(catalog.Offers, offer => offer.IsReplaced).OfferId);
         Assert.Equal("Localized Game", catalog.Offers.Single(offer => offer.OfferId == "keep").Title);
     }
 

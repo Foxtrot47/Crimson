@@ -9,7 +9,7 @@ internal static class EaAddons
 {
     /// <summary>Every add-on the account owns for a game. Those that cannot be installed are part of the game's own package.</summary>
     public static IEnumerable<EaOffer> Of(EaOffer game, EaCatalog catalog) =>
-        catalog.Snapshot?.Offers.Where(offer => offer.IsAddon && SharesTitle(offer, game)) ?? [];
+        catalog.Snapshot?.Offers.Where(offer => offer.IsAddon && !offer.IsReplaced && SharesTitle(offer, game)) ?? [];
 
     /// <summary>The game an add-on belongs to, preferring an installed one when several editions are owned; otherwise the given offer.</summary>
     public static string GameOf(string offerId, EaCatalog catalog, EaInstalledStore installed)
@@ -17,9 +17,9 @@ internal static class EaAddons
         if (installed.Find(offerId)?.BaseOfferId is { } recorded) return recorded;
         var offers = catalog.Snapshot?.Offers ?? [];
         if (offers.FirstOrDefault(offer => offer.OfferId == offerId) is not { IsAddon: true } addon) return offerId;
-        var games = offers.Where(offer => offer.IsBaseGame && offer.CanInstall && SharesTitle(offer, addon))
-            .Select(offer => offer.OfferId).ToArray();
-        return games.FirstOrDefault(id => installed.Find(id) is not null) ?? games.FirstOrDefault() ?? offerId;
+        var games = offers.Where(offer => offer.IsBaseGame && offer.CanInstall && SharesTitle(offer, addon)).ToArray();
+        return (games.FirstOrDefault(game => installed.Find(game.OfferId) is not null) ??
+            games.FirstOrDefault(game => !game.IsReplaced))?.OfferId ?? offerId;
     }
 
     private static bool SharesTitle(EaOffer first, EaOffer second) =>

@@ -50,6 +50,8 @@ public sealed record EaOffer
     public IReadOnlyList<string> Locales { get; init; } = [];
     public EaGameMetadata? Metadata { get; init; }
     public bool Downloadable { get; init; }
+    /// <summary>Another owned offer took this one's place, such as a later edition. Only shown while it is installed.</summary>
+    public bool IsReplaced { get; init; }
     public bool IsBaseGame => DisplayType is "FullGame" or "Game Only";
     public bool IsAddon => DisplayType is "Addon" or "Expansion";
     /// <summary>
@@ -57,7 +59,7 @@ public sealed record EaOffer
     /// Partner games such as Rainbow Six Siege come as a product key and a browser download (<c>Unpacked</c>), which Crimson cannot install.
     /// Saved metadata counts as a store page, so one incomplete reply does not hide a game.
     /// </summary>
-    public bool IsStoreGame => IsBaseGame && CanInstall && (GameSlug.Length > 0 || Metadata is not null);
+    public bool IsStoreGame => IsBaseGame && !IsReplaced && CanInstall && (GameSlug.Length > 0 || Metadata is not null);
     /// <summary>Trial and EA Play offers mark their content ID with <c>_oa</c> but download the full game's package.</summary>
     public string PackageContentId => ContentId.EndsWith("_oa", StringComparison.Ordinal) ? ContentId[..^3] : ContentId;
     /// <summary>
@@ -184,8 +186,8 @@ public sealed class EaApi(HttpClient http)
         var products = IndexBy(batches.SelectMany(data => RequiredArray(Object(data, "gameProducts"), "items")), "originOfferId");
         var suppressed = SuppressedOffers(active, offers);
         return new EaCatalogSnapshot(session.Identity.UserId, DateTimeOffset.UtcNow,
-            ids.Where(id => !suppressed.Contains(id) && offers.ContainsKey(id))
-                .Select(id => ToOffer(id, offers[id], products.GetValueOrDefault(id))).ToArray());
+            ids.Where(offers.ContainsKey)
+                .Select(id => ToOffer(id, offers[id], products.GetValueOrDefault(id)) with { IsReplaced = suppressed.Contains(id) }).ToArray());
     }
 
     private async Task<List<JsonElement>> GetEntitlementsAsync(EaSession session, CancellationToken ct)

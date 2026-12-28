@@ -879,7 +879,7 @@ public sealed class EaInstallManager : ILauncherInstaller, IInstallLanguageSourc
             if (_store.Games.Any(game => EaPaths.Overlap(Path.TrimEndingDirectorySeparator(folder), game.InstallPath))) continue;
             // Offers almost always share one manifest path, so each folder's manifest is read and parsed once.
             var manifests = new Dictionary<string, EaManifest?>(StringComparer.OrdinalIgnoreCase);
-            foreach (var offer in catalog.Offers.Where(offer => offer.IsBaseGame && offer.CanInstall && _store.Find(offer.OfferId) is null))
+            foreach (var offer in catalog.Offers.Where(offer => offer.IsBaseGame && !offer.IsReplaced && offer.CanInstall && _store.Find(offer.OfferId) is null))
             {
                 if (!manifests.TryGetValue(offer.ManifestPath, out var manifest))
                 {

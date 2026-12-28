@@ -62,6 +62,23 @@ public sealed class EaLibraryTests
     }
 
     [Fact]
+    public async Task A_game_another_edition_replaced_stays_listed_only_while_it_is_installed()
+    {
+        await using var context = new EaTestContext();
+        await context.Connect();
+        Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot))).Status);
+        var cached = await context.Catalog.GetAsync();
+        var edition = cached.Offers[0] with { OfferId = "new-edition" };
+        await EaCatalogTests.WriteCache(context, cached with { Offers = [cached.Offers[0] with { IsReplaced = true }, edition] });
+        var catalog = new EaCatalog(context.Auth, context.Api, context.ProviderRoot, context.Protector);
+        var library = new EaLibrary(context.Auth, catalog, context.Installed, new Runtime(), Serilog.Core.Logger.None);
+
+        Assert.Equal([EaTestContext.App, "ea:new-edition"], (await library.GetLibraryData()).Select(game => game.AppName));
+        await context.Installed.RemoveAsync(EaTestContext.Offer.OfferId, CancellationToken.None);
+        Assert.Equal(["ea:new-edition"], (await library.GetLibraryData()).Select(game => game.AppName));
+    }
+
+    [Fact]
     public async Task Launch_reserves_the_game_until_startup_and_exit_even_if_observers_throw()
     {
         await using var context = new EaTestContext();

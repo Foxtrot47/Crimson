@@ -72,7 +72,8 @@ public sealed class EaBattlelog : IAsyncDisposable
     {
         if (_auth.AuthenticationStatus != AuthenticationStatus.LoggedIn) yield break;
         foreach (var offer in _catalog.Snapshot?.Offers ?? [])
-            if (EaTitles.Find(offer.ContentId)?.Battlelog is { } title && _library.GetGameInfo(AppName(offer.OfferId)) is { } game)
+            if (EaTitles.Find(offer.ContentId)?.Battlelog is { } title && _library.GetGameInfo(AppName(offer.OfferId)) is { } game &&
+                (!offer.IsReplaced || game.LocalAppState is not null))
                 yield return (offer, title, game);
     }
 

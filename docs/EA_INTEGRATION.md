@@ -31,7 +31,8 @@ preserve saved credentials; rejected refresh credentials require reconnecting.
 ## Library and installation
 
 The provider pages through active legacy entitlements, batches catalog queries, and
-applies EA's suppression rules without propagating Steam/Epic/Microsoft suppression.
+applies EA's suppression rules without propagating Steam/Epic/Microsoft suppression. A game that
+another owned edition replaces stays listed while it is installed.
 Account-scoped, protected library caches can survive a temporary service outage.
 EA also lists in-game unlocks, trials, betas and internal test items as full games. The library hides
 those without a download or an EA store page, unless they are installed. The same goes for partner games
