@@ -239,6 +239,13 @@ packages include it automatically; do not ship the loose input file. Builds fail
 early if it is missing rather than producing a launcher that asks users for EA Desktop.
 Portable Core tests use synthetic application values and need no private build input.
 
+Contributors without the bootstrap can build with the tests' synthetic values. Everything works
+except EA sign-in, which EA rejects:
+
+```powershell
+dotnet build Crimson.WinUI/Crimson.WinUI.csproj -c Debug -r win-x64 -p:Platform=x64 -p:EaClientCredentialsPath=..\Crimson.Tests\Ea\SyntheticClient.json
+```
+
 CI and release workflows read the same application-only JSON from the
 `EA_CLIENT_CREDENTIALS_JSON` repository secret (see [RELEASING.md](RELEASING.md#ea-application-credentials)).
 Other builds can set `-p:EaClientCredentialsPath=<absolute-path>` to an equivalent private input.

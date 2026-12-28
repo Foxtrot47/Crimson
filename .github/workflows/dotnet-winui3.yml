@@ -40,18 +40,21 @@ jobs:
           dotnet-version: 10.0.400
 
       # The EA application credentials are a private build input and are never committed.
-      # Pull-request builds from forks receive no secrets and cannot build Crimson.WinUI.
+      # Runs from forks receive no secrets: they run every test but cannot build Crimson.WinUI.
       - name: Provision EA application credentials
+        id: ea
         shell: pwsh
         env:
           EA_CLIENT_CREDENTIALS_JSON: ${{ secrets.EA_CLIENT_CREDENTIALS_JSON }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:EA_CLIENT_CREDENTIALS_JSON)) {
-            throw 'The EA_CLIENT_CREDENTIALS_JSON repository secret is not available to this run.'
+            Write-Output '::warning::The EA_CLIENT_CREDENTIALS_JSON secret is not available to this run. Crimson.WinUI is not built.'
+            exit 0
           }
           $path = Join-Path $env:RUNNER_TEMP 'ea-client.json'
           [IO.File]::WriteAllText($path, $env:EA_CLIENT_CREDENTIALS_JSON, [Text.UTF8Encoding]::new($false))
           "EaClientCredentialsPath=$path" >> $env:GITHUB_ENV
+          'available=true' >> $env:GITHUB_OUTPUT
 
       - name: Test portable core on Windows
         run: dotnet test Crimson.Core.Tests/Crimson.Core.Tests.csproj --configuration $env:Configuration --nologo
@@ -63,9 +66,11 @@ jobs:
         run: dotnet test Crimson.Tests\Crimson.Tests.csproj --no-restore --configuration $env:Configuration -p:Platform=$env:Platform
 
       - name: Publish unpackaged
+        if: steps.ea.outputs.available == 'true'
         run: dotnet publish Crimson.WinUI\Crimson.WinUI.csproj -r win-$env:Platform --configuration $env:Configuration -p:Platform=$env:Platform --self-contained true --no-restore
 
       - name: Upload unpackaged build
+        if: steps.ea.outputs.available == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Crimson-win-x64
@@ -73,9 +78,11 @@ jobs:
           if-no-files-found: error
 
       - name: Build unsigned Store package
+        if: steps.ea.outputs.available == 'true'
         run: dotnet build Crimson.WinUI\Crimson.WinUI.csproj -r win-$env:Platform --configuration $env:Configuration -p:Platform=$env:Platform -p:EnablePackaging=true -p:EnableTestSigning=false
 
       - name: Upload Store package
+        if: steps.ea.outputs.available == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Crimson-store-package

@@ -66,6 +66,7 @@ Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) an
 
 Windows builds embed EA's application credentials from a Git-ignored build input.
 Provision that input before building; see [EA build provisioning](docs/EA_INTEGRATION.md#build-provisioning).
+Without access to it, add `-p:EaClientCredentialsPath=..\Crimson.Tests\Ea\SyntheticClient.json` to the `dotnet build` command: everything except EA sign-in works.
 End users do not need this file or any EA Desktop installation.
 
 ```powershell

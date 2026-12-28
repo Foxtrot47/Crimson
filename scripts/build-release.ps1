@@ -67,8 +67,11 @@ function Find-WindowsSdkTool {
 }
 
 function Clear-ProjectOutput {
-  if (Get-Process -Name 'Crimson' -ErrorAction SilentlyContinue) {
-    throw 'Close Crimson before building release packages. No running process was stopped.'
+  # Crimson's EA session host runs as EADesktop.exe from the same folder until the game ends.
+  $sessionHost = Get-Process -Name 'EADesktop' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith("$repo\", [StringComparison]::OrdinalIgnoreCase) }
+  if ($sessionHost -or (Get-Process -Name 'Crimson' -ErrorAction SilentlyContinue)) {
+    throw 'Close Crimson and any EA game it started before building release packages. No running process was stopped.'
   }
   Remove-Item (Join-Path $repo 'Crimson.WinUI\bin'), (Join-Path $repo 'Crimson.WinUI\obj') -Recurse -Force -ErrorAction SilentlyContinue
 }
