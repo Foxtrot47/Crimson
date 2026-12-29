@@ -230,9 +230,19 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware
                 existing.GetValueOrDefault(game.AppName), generation, retryArtwork))
             .OrderBy(item => item.Title)
             .ToList();
+        MarkTitlesOwnedOnSeveralStores(items);
         if (!GamesList.SequenceEqual(items)) GamesList = items;
         LogLibrarySummary(items);
         UpdateEmptyState(items.Count);
+    }
+
+    private static void MarkTitlesOwnedOnSeveralStores(IReadOnlyList<LibraryItem> items)
+    {
+        foreach (var copies in items.GroupBy(item => item.TitleKey))
+        {
+            var severalStores = copies.Select(item => item.ProviderName).Distinct().Skip(1).Any();
+            foreach (var item in copies) item.IsOwnedOnSeveralStores = severalStores;
+        }
     }
 
     private void LogLibrarySummary(IReadOnlyList<LibraryItem> items)
@@ -315,6 +325,8 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware
         var action = operation is null
             ? GameInfoViewModel.GetPrimaryAction(game.LocalAppState?.InstallStatus)
             : GamePrimaryAction.None;
+        item.CanManage = operation is null && game.LocalAppState?.InstallStatus is
+            InstallState.Installed or InstallState.NeedUpdate or InstallState.Broken;
         item.IsComingSoon = game.IsComingSoon && action == GamePrimaryAction.Install;
         if (item.IsComingSoon) action = GamePrimaryAction.None;
         item.PrimaryAction = action;

@@ -86,24 +86,20 @@ public sealed class LibraryViewLayoutTests
         var action = Assert.Single(card.Descendants(), element => (string?)element.Attribute("Command") == "{x:Bind PrimaryActionCommand}");
         Assert.Equal("{x:Bind HasPrimaryAction, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}", (string?)action.Attribute("Visibility"));
         Assert.Equal("{x:Bind IsPrimaryActionEnabled, Mode=OneWay}", (string?)action.Attribute("IsEnabled"));
-        Assert.Equal((string?)action.Attribute("ToolTipService.ToolTip"), (string?)action.Attribute("AutomationProperties.Name"));
+        Assert.Equal("{x:Bind PrimaryActionText, Mode=OneWay}", (string?)action.Attribute("AutomationProperties.Name"));
         var icon = Assert.Single(action.Descendants(), element => element.Name.LocalName == "FontIcon");
         Assert.Equal("{x:Bind PrimaryAction, Mode=OneWay, Converter={StaticResource GamePrimaryActionGlyphConverter}}", (string?)icon.Attribute("Glyph"));
-        // The store mark trails the title in an auto-sized column, so it hugs short titles
-        // instead of being pushed to the card's right edge.
+        // Only an installed game has more actions than the button beside the menu.
+        var more = Assert.Single(card.Descendants(), element => (string?)element.Attribute("Click") == "CardMore_Click");
+        Assert.Equal("{x:Bind CanManage, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}", (string?)more.Attribute("Visibility"));
+        Assert.Equal("Collapsed", (string?)more.Parent!.Attribute("Visibility"));
+        var details = Assert.Single(card.Descendants(), element => (string?)element.Attribute(Xaml + "Name") == "CardDetails");
+        Assert.Equal("Collapsed", (string?)details.Attribute("Visibility"));
+        // The store is marked once, in the corner, so the title has the card's full width.
         var mark = Assert.Single(card.Descendants(), element => element.Name.LocalName == "Image" &&
             (string?)element.Attribute("Source") == "{x:Bind Name, Converter={StaticResource ProviderLogoConverter}}");
-        Assert.Equal("1", (string?)mark.Attribute("Grid.Column"));
-        Assert.Equal("Top", (string?)mark.Attribute("VerticalAlignment"));
-        var titleRow = Assert.IsType<XElement>(mark.Parent);
-        Assert.Equal("Grid", titleRow.Name.LocalName);
-        var columns = titleRow.Elements().Single(element => element.Name.LocalName == "Grid.ColumnDefinitions").Elements().ToList();
-        Assert.Equal(["Auto", "Auto"], columns.Select(column => (string?)column.Attribute("Width")));
-        var title = Assert.Single(titleRow.Elements(), element => (string?)element.Attribute("Text") == "{x:Bind Title}");
-        Assert.Equal("180", (string?)title.Attribute("MaxWidth"));
-        Assert.Equal("2", (string?)title.Attribute("MaxLines"));
-        Assert.True(titleRow.Elements().ToList().IndexOf(title) < titleRow.Elements().ToList().IndexOf(mark));
-        // The card supplies the fill so a nested button keeps its accent colour on hover.
+        Assert.Equal("CardStore", (string?)mark.Parent!.Attribute(Xaml + "Name"));
+        // The style supplies the fill, so the button stays readable over any cover.
         var actionStyle = Assert.Single(document.Descendants(), element => (string?)element.Attribute(Xaml + "Key") == "CardActionButtonStyle");
         Assert.Contains(actionStyle.Descendants(), element => element.Name.LocalName == "Setter" &&
             (string?)element.Attribute("Property") == "Background");
@@ -186,12 +182,14 @@ public sealed class LibraryViewLayoutTests
         var button = Assert.Single(template.Descendants(), element => element.Name.LocalName == "Button" &&
             (string?)element.Attribute("Click") == "GameButton_Click");
         Assert.Equal("{x:Bind}", (string?)button.Attribute("DataContext"));
-        Assert.Single(template.Descendants(), element => (string?)element.Attribute("Text") == "{x:Bind Title}");
+        Assert.Contains(template.Descendants(), element => (string?)element.Attribute("Text") == "{x:Bind Title}");
         var status = Assert.Single(template.Descendants(), element => (string?)element.Attribute("Text") == "{x:Bind OperationStatus, Mode=OneWay}");
         Assert.Equal("{x:Bind HasActiveOperation, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}", (string?)status.Parent!.Attribute("Visibility"));
         var progress = Assert.Single(template.Descendants(), element => element.Name.LocalName == "ProgressBar");
         Assert.Equal("{x:Bind IsOperationIndeterminate, Mode=OneWay}", (string?)progress.Attribute("IsIndeterminate"));
         Assert.Equal("{x:Bind OperationProgress, Mode=OneWay}", (string?)progress.Attribute("Value"));
+        // Progress shows without hovering, so it must not sit inside the panel that hover reveals.
+        Assert.DoesNotContain(progress.Ancestors(), element => (string?)element.Attribute(Xaml + "Name") == "CardDetails");
     }
 
     private static XDocument Load() => PresentationXaml.Load("LibraryPage.xaml");

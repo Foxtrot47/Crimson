@@ -95,19 +95,18 @@ public static class UiStrings
     public static string DownloadRate => Get(nameof(DownloadRate));
     public static string Downloads => Get(nameof(Downloads));
     public static string DownloadSize => Get(nameof(DownloadSize));
+    public static string EaAddonCleanupRequired => Get(nameof(EaAddonCleanupRequired));
+    public static string EaCleanupRequired => Get(nameof(EaCleanupRequired));
     public static string EaCloseGameAndRetry => Get(nameof(EaCloseGameAndRetry));
     public static string EaCloseRunningClients => Get(nameof(EaCloseRunningClients));
-    public static string EaGameRunning => Get(nameof(EaGameRunning));
     public static string EaElevationRequired => Get(nameof(EaElevationRequired));
     public static string EaFileConflictFormat => Get(nameof(EaFileConflictFormat));
     public static string EaFolderNotEmpty => Get(nameof(EaFolderNotEmpty));
+    public static string EaGameRunning => Get(nameof(EaGameRunning));
     public static string EaLaunchAccessDenied => Get(nameof(EaLaunchAccessDenied));
     public static string EaLaunchFailed => Get(nameof(EaLaunchFailed));
     public static string EaLaunchNotSupported => Get(nameof(EaLaunchNotSupported));
     public static string EaLicenseUnavailable => Get(nameof(EaLicenseUnavailable));
-    public static string EaAddonCleanupRequired => Get(nameof(EaAddonCleanupRequired));
-    public static string EaCleanupRequired => Get(nameof(EaCleanupRequired));
-    public static string EaSetupFailed => Get(nameof(EaSetupFailed));
     public static string EaMoveSameVolume => Get(nameof(EaMoveSameVolume));
     public static string EaMultiplayerUnreliable => Get(nameof(EaMultiplayerUnreliable));
     public static string EaNoLongerOffersThisGameForDownload => Get(nameof(EaNoLongerOffersThisGameForDownload));
@@ -115,6 +114,7 @@ public static class UiStrings
     public static string EaResolveFileConflict => Get(nameof(EaResolveFileConflict));
     public static string EaServerDidNotRespond => Get(nameof(EaServerDidNotRespond));
     public static string EaServiceUnreachable => Get(nameof(EaServiceUnreachable));
+    public static string EaSetupFailed => Get(nameof(EaSetupFailed));
     public static string EaSignInFailed => Get(nameof(EaSignInFailed));
     public static string EaStoreUnavailable => Get(nameof(EaStoreUnavailable));
     public static string EaUnlockRequired => Get(nameof(EaUnlockRequired));
@@ -205,6 +205,7 @@ public static class UiStrings
     public static string MessageCloseAndRetryFormat => Get(nameof(MessageCloseAndRetryFormat));
     public static string MessageSuggestionFormat => Get(nameof(MessageSuggestionFormat));
     public static string Minimum => Get(nameof(Minimum));
+    public static string MoreOptions => Get(nameof(MoreOptions));
     public static string Move => Get(nameof(Move));
     public static string Moved => Get(nameof(Moved));
     public static string MoveGameInstallation => Get(nameof(MoveGameInstallation));
@@ -253,6 +254,7 @@ public static class UiStrings
     public static string PreviousScreenshots => Get(nameof(PreviousScreenshots));
     public static string ProgressOfTotalFormat => Get(nameof(ProgressOfTotalFormat));
     public static string ProgressPercentFormat => Get(nameof(ProgressPercentFormat));
+    public static string Properties => Get(nameof(Properties));
     public static string Publisher => Get(nameof(Publisher));
     public static string Queue => Get(nameof(Queue));
     public static string Queued => Get(nameof(Queued));

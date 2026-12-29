@@ -12,6 +12,10 @@ public static class CoverArtwork
     public static Visibility VisibleWhenSet(string? imageUrl) =>
         string.IsNullOrEmpty(imageUrl) ? Visibility.Collapsed : Visibility.Visible;
 
+    /// <summary>Shows the placeholder only while there is no image to cover it.</summary>
+    public static Visibility VisibleWhenMissing(string? imageUrl) =>
+        string.IsNullOrEmpty(imageUrl) ? Visibility.Visible : Visibility.Collapsed;
+
     /// <summary>
     /// Portrait art fills the frame, cropped evenly around its centre by the image's own alignment;
     /// square and landscape art is fitted whole over a blurred copy of itself.

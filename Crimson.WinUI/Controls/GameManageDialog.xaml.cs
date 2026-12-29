@@ -22,6 +22,7 @@ public sealed partial class GameManageDialog : UserControl
     private readonly IFolderLauncher _folderLauncher;
     private readonly IGameShortcutManager _shortcutManager;
     private bool _isOpen;
+    private bool _startWithUninstall;
     private Uri? _requestedStoreUri;
     private CancellationTokenSource? _dialogCancellation;
 
@@ -51,10 +52,12 @@ public sealed partial class GameManageDialog : UserControl
         GameInfoViewModel viewModel,
         XamlRoot xamlRoot,
         double availableWidth,
-        double availableHeight)
+        double availableHeight,
+        bool startWithUninstall = false)
     {
         if (_isOpen || viewModel.Game is null) return null;
 
+        _startWithUninstall = startWithUninstall;
         ViewModel = viewModel;
         using var cancellation = new CancellationTokenSource();
         _dialogCancellation = cancellation;
@@ -177,8 +180,16 @@ public sealed partial class GameManageDialog : UserControl
         CreateShortcutButton.IsEnabled = true;
     }
 
-    private void ManageContentDialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args) =>
+    private void ManageContentDialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
+    {
+        if (_startWithUninstall && UninstallSection.Visibility == Visibility.Visible)
+        {
+            SectionList.SelectedItem = InstalledFilesSectionItem;
+            RequestUninstall();
+            return;
+        }
         SectionList.Focus(FocusState.Programmatic);
+    }
 
     private void SectionSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -290,7 +301,9 @@ public sealed partial class GameManageDialog : UserControl
             await ViewModel.MoveGameCommand.ExecuteAsync(null);
     }
 
-    private void RequestUninstallClicked(object sender, RoutedEventArgs e)
+    private void RequestUninstallClicked(object sender, RoutedEventArgs e) => RequestUninstall();
+
+    private void RequestUninstall()
     {
         UninstallAction.Visibility = Visibility.Collapsed;
         UninstallConfirmation.Visibility = Visibility.Visible;

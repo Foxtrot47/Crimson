@@ -37,13 +37,14 @@
                     </Setter.Value>
                 </Setter>
             </Style>
-            <!-- The default button template would replace the accent fill on hover; this keeps it. -->
+            <!-- Sits on cover art, so its colours are fixed instead of following the theme. -->
             <Style x:Key="CardActionButtonStyle" TargetType="Button">
-                <Setter Property="Width" Value="40" />
                 <Setter Property="Height" Value="40" />
                 <Setter Property="Padding" Value="0" />
-                <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
-                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Background" Value="#D92A2A2A" />
+                <Setter Property="BorderBrush" Value="#59FFFFFF" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Foreground" Value="White" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
@@ -53,12 +54,14 @@
                                         <VisualState x:Name="Normal" />
                                         <VisualState x:Name="PointerOver">
                                             <VisualState.Setters>
-                                                <Setter Target="Fill.Background" Value="{ThemeResource AccentFillColorSecondaryBrush}" />
+                                                <Setter Target="Fill.Background" Value="White" />
+                                                <Setter Target="Label.Foreground" Value="Black" />
                                             </VisualState.Setters>
                                         </VisualState>
                                         <VisualState x:Name="Pressed">
                                             <VisualState.Setters>
-                                                <Setter Target="Fill.Background" Value="{ThemeResource AccentFillColorTertiaryBrush}" />
+                                                <Setter Target="Fill.Background" Value="#FFD0D0D0" />
+                                                <Setter Target="Label.Foreground" Value="Black" />
                                             </VisualState.Setters>
                                         </VisualState>
                                         <VisualState x:Name="Disabled">
@@ -71,11 +74,14 @@
                                 <Border
                                     x:Name="Fill"
                                     Background="{TemplateBinding Background}"
-                                    CornerRadius="20">
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8">
                                     <ContentPresenter
-                                        HorizontalAlignment="Center"
+                                        x:Name="Label"
                                         VerticalAlignment="Center"
-                                        Content="{TemplateBinding Content}" />
+                                        Content="{TemplateBinding Content}"
+                                        Foreground="{TemplateBinding Foreground}" />
                                 </Border>
                             </Grid>
                         </ControlTemplate>
@@ -89,7 +95,10 @@
                     Margin="6,6,10,16"
                     AutomationProperties.Name="{x:Bind Title}"
                     Click="GameButton_Click"
+                    ContextRequested="Game_ContextRequested"
                     DataContext="{x:Bind}"
+                    GotFocus="GameCard_GotFocus"
+                    LostFocus="GameCard_LostFocus"
                     PointerEntered="GameCard_PointerEntered"
                     PointerExited="GameCard_PointerExited"
                     Style="{StaticResource GameCardButtonStyle}">
@@ -104,10 +113,25 @@
                                         Stretch="UniformToFill" />
                                     <Border Background="{StaticResource CoverBlurBrush}" Visibility="{x:Bind utils:CoverArtwork.VisibleWhenSet(ImageUrl), Mode=OneWay}" />
                                 </Grid>
-                                <FontIcon
-                                    FontSize="40"
-                                    Glyph="&#xE7FC;"
-                                    Opacity="0.35" />
+                                <StackPanel
+                                    Margin="16"
+                                    VerticalAlignment="Center"
+                                    Spacing="12"
+                                    Visibility="{x:Bind utils:CoverArtwork.VisibleWhenMissing(ImageUrl), Mode=OneWay}">
+                                    <FontIcon
+                                        FontSize="40"
+                                        Glyph="&#xE7FC;"
+                                        Opacity="0.35" />
+                                    <TextBlock
+                                        x:Name="PlaceholderTitle"
+                                        FontSize="15"
+                                        FontWeight="SemiBold"
+                                        MaxLines="4"
+                                        Text="{x:Bind Title}"
+                                        TextAlignment="Center"
+                                        TextTrimming="CharacterEllipsis"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
                                 <Image
                                     x:Name="CardArtwork"
                                     HorizontalAlignment="Center"
@@ -123,92 +147,162 @@
                                     IsHitTestVisible="False"
                                     Source="{x:Bind LogoUrl, Converter={StaticResource ImageUrlConverter}, Mode=OneWay}"
                                     Stretch="Uniform" />
-                                <Border
-                                    Margin="10"
-                                    Padding="10,5"
-                                    HorizontalAlignment="Left"
-                                    VerticalAlignment="Top"
-                                    Background="#D92A2A2A"
-                                    CornerRadius="12"
-                                    IsHitTestVisible="False"
-                                    Visibility="{x:Bind IsComingSoon, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
-                                    <TextBlock
-                                        Foreground="White"
-                                        Style="{ThemeResource CaptionTextBlockStyle}"
-                                        Text="{x:Bind strings:UiStrings.ComingSoon}" />
-                                </Border>
-                                <Grid x:Name="CardOverlay" Visibility="Collapsed">
-                                    <Grid.Background>
-                                        <LinearGradientBrush StartPoint="0,0.35" EndPoint="0,1">
-                                            <GradientStop Offset="0" Color="#00000000" />
-                                            <GradientStop Offset="0.55" Color="#B0000000" />
-                                            <GradientStop Offset="1" Color="#F0000000" />
-                                        </LinearGradientBrush>
-                                    </Grid.Background>
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="*" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <!-- Keeps the progress readable over bright art while the card is not hovered. -->
+                                    <Border Grid.RowSpan="2" Visibility="{x:Bind HasActiveOperation, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0.7" EndPoint="0,1">
+                                                <GradientStop Offset="0" Color="#00000000" />
+                                                <GradientStop Offset="1" Color="#E0000000" />
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                    </Border>
+                                    <Border
+                                        x:Name="CardOverlay"
+                                        Grid.RowSpan="2"
+                                        Visibility="Collapsed">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0.35" EndPoint="0,1">
+                                                <GradientStop Offset="0" Color="#00000000" />
+                                                <GradientStop Offset="0.55" Color="#B0000000" />
+                                                <GradientStop Offset="1" Color="#F0000000" />
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                    </Border>
                                     <StackPanel
-                                        Margin="12"
-                                        VerticalAlignment="Bottom"
-                                        Spacing="10">
-                                        <!-- Auto columns keep the mark beside the title; MaxWidth bounds a wrapped title. -->
-                                        <Grid ColumnSpacing="6">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock
-                                                MaxWidth="180"
-                                                FontSize="15"
-                                                FontWeight="SemiBold"
-                                                Foreground="White"
-                                                MaxLines="2"
-                                                Text="{x:Bind Title}"
-                                                TextTrimming="CharacterEllipsis"
-                                                TextWrapping="Wrap" />
+                                        Margin="10"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Top"
+                                        Orientation="Horizontal"
+                                        Spacing="6">
+                                        <!-- RevealCard also shows it on the games of a single store. -->
+                                        <Border
+                                            x:Name="CardStore"
+                                            Width="26"
+                                            Height="26"
+                                            Background="#D92A2A2A"
+                                            CornerRadius="13"
+                                            Visibility="{x:Bind IsOwnedOnSeveralStores, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                                             <Image
-                                                Grid.Column="1"
                                                 Width="16"
                                                 Height="16"
-                                                Margin="0,2,0,0"
-                                                VerticalAlignment="Top"
                                                 AutomationProperties.Name="{x:Bind ProviderName}"
                                                 Source="{x:Bind Name, Converter={StaticResource ProviderLogoConverter}}"
                                                 Stretch="Uniform"
                                                 ToolTipService.ToolTip="{x:Bind ProviderName}" />
-                                        </Grid>
-                                        <Grid ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <Button
-                                                AutomationProperties.Name="{x:Bind PrimaryActionText, Mode=OneWay}"
-                                                Command="{x:Bind PrimaryActionCommand}"
-                                                IsEnabled="{x:Bind IsPrimaryActionEnabled, Mode=OneWay}"
-                                                Style="{StaticResource CardActionButtonStyle}"
-                                                ToolTipService.ToolTip="{x:Bind PrimaryActionText, Mode=OneWay}"
-                                                Visibility="{x:Bind HasPrimaryAction, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
-                                                <FontIcon
-                                                    FontSize="18"
-                                                    Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
-                                                    Glyph="{x:Bind PrimaryAction, Mode=OneWay, Converter={StaticResource GamePrimaryActionGlyphConverter}}" />
-                                            </Button>
-                                            <StackPanel
-                                                Grid.Column="1"
+                                        </Border>
+                                        <Border
+                                            Height="26"
+                                            Padding="10,0"
+                                            Background="#D92A2A2A"
+                                            CornerRadius="13"
+                                            Visibility="{x:Bind IsComingSoon, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <TextBlock
                                                 VerticalAlignment="Center"
-                                                Spacing="4"
-                                                Visibility="{x:Bind HasActiveOperation, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
-                                                <ProgressBar
-                                                    Height="4"
-                                                    IsIndeterminate="{x:Bind IsOperationIndeterminate, Mode=OneWay}"
-                                                    Value="{x:Bind OperationProgress, Mode=OneWay}" />
-                                                <TextBlock
-                                                    FontSize="10"
-                                                    Foreground="#D0FFFFFF"
-                                                    Text="{x:Bind OperationStatus, Mode=OneWay}"
-                                                    TextTrimming="CharacterEllipsis" />
-                                            </StackPanel>
-                                        </Grid>
+                                                Foreground="White"
+                                                Style="{ThemeResource CaptionTextBlockStyle}"
+                                                Text="{x:Bind strings:UiStrings.ComingSoon}" />
+                                        </Border>
                                     </StackPanel>
+                                    <TextBlock
+                                        x:Name="CardDetails"
+                                        Margin="12"
+                                        VerticalAlignment="Bottom"
+                                        FontSize="15"
+                                        FontWeight="SemiBold"
+                                        Foreground="White"
+                                        MaxLines="2"
+                                        Text="{x:Bind Title}"
+                                        TextTrimming="CharacterEllipsis"
+                                        TextWrapping="Wrap"
+                                        Visibility="Collapsed" />
+                                    <!-- Stays visible on installed games; RevealCard shows it on the others and widens it. -->
+                                    <Grid
+                                        x:Name="CardAction"
+                                        Grid.Row="1"
+                                        Margin="12,0,12,12"
+                                        Visibility="{x:Bind CanManage, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button
+                                            x:Name="CardActionButton"
+                                            HorizontalAlignment="Left"
+                                            AutomationProperties.Name="{x:Bind PrimaryActionText, Mode=OneWay}"
+                                            Command="{x:Bind PrimaryActionCommand}"
+                                            IsEnabled="{x:Bind IsPrimaryActionEnabled, Mode=OneWay}"
+                                            Style="{StaticResource CardActionButtonStyle}"
+                                            Visibility="{x:Bind HasPrimaryAction, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <Grid>
+                                                <FontIcon
+                                                    Width="38"
+                                                    HorizontalAlignment="Left"
+                                                    FontSize="16"
+                                                    Glyph="{x:Bind PrimaryAction, Mode=OneWay, Converter={StaticResource GamePrimaryActionGlyphConverter}}" />
+                                                <TextBlock
+                                                    x:Name="CardActionLabel"
+                                                    Margin="30,0"
+                                                    HorizontalAlignment="Center"
+                                                    VerticalAlignment="Center"
+                                                    FontWeight="SemiBold"
+                                                    Text="{x:Bind PrimaryActionText, Mode=OneWay}"
+                                                    TextTrimming="CharacterEllipsis"
+                                                    Visibility="Collapsed" />
+                                            </Grid>
+                                        </Button>
+                                        <Grid
+                                            x:Name="CardMore"
+                                            Grid.Column="1"
+                                            Visibility="Collapsed">
+                                            <Button
+                                                Margin="8,0,0,0"
+                                                AutomationProperties.Name="{x:Bind strings:UiStrings.MoreOptions}"
+                                                Click="CardMore_Click"
+                                                Style="{StaticResource CardActionButtonStyle}"
+                                                Visibility="{x:Bind CanManage, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                <FontIcon
+                                                    Width="38"
+                                                    FontSize="16"
+                                                    Glyph="&#xE712;" />
+                                            </Button>
+                                        </Grid>
+                                    </Grid>
+                                    <Grid
+                                        Grid.Row="1"
+                                        Margin="12,0,12,12"
+                                        ColumnSpacing="8"
+                                        RowSpacing="6"
+                                        Visibility="{x:Bind HasActiveOperation, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock
+                                            FontSize="12"
+                                            Foreground="White"
+                                            Text="{x:Bind OperationStatus, Mode=OneWay}"
+                                            TextTrimming="CharacterEllipsis" />
+                                        <TextBlock
+                                            Grid.Column="1"
+                                            FontSize="12"
+                                            Foreground="White"
+                                            Text="{x:Bind OperationProgressText, Mode=OneWay}" />
+                                        <ProgressBar
+                                            Grid.Row="1"
+                                            Grid.ColumnSpan="2"
+                                            Height="4"
+                                            IsIndeterminate="{x:Bind IsOperationIndeterminate, Mode=OneWay}"
+                                            Value="{x:Bind OperationProgress, Mode=OneWay}" />
+                                    </Grid>
                                 </Grid>
                             </Grid>
                         </Border>
@@ -224,6 +318,7 @@
                     Background="Transparent"
                     BorderThickness="0"
                     Click="GameButton_Click"
+                    ContextRequested="Game_ContextRequested"
                     DataContext="{x:Bind}">
                     <Grid ColumnSpacing="16">
                         <Grid.ColumnDefinitions>
@@ -399,7 +494,8 @@
                 HorizontalAlignment="Center"
                 ItemTemplate="{StaticResource GameCardTemplate}"
                 ItemsSource="{x:Bind ViewModel.GamesList, Mode=TwoWay}"
-                Layout="{StaticResource UniformGridLayout}" />
+                Layout="{StaticResource UniformGridLayout}"
+                XYFocusKeyboardNavigation="Enabled" />
         </ScrollViewer>
 
         <StackPanel

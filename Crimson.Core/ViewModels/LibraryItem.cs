@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -8,6 +10,9 @@ public sealed partial class LibraryItem : ObservableObject
     public string Name { get; init; } = string.Empty;
     public string Title { get; init; } = string.Empty;
     public string ProviderName { get; init; } = string.Empty;
+    /// <summary>The title reduced to its letters and digits, because stores punctuate the same game differently.</summary>
+    internal string TitleKey => field ??= string.Concat(Title.Where(char.IsLetterOrDigit)).ToUpperInvariant();
+
     public string? SourceImageUrl { get; init; }
     public string? SourceLogoUrl { get; init; }
 
@@ -33,10 +38,16 @@ public sealed partial class LibraryItem : ObservableObject
     private bool _hasActiveOperation;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OperationProgressText))]
     private bool _isOperationIndeterminate;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OperationProgressText))]
     private int _operationProgress;
+
+    public string OperationProgressText => IsOperationIndeterminate
+        ? string.Empty
+        : (OperationProgress / 100d).ToString("P0", CultureInfo.CurrentCulture);
 
     [ObservableProperty]
     private GamePrimaryAction _primaryAction;
@@ -52,6 +63,14 @@ public sealed partial class LibraryItem : ObservableObject
 
     [ObservableProperty]
     private bool _isComingSoon;
+
+    /// <summary>The game is on this PC and neither running nor being changed, so its files can be managed.</summary>
+    [ObservableProperty]
+    private bool _canManage;
+
+    /// <summary>Another store lists the same title, so the card names its store without being hovered.</summary>
+    [ObservableProperty]
+    private bool _isOwnedOnSeveralStores;
 
     public IAsyncRelayCommand? PrimaryActionCommand { get; set; }
 }

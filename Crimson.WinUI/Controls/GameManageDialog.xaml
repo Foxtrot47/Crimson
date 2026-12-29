@@ -77,7 +77,7 @@
                         </Style>
                     </ListView.ItemContainerStyle>
                     <ListViewItem Content="{x:Bind strings:UiStrings.General}" Tag="General" />
-                    <ListViewItem Content="{x:Bind strings:UiStrings.InstalledFiles}" Tag="InstalledFiles" />
+                    <ListViewItem x:Name="InstalledFilesSectionItem" Content="{x:Bind strings:UiStrings.InstalledFiles}" Tag="InstalledFiles" />
                     <ListViewItem x:Name="DlcSectionItem" Content="{x:Bind strings:UiStrings.DLC}" Tag="Dlc" />
                     <ListViewItem x:Name="LanguagesSectionItem" Content="{x:Bind strings:UiStrings.InstallLanguages}" Tag="Languages" Visibility="Collapsed" />
                 </ListView>

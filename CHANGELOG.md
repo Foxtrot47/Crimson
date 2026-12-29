@@ -17,6 +17,7 @@ Release notes are taken from the matching entry here, so every release needs one
 - The embedded EA store opens alongside the Epic and Ubisoft stores.
 - Ubisoft installs no longer fail at once when the connection to Ubisoft drops as they start. Like Epic and EA installs, they keep trying for about a minute.
 - Cover art keeps its proportions instead of being stretched. Portrait covers fill the card; square and wide ones sit on a blurred background.
+- Library cards show install progress, and the Play button on installed games, without hovering. Games you own on several stores show which store each card is from, and games without cover art show their title. Right-click a game, or use the **⋯** button on an installed one, for **Play**, **Browse files**, **Create desktop shortcut**, **Properties** and **Uninstall**. Move between cards with the arrow keys.
 
 ## [1.1.1] - 2026-12-23
 

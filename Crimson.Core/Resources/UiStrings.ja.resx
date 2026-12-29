@@ -493,6 +493,10 @@
   <data name="Minimum" xml:space="preserve">
     <value>必要動作環境</value>
   </data>
+  <data name="MoreOptions" xml:space="preserve">
+    <value>その他のオプション</value>
+    <comment>Used by: Crimson.WinUI/Views/LibraryPage.xaml @AutomationProperties.Name</comment>
+  </data>
   <data name="Move" xml:space="preserve">
     <value>移動</value>
   </data>
@@ -630,6 +634,10 @@
   </data>
   <data name="ProgressPercentFormat" xml:space="preserve">
     <value>{0}%</value>
+  </data>
+  <data name="Properties" xml:space="preserve">
+    <value>プロパティ</value>
+    <comment>Used by: Crimson.WinUI/Views/LibraryPage.xaml.cs</comment>
   </data>
   <data name="Publisher" xml:space="preserve">
     <value>パブリッシャー</value>
