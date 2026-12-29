@@ -18,12 +18,11 @@ public sealed class SettingsViewModelTests : IDisposable
     private static LauncherRegistry SharedRegistry() => new([new TestLauncherProvider("test")]);
     private static LauncherAuthentication SharedAuth() =>
         new(SharedRegistry(), new TestUiDispatcher());
-    private static LauncherStores SharedStores(EpicLibraryManager library) => new(new LauncherRegistry([
+    private LauncherStores SharedStores(EpicLibraryManager library) => new(new LauncherRegistry([
         new Crimson.Providers.Epic.EpicLauncherProvider(
             new EpicAuthManager(new LoggerConfiguration().CreateLogger(),
                 new Storage(new LoggerConfiguration().CreateLogger(),
-                    Path.Combine(Path.GetTempPath(), "crimson-settings-host-" + Guid.NewGuid().ToString("N")),
-                    Path.GetTempPath()),
+                    Path.Combine(_appDataPath, "epic-host"), Path.Combine(_appDataPath, "games")),
                 new TestCredentialProtector(), new HttpClient()),
             library, null!, null!, null, new AlwaysSignedInAuthentication())]));
 

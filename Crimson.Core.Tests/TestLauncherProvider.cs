@@ -233,10 +233,11 @@ internal sealed class AlwaysSignedInAuthentication : ILauncherAuthentication
 internal sealed record EpicHost(LauncherRegistry Registry, LauncherLibrary Library, LauncherInstaller Installer,
     AlwaysSignedInAuthentication Auth)
 {
-    public static EpicHost Create(EpicLibraryManager library, EpicInstallManager? installer,
+    /// <param name="testRoot">The calling test's own folder, which it deletes when it finishes.</param>
+    public static EpicHost Create(string testRoot, EpicLibraryManager library, EpicInstallManager? installer,
         IEpicGamesRepository repository, CloudSaveManager? cloudSaves = null)
     {
-        var root = Path.Combine(Path.GetTempPath(), "crimson-epic-host-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(testRoot, "epic-host");
         var auth = new EpicAuthManager(new LoggerConfiguration().CreateLogger(),
             new Storage(new LoggerConfiguration().CreateLogger(), root, Path.Combine(root, "games")),
             new TestCredentialProtector(), new HttpClient());

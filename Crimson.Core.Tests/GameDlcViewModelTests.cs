@@ -415,7 +415,7 @@ internal sealed class DlcTestFixture : IDisposable
         Library = new EpicLibraryManager(_logger, repository, Storage, new EpicAuthManager(_logger, Storage, new TestCredentialProtector(), _http));
         EpicDiscovery = new EpicInstallDiscovery(EpicRecordsPath);
         Installer = new EpicInstallManager(_logger, Library, repository, Storage, null!, null!, new AllowPermission(), EpicDiscovery);
-        Shared = EpicHost.Create(Library, Installer, repository);
+        Shared = EpicHost.Create(Root, Library, Installer, repository);
         SetOwned("base", "installed", "available");
     }
 

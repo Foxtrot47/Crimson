@@ -142,7 +142,7 @@ public sealed class AppInstallDialogViewModelTests : IDisposable
             new EpicDownloadManager(_logger, new HttpClient()), new UnusedShortcutManager(), new AllowInstallPermissionChecker());
         var errors = new List<OperationSnapshot>();
         installer.OperationError += errors.Add;
-        var host = EpicHost.Create(library, installer, repository);
+        var host = EpicHost.Create(_root, library, installer, repository);
         var viewModel = new AppInstallDialogViewModel(_logger, host.Installer, host.Library, storage, new ImmediateUiDispatcher());
         var closed = false;
         viewModel.RequestClose += () => closed = true;
@@ -446,7 +446,7 @@ public sealed class AppInstallDialogViewModelTests : IDisposable
         // Keep the test's confirmed installs queued without starting workers or touching game files.
         typeof(EpicInstallManager).GetProperty(nameof(EpicInstallManager.CurrentInstall))!.SetValue(installer,
             new InstallItem("paused-test", ActionType.Install, _root) { Status = ActionStatus.Paused });
-        var host = EpicHost.Create(library, installer, repository);
+        var host = EpicHost.Create(_root, library, installer, repository);
         var viewModel = new AppInstallDialogViewModel(_logger, host.Installer, host.Library, storage, new ImmediateUiDispatcher(), settings);
         await viewModel.InitializeAsync(EpicLauncherProvider.ToLauncherGame(game));
         return (viewModel, storage, settings, installer);
@@ -528,7 +528,7 @@ public sealed class AppInstallDialogViewModelTests : IDisposable
         storage.SaveMetaData(dlc);
         var library = CreateLibrary(storage, repository);
         using var installer = new EpicInstallManager(_logger, library, repository, storage, null!, null!, new AllowInstallPermissionChecker());
-        var host = EpicHost.Create(library, installer, repository);
+        var host = EpicHost.Create(_root, library, installer, repository);
         var model = new AppInstallDialogViewModel(_logger, host.Installer, host.Library, storage, new ImmediateUiDispatcher());
         repository.Complete("game", CreateJsonManifest(100, 10));
         repository.Fail("dlc", new HttpRequestException("Synthetic unavailable DLC size"));
@@ -554,7 +554,7 @@ public sealed class AppInstallDialogViewModelTests : IDisposable
         }
         var library = CreateLibrary(storage, repository);
         var installer = new EpicInstallManager(_logger, library, repository, storage, null!, null!, new AllowInstallPermissionChecker());
-        var host = EpicHost.Create(library, installer, repository);
+        var host = EpicHost.Create(_root, library, installer, repository);
         var model = new AppInstallDialogViewModel(_logger, host.Installer, host.Library, storage, new ImmediateUiDispatcher());
         repository.Complete("game", CreateJsonManifest(100, 10));
         repository.Complete("dlc1", CreateJsonManifest(200, 20));
