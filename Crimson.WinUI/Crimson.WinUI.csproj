@@ -163,32 +163,61 @@
     <PropertyGroup Condition="'$(DisableHasPackageAndPublishMenuAddedByProject)'!='true' and '$(EnableMsixTooling)'=='true'">
         <HasPackageAndPublishMenu>true</HasPackageAndPublishMenu>
     </PropertyGroup>
-    <!-- The same apphost runs a windowless EA session before WinUI/single-instance startup.
-         Its name is required by BFN's SDK discovery; it is not the EA client. -->
-    <Target Name="CopyEaSessionHost" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
-        <Copy SourceFiles="$(TargetDir)Crimson.exe" DestinationFiles="$(TargetDir)EADesktop.exe" SkipUnchangedFiles="true" />
-    </Target>
-    <Target Name="PublishEaSessionHost" AfterTargets="ComputeFilesToPublish">
+    <!-- A second apphost for Crimson.dll runs a windowless EA session before WinUI/single-instance startup.
+         Its name is required by BFN's SDK discovery; it is not the EA client, so its file description says what it is.
+         An apphost takes its version info and icon from the assembly passed to CreateAppHost, hence the metadata-only one. -->
+    <Target Name="CreateEaSessionHost" DependsOnTargets="_CreateAppHost">
+        <PropertyGroup>
+            <_EaSessionHostDirectory>$([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)EaSessionHost\'))</_EaSessionHostDirectory>
+            <_EaSessionHostPath>$(_EaSessionHostDirectory)EADesktop.exe</_EaSessionHostPath>
+            <_EaSessionHostSource>$(_EaSessionHostDirectory)CrimsonEaLaunchHelper.cs</_EaSessionHostSource>
+            <_EaSessionHostMetadata>$(_EaSessionHostDirectory)CrimsonEaLaunchHelper.dll</_EaSessionHostMetadata>
+        </PropertyGroup>
         <ItemGroup>
-            <ResolvedFileToPublish Include="$(AppHostIntermediatePath)">
+            <_EaSessionHostAttribute Include="[assembly: System.Reflection.AssemblyTitle(&quot;Crimson EA Launch Helper&quot;)]" />
+            <_EaSessionHostAttribute Include="[assembly: System.Reflection.AssemblyProduct(&quot;$(Product)&quot;)]" />
+            <_EaSessionHostAttribute Include="[assembly: System.Reflection.AssemblyCompany(&quot;$(Company)&quot;)]" />
+            <_EaSessionHostAttribute Include="[assembly: System.Reflection.AssemblyVersion(&quot;$(AssemblyVersion)&quot;)]" />
+            <_EaSessionHostAttribute Include="[assembly: System.Reflection.AssemblyFileVersion(&quot;$(FileVersion)&quot;)]" />
+            <_EaSessionHostAttribute Include="[assembly: System.Reflection.AssemblyInformationalVersion(&quot;$(InformationalVersion)&quot;)]" />
+        </ItemGroup>
+        <MakeDir Directories="$(_EaSessionHostDirectory)" />
+        <WriteLinesToFile File="$(_EaSessionHostSource)" Lines="@(_EaSessionHostAttribute)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+        <Csc Sources="$(_EaSessionHostSource)" OutputAssembly="$(_EaSessionHostMetadata)" TargetType="library"
+             References="@(ReferencePathWithRefAssemblies)" NoConfig="true" NoStandardLib="true" Deterministic="true"
+             Win32Icon="$(ApplicationIcon)" Win32Manifest="$(ApplicationManifest)"
+             ToolExe="$(CscToolExe)" ToolPath="$(CscToolPath)" />
+        <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
+                       AppHostDestinationPath="$(_EaSessionHostPath)"
+                       AppBinaryName="$(AssemblyName)$(TargetExt)"
+                       IntermediateAssembly="$(_EaSessionHostMetadata)"
+                       WindowsGraphicalUserInterface="$(_UseWindowsGraphicalUserInterface)"
+                       Retries="$(CopyRetryCount)"
+                       RetryDelayMilliseconds="$(CopyRetryDelayMilliseconds)"
+                       DisableCetCompat="$(_DisableCetCompat)" />
+        <ItemGroup>
+            <FileWrites Include="$(_EaSessionHostSource);$(_EaSessionHostMetadata);$(_EaSessionHostPath)" />
+        </ItemGroup>
+    </Target>
+    <Target Name="CopyEaSessionHost" AfterTargets="Build" DependsOnTargets="CreateEaSessionHost" Condition="'$(DesignTimeBuild)' != 'true'">
+        <Copy SourceFiles="$(_EaSessionHostPath)" DestinationFiles="$(TargetDir)EADesktop.exe" SkipUnchangedFiles="true" />
+    </Target>
+    <Target Name="PublishEaSessionHost" AfterTargets="ComputeFilesToPublish" DependsOnTargets="CreateEaSessionHost">
+        <ItemGroup>
+            <ResolvedFileToPublish Include="$(_EaSessionHostPath)">
                 <RelativePath>EADesktop.exe</RelativePath>
                 <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
             </ResolvedFileToPublish>
         </ItemGroup>
     </Target>
     <Target Name="PackageEaSessionHost" BeforeTargets="_ComputeAppxPackagePayload"
-            DependsOnTargets="_CreateAppHost" Condition="'$(EnablePackaging)' == 'true'">
-        <PropertyGroup>
-            <_EaSessionHostPath>$([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)EaSessionHost\EADesktop.exe'))</_EaSessionHostPath>
-        </PropertyGroup>
-        <Copy SourceFiles="$(AppHostIntermediatePath)" DestinationFiles="$(_EaSessionHostPath)" SkipUnchangedFiles="true" />
+            DependsOnTargets="CreateEaSessionHost" Condition="'$(EnablePackaging)' == 'true'">
         <ItemGroup>
             <PackagingOutputs Include="$(_EaSessionHostPath)">
                 <TargetPath>EADesktop.exe</TargetPath>
                 <OutputGroup>ContentFilesProjectOutputGroup</OutputGroup>
                 <ProjectName>$(MSBuildProjectName)</ProjectName>
             </PackagingOutputs>
-            <FileWrites Include="$(_EaSessionHostPath)" />
         </ItemGroup>
     </Target>
 </Project>

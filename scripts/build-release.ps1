@@ -141,10 +141,13 @@ function Assert-EaSessionHost {
   param([Parameter(Mandatory)][string]$Directory)
 
   $sessionHost = Join-Path $Directory 'EADesktop.exe'
-  $app = Join-Path $Directory 'Crimson.exe'
   if (-not (Test-Path $sessionHost -PathType Leaf)) { throw "Release output is missing the EA session host EADesktop.exe: $Directory" }
-  if ((Get-FileHash $sessionHost -Algorithm SHA256).Hash -cne (Get-FileHash $app -Algorithm SHA256).Hash) {
-    throw "EADesktop.exe is not a copy of Crimson's apphost: $Directory"
+  # An apphost embeds the UTF-8 name of the assembly it runs.
+  if (-not [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($sessionHost)).Contains("Crimson.dll`0", [StringComparison]::Ordinal)) {
+    throw "EADesktop.exe is not an apphost for Crimson.dll: $Directory"
+  }
+  if ((Get-Item $sessionHost).VersionInfo.FileDescription -cne 'Crimson EA Launch Helper') {
+    throw "EADesktop.exe does not identify itself as Crimson's EA launch helper: $Directory"
   }
   if (Get-ChildItem $Directory -Recurse -Filter 'ea-client*.json' -File) {
     throw "Release output contains a loose EA credential input: $Directory"

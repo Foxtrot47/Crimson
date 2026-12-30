@@ -136,8 +136,9 @@ Before launch, close the official EA app/Origin and any previous EA helper/game
 session. Every title except Pacific Assault and Battlefield 3 needs loopback ports
 **3216 and 3217** available. Crimson does not stop other applications or disable anti-cheat.
 
-`EADesktop.exe` beside `Crimson.exe` is a second copy of **Crimson's own apphost**, not
-the genuine EA client. It enters a headless session-host mode before WinUI startup,
+`EADesktop.exe` beside `Crimson.exe` is a second **apphost for Crimson itself**, not
+the genuine EA client. Its file description, which Task Manager shows, is
+**Crimson EA Launch Helper**. It enters a headless session-host mode before WinUI startup,
 loads the protected account state, obtains a real signed license and supervises the
 game. Its process name satisfies BFN's client-discovery requirement. It remains alive
 if the main Crimson window exits and finishes when the game exits. Native tokens are
