@@ -521,66 +521,69 @@
             </StackPanel>
         </ScrollViewer>
 
-        <ContentDialog
-            x:Name="ScreenshotDialog"
-            MaxWidth="1200"
-            Padding="0"
-            Background="Black"
-            Opened="ScreenshotDialogOpened">
-            <ContentDialog.Resources>
-                <x:Double x:Key="ContentDialogMaxWidth">1200</x:Double>
-                <x:Double x:Key="ContentDialogMaxHeight">900</x:Double>
-                <Thickness x:Key="ContentDialogPadding">0</Thickness>
-            </ContentDialog.Resources>
-            <Grid
-                x:Name="ScreenshotViewer"
+        <!-- An open dialog follows the middle of its container, so this one must not grow with the page while artwork and details load. -->
+        <Grid VerticalAlignment="Top">
+            <ContentDialog
+                x:Name="ScreenshotDialog"
+                MaxWidth="1200"
+                Padding="0"
                 Background="Black"
-                KeyDown="ScreenshotDialogKeyDown">
-                <ProgressRing
-                    x:Name="ExpandedScreenshotLoadingRing"
-                    Width="44"
-                    Height="44"
-                    IsActive="False" />
-                <TextBlock
-                    x:Name="ExpandedScreenshotErrorText"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    Foreground="White"
-                    Style="{ThemeResource BodyStrongTextBlockStyle}"
-                    Text="{x:Bind strings:UiStrings.ScreenshotCouldNotBeLoaded}"
-                    Visibility="Collapsed" />
-                <Image
-                    x:Name="ExpandedScreenshotImage"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Stretch"
-                    ImageFailed="ExpandedScreenshotImageFailed"
-                    ImageOpened="ExpandedScreenshotImageOpened"
-                    Opacity="0"
-                    Stretch="Uniform">
-                    <Image.OpacityTransition>
-                        <ScalarTransition Duration="0:0:0.25" />
-                    </Image.OpacityTransition>
-                </Image>
-                <Button
-                    x:Name="ScreenshotCloseButton"
-                    Width="52"
-                    Height="52"
-                    Margin="12"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Top"
-                    Canvas.ZIndex="10"
-                    AutomationProperties.Name="{x:Bind strings:UiStrings.CloseScreenshot}"
-                    Background="#F2FFFFFF"
-                    BorderBrush="#33000000"
-                    BorderThickness="1"
-                    Click="CloseScreenshotClicked"
-                    Foreground="Black">
-                    <FontIcon FontSize="20" Glyph="&#xE711;" />
-                </Button>
-            </Grid>
-        </ContentDialog>
+                Opened="ScreenshotDialogOpened">
+                <ContentDialog.Resources>
+                    <x:Double x:Key="ContentDialogMaxWidth">1200</x:Double>
+                    <x:Double x:Key="ContentDialogMaxHeight">900</x:Double>
+                    <Thickness x:Key="ContentDialogPadding">0</Thickness>
+                </ContentDialog.Resources>
+                <Grid
+                    x:Name="ScreenshotViewer"
+                    Background="Black"
+                    KeyDown="ScreenshotDialogKeyDown">
+                    <ProgressRing
+                        x:Name="ExpandedScreenshotLoadingRing"
+                        Width="44"
+                        Height="44"
+                        IsActive="False" />
+                    <TextBlock
+                        x:Name="ExpandedScreenshotErrorText"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Foreground="White"
+                        Style="{ThemeResource BodyStrongTextBlockStyle}"
+                        Text="{x:Bind strings:UiStrings.ScreenshotCouldNotBeLoaded}"
+                        Visibility="Collapsed" />
+                    <Image
+                        x:Name="ExpandedScreenshotImage"
+                        HorizontalAlignment="Stretch"
+                        VerticalAlignment="Stretch"
+                        ImageFailed="ExpandedScreenshotImageFailed"
+                        ImageOpened="ExpandedScreenshotImageOpened"
+                        Opacity="0"
+                        Stretch="Uniform">
+                        <Image.OpacityTransition>
+                            <ScalarTransition Duration="0:0:0.25" />
+                        </Image.OpacityTransition>
+                    </Image>
+                    <Button
+                        x:Name="ScreenshotCloseButton"
+                        Width="52"
+                        Height="52"
+                        Margin="12"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        Canvas.ZIndex="10"
+                        AutomationProperties.Name="{x:Bind strings:UiStrings.CloseScreenshot}"
+                        Background="#F2FFFFFF"
+                        BorderBrush="#33000000"
+                        BorderThickness="1"
+                        Click="CloseScreenshotClicked"
+                        Foreground="Black">
+                        <FontIcon FontSize="20" Glyph="&#xE711;" />
+                    </Button>
+                </Grid>
+            </ContentDialog>
 
-        <controls:AppInstallDialog x:Name="InstallDialog" />
-        <controls:GameManageDialog x:Name="ManageDialog" />
+            <controls:AppInstallDialog x:Name="InstallDialog" />
+            <controls:GameManageDialog x:Name="ManageDialog" />
+        </Grid>
     </Grid>
 </Page>
