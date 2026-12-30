@@ -77,6 +77,7 @@ internal sealed class TestLauncherProvider : ILauncherProvider
         public bool Supports(string appName) => false;
         public CloudSaveSyncStatus GetSyncStatus(string appName) => CloudSaveSyncStatus.Idle;
         public void PublishRunning(bool running) { Running = running; RunningStateChanged?.Invoke(Games[0].AppName, running); }
+        public void PublishSync(CloudSaveSyncStatus status) => SyncStatusChanged?.Invoke(Games[0].AppName, status);
 
         public List<LauncherGame> Games { get; } = [];
         public TaskCompletionSource<IEnumerable<LauncherGame>>? Pending { get; set; }
@@ -101,10 +102,11 @@ internal sealed class TestLauncherProvider : ILauncherProvider
         public LauncherGame? GetGameInfo(string appName) => Games.SingleOrDefault(game => game.AppName == appName);
         public List<LauncherGame> GetDlcsForGame(string appName) => [];
         public string GetBaseGameAppName(string appName) => appName;
+        public TaskCompletionSource<bool>? PendingLaunch { get; set; }
         public Task<bool> LaunchApp(string appName)
         {
             Launched.Add(appName);
-            return Task.FromResult(true);
+            return PendingLaunch?.Task ?? Task.FromResult(true);
         }
         public void InvalidateCache() { }
         public void Publish() => LibraryUpdated?.Invoke(Games);

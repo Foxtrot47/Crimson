@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -16,8 +17,11 @@ namespace Crimson.WinUI.Core;
 /// just the launcher executable. Games like Control ship a bootstrapper (Control.exe) that
 /// spawns the real renderer (Control_DX12.exe) and exits immediately; waiting on the
 /// spawned process alone would report the session as over seconds after launch and upload
-/// stale saves. A job handle is signaled once the last process in the tree — including
-/// children spawned later — has exited.
+/// stale saves. The job reports once the last process in the tree — including children
+/// spawned later — has exited.
+/// Games also start programs that outlive them, such as Logitech's wheel software or a store
+/// client. Those run from outside the game's folder and only count while the game may still
+/// be on its way through them.
 /// The process is created suspended and assigned to the job before it is resumed, so no
 /// child can escape tracking. If job assignment is not allowed (the process is already in
 /// a restrictive job) the launcher falls back to tracking the root process only.
@@ -25,9 +29,16 @@ namespace Crimson.WinUI.Core;
 /// </summary>
 public sealed class WindowsGameProcessLauncher : IGameProcessLauncher
 {
+    private static readonly TimeSpan s_handOffLimit = TimeSpan.FromMinutes(2);
     private readonly ILogger? _log;
+    private readonly TimeSpan _handOffLimit;
 
-    public WindowsGameProcessLauncher(ILogger? log = null) => _log = log;
+    /// <param name="handOffLimit">How long a program outside the game's folder may take to start the real game.</param>
+    public WindowsGameProcessLauncher(ILogger? log = null, TimeSpan? handOffLimit = null)
+    {
+        _log = log;
+        _handOffLimit = handOffLimit ?? s_handOffLimit;
+    }
 
     public IGameProcessHandle? Start(ProcessStartInfo startInfo)
     {
@@ -67,7 +78,8 @@ public sealed class WindowsGameProcessLauncher : IGameProcessLauncher
 
         try
         {
-            var tracking = JobTreeTracking.TryCreate(processInfo.hProcess, _log);
+            var tracking = JobTreeTracking.TryCreate(
+                processInfo.hProcess, FindGameFolder(processInfo.hProcess, startInfo), _handOffLimit, _log);
             if (NativeMethods.ResumeThread(processInfo.hThread) == uint.MaxValue)
             {
                 // Never leave a permanently suspended process behind: kill it and report the
@@ -94,6 +106,20 @@ public sealed class WindowsGameProcessLauncher : IGameProcessLauncher
             NativeMethods.CloseHandle(processInfo.hProcess);
             throw;
         }
+    }
+
+    /// <summary>
+    /// The working directory the way Windows reports image paths, which differs behind a junction
+    /// or a mapped drive. Null when the executable is not inside it; the whole tree counts then.
+    /// </summary>
+    private static string? FindGameFolder(IntPtr process, ProcessStartInfo startInfo)
+    {
+        if (string.IsNullOrEmpty(startInfo.WorkingDirectory) || NativeMethods.GetImagePath(process) is not { } image)
+            return null;
+        var relative = Path.DirectorySeparatorChar + Path.GetRelativePath(startInfo.WorkingDirectory, startInfo.FileName);
+        return image.EndsWith(relative, StringComparison.OrdinalIgnoreCase)
+            ? image[..^relative.Length] + Path.DirectorySeparatorChar
+            : null;
     }
 
     private sealed class WindowsGameProcessHandle : IGameProcessHandle
@@ -174,27 +200,36 @@ public sealed class WindowsGameProcessLauncher : IGameProcessLauncher
 
     /// <summary>
     /// Owns the job object and its completion port. The port is watched on a dedicated
-    /// background thread until the job reports zero active processes; disposing closes
-    /// the port, which also ends the wait. A dedicated thread is used instead of a
+    /// background thread until the game has exited; that thread also closes both handles,
+    /// and disposing only tells it to stop. A dedicated thread is used instead of a
     /// thread-pool worker because a game session can last hours. The job never gets a
     /// kill-on-close limit: releasing the handles must not affect the running game.
     /// </summary>
     private sealed class JobTreeTracking : IDisposable
     {
-        private IntPtr _jobHandle;
-        private IntPtr _portHandle;
+        private const uint StopMessage = uint.MaxValue;
+        private const uint PollMilliseconds = 1000;
+        private static readonly TimeSpan s_settleLimit = TimeSpan.FromSeconds(5);
+        private readonly IntPtr _jobHandle;
+        private readonly IntPtr _portHandle;
+        private readonly string? _gameFolder;
+        private readonly TimeSpan _handOffLimit;
+        private readonly object _sync = new();
+        private bool _closed;
         private readonly TaskCompletionSource _treeExited =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task TreeExited => _treeExited.Task;
 
-        private JobTreeTracking(IntPtr jobHandle, IntPtr portHandle)
+        private JobTreeTracking(IntPtr jobHandle, IntPtr portHandle, string? gameFolder, TimeSpan handOffLimit)
         {
             _jobHandle = jobHandle;
             _portHandle = portHandle;
+            _gameFolder = gameFolder;
+            _handOffLimit = handOffLimit;
         }
 
-        public static JobTreeTracking? TryCreate(IntPtr processHandle, ILogger? log)
+        public static JobTreeTracking? TryCreate(IntPtr processHandle, string? gameFolder, TimeSpan handOffLimit, ILogger? log)
         {
             var job = NativeMethods.CreateJobObject(IntPtr.Zero, null);
             if (job == IntPtr.Zero || job == NativeMethods.INVALID_HANDLE_VALUE)
@@ -233,7 +268,7 @@ public sealed class WindowsGameProcessLauncher : IGameProcessLauncher
                 if (!NativeMethods.AssignProcessToJobObject(job, processHandle))
                     return Abandon(log, "AssignProcessToJobObject", Marshal.GetLastWin32Error(), job, port);
 
-                var tracking = new JobTreeTracking(job, port);
+                var tracking = new JobTreeTracking(job, port, gameFolder, handOffLimit);
                 tracking.StartWaitThread();
                 return tracking;
             }
@@ -267,7 +302,7 @@ public sealed class WindowsGameProcessLauncher : IGameProcessLauncher
 
         private void StartWaitThread()
         {
-            var thread = new Thread(WaitForActiveProcessZero)
+            var thread = new Thread(WaitForGameExit)
             {
                 IsBackground = true,
                 Name = "Crimson game process tree wait"
@@ -275,37 +310,66 @@ public sealed class WindowsGameProcessLauncher : IGameProcessLauncher
             thread.Start();
         }
 
-        private void WaitForActiveProcessZero()
+        private void WaitForGameExit()
         {
-            // Capture the port: Dispose exchanges it out and closes it to wake this wait.
-            var port = _portHandle;
+            var elapsed = Stopwatch.StartNew();
+            var lastActive = TimeSpan.Zero;
             try
             {
-                // Job notifications deliver the JOB_OBJECT_MSG_* identifier in the
-                // lpNumberOfBytesTransferred field of the completion packet.
-                while (NativeMethods.GetQueuedCompletionStatus(
-                           port, out var messageId, out _, out _, NativeMethods.INFINITE))
+                while (true)
                 {
-                    if (messageId == NativeMethods.JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO)
-                        break;
+                    // Job notifications deliver the JOB_OBJECT_MSG_* identifier in the
+                    // lpNumberOfBytesTransferred field of the completion packet.
+                    if (NativeMethods.GetQueuedCompletionStatus(_portHandle, out var messageId, out _, out _,
+                            _gameFolder is null ? NativeMethods.INFINITE : PollMilliseconds))
+                    {
+                        if (messageId is NativeMethods.JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO or StopMessage) return;
+                        continue;
+                    }
+                    if (Marshal.GetLastWin32Error() != NativeMethods.WAIT_TIMEOUT) return;
+                    if (IsGameActive()) { lastActive = elapsed.Elapsed; continue; }
+                    // Soon after the start the game may only have handed off to a store client that starts it again.
+                    if (elapsed.Elapsed - lastActive >= (lastActive < _handOffLimit ? _handOffLimit : s_settleLimit)) return;
                 }
             }
             finally
             {
+                lock (_sync)
+                {
+                    _closed = true;
+                    NativeMethods.CloseHandle(_portHandle);
+                    NativeMethods.CloseHandle(_jobHandle);
+                }
                 _treeExited.TrySetResult();
             }
         }
 
+        /// <summary>Whether a process of the tree runs from the game's folder. One that cannot be read counts as the game.</summary>
+        private bool IsGameActive()
+        {
+            if (NativeMethods.GetJobProcessIds(_jobHandle) is not { } ids) return true;
+            foreach (var id in ids)
+            {
+                var process = NativeMethods.OpenProcess(NativeMethods.PROCESS_QUERY_LIMITED_INFORMATION, false, id);
+                if (process == IntPtr.Zero)
+                {
+                    if (Marshal.GetLastWin32Error() == NativeMethods.ERROR_INVALID_PARAMETER) continue; // exited meanwhile
+                    return true;
+                }
+                try
+                {
+                    if (NativeMethods.GetImagePath(process) is not { } image ||
+                        image.StartsWith(_gameFolder!, StringComparison.OrdinalIgnoreCase)) return true;
+                }
+                finally { NativeMethods.CloseHandle(process); }
+            }
+            return false;
+        }
+
         public void Dispose()
         {
-            // Closing the port first wakes the waiter. Both handles are exchanged out before
-            // closing, so no later Dispose can close a handle the OS already recycled.
-            var port = Interlocked.Exchange(ref _portHandle, IntPtr.Zero);
-            if (port != IntPtr.Zero)
-                NativeMethods.CloseHandle(port);
-            var job = Interlocked.Exchange(ref _jobHandle, IntPtr.Zero);
-            if (job != IntPtr.Zero)
-                NativeMethods.CloseHandle(job);
+            lock (_sync)
+                if (!_closed) NativeMethods.PostQueuedCompletionStatus(_portHandle, StopMessage, UIntPtr.Zero, IntPtr.Zero);
         }
     }
 
@@ -315,7 +379,13 @@ public sealed class WindowsGameProcessLauncher : IGameProcessLauncher
         public const uint CREATE_UNICODE_ENVIRONMENT = 0x400;
         public const uint INFINITE = 0xFFFFFFFF;
         public const uint JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO = 4;
+        public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        public const int WAIT_TIMEOUT = 258;
+        public const int ERROR_INVALID_PARAMETER = 87;
         public const int JobObjectAssociateCompletionPortInformation = 7;
+        private const int JobObjectBasicProcessIdList = 3;
+        private const int MaximumJobProcesses = 1024;
+        private const int ImagePathCapacity = 32768;
         public static readonly IntPtr INVALID_HANDLE_VALUE = new(-1);
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
@@ -358,6 +428,46 @@ public sealed class WindowsGameProcessLauncher : IGameProcessLauncher
             out UIntPtr lpCompletionKey,
             out IntPtr lpOverlapped,
             uint dwMilliseconds);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool PostQueuedCompletionStatus(
+            IntPtr completionPort, uint dwNumberOfBytesTransferred, UIntPtr dwCompletionKey, IntPtr lpOverlapped);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool QueryInformationJobObject(
+            IntPtr hJob, int jobObjectInformationClass, IntPtr lpJobObjectInformation, uint cbJobObjectInformation,
+            IntPtr lpReturnLength);
+
+        [DllImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool QueryFullProcessImageName(IntPtr hProcess, uint dwFlags, [Out] char[] lpExeName, ref int lpdwSize);
+
+        public static string? GetImagePath(IntPtr process)
+        {
+            var buffer = new char[ImagePathCapacity];
+            var length = buffer.Length;
+            return QueryFullProcessImageName(process, 0, buffer, ref length) ? new string(buffer, 0, length) : null;
+        }
+
+        /// <summary>Null when the list could not be read completely.</summary>
+        public static uint[]? GetJobProcessIds(IntPtr job)
+        {
+            // JOBOBJECT_BASIC_PROCESS_ID_LIST: two DWORD counts, then pointer-sized process IDs.
+            const int header = 2 * sizeof(uint);
+            var size = header + MaximumJobProcesses * IntPtr.Size;
+            var list = Marshal.AllocHGlobal(size);
+            try
+            {
+                if (!QueryInformationJobObject(job, JobObjectBasicProcessIdList, list, (uint)size, IntPtr.Zero)) return null;
+                var ids = new uint[Marshal.ReadInt32(list, sizeof(uint))];
+                for (var index = 0; index < ids.Length; index++)
+                    ids[index] = (uint)Marshal.ReadIntPtr(list, header + index * IntPtr.Size);
+                return ids;
+            }
+            finally { Marshal.FreeHGlobal(list); }
+        }
 
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);

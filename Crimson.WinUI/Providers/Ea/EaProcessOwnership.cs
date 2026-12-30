@@ -43,6 +43,15 @@ internal sealed partial class EaProcessOwnership
     public bool MayBeOwned(int pid) =>
         pid != Environment.ProcessId && IsSameSession(pid) && (ImagePath(pid) is not { } image || IsUnderRoot(image));
 
+    /// <summary>Whether any process of the installation still runs, such as an activation tool that has yet to start the game.</summary>
+    public bool IsAnyRunning()
+    {
+        var running = false;
+        foreach (var process in Process.GetProcesses())
+            using (process) running = running || IsOwned(process.Id);
+        return running;
+    }
+
     /// <summary>Ends every process of the installation, such as the anti-cheat launcher and the game it started.</summary>
     public void TerminateAll()
     {

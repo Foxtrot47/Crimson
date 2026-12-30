@@ -8,6 +8,8 @@ namespace Crimson.Core;
 /// A running game process. <see cref="Exited"/> completes only when the process and every
 /// child process it spawned have exited, so save uploads after a play session capture the
 /// final state even for games whose launcher executable hands off to the real game binary.
+/// When the game lies inside the working directory, programs it started from elsewhere, such
+/// as a steering wheel's companion app, do not count as the game.
 /// Disposing stops tracking; on implementations that wait on kernel handles, disposing also
 /// completes <see cref="Exited"/> even if the process is still running.
 /// </summary>

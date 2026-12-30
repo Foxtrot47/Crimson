@@ -80,6 +80,24 @@ public sealed class EaWindowsTests
         finally { folder.Delete(recursive: true); }
     }
 
+    [Fact]
+    public async Task A_session_ends_with_the_game_even_if_something_it_started_lives_on()
+    {
+        var folder = Directory.CreateTempSubdirectory("crimson-ea-game-");
+        try
+        {
+            var name = "crimson-fake-game-" + Guid.NewGuid().ToString("N");
+            var game = Path.Combine(folder.FullName, name + ".exe");
+            File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), game);
+            var treeStillRunning = new TaskCompletionSource().Task;
+            var watch = EaSessionHost.WatchAsync([name], new EaProcessOwnership(folder.FullName), treeStillRunning, new TaskCompletionSource());
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(game, "/c ping -n 3 127.0.0.1 >nul")
+            { UseShellExecute = false, CreateNoWindow = true })!;
+            await watch.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
     [Theory]
     [InlineData(119, true)]
     [InlineData(121, false)]

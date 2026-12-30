@@ -171,7 +171,8 @@ internal static class EaSessionHost
 
     /// <summary>
     /// A launcher or activation tool starts the game and exits. The game must appear within two minutes once the launcher is gone; a
-    /// launcher still waiting on a first-run or elevation prompt keeps the session alive.
+    /// launcher still waiting on a first-run or elevation prompt keeps the session alive. Anything the game leaves running outside its
+    /// own folder does not.
     /// </summary>
     internal static async Task<EaGameExit> WatchAsync(IReadOnlyList<string> names, EaProcessOwnership ownership, Task launcherExited, TaskCompletionSource appeared)
     {
@@ -193,7 +194,7 @@ internal static class EaSessionHost
             }
             seen |= active;
             if (active) appeared.TrySetResult();
-            if (active || !launcherExited.IsCompleted) lastActive = started.Elapsed;
+            if (active || !launcherExited.IsCompleted && (!seen || ownership.IsAnyRunning())) lastActive = started.Elapsed;
             var idle = started.Elapsed - lastActive;
             if (seen && !active && idle >= TimeSpan.FromSeconds(5)) return game.Result;
             if (!seen && idle > s_startupLimit) throw new TimeoutException("The EA game did not start.");

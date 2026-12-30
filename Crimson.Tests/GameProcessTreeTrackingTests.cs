@@ -32,6 +32,37 @@ public sealed class GameProcessTreeTrackingTests
         await handle.Exited.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProgramsOutsideTheGameFolderDoNotKeepTheSessionOpen(bool gameKeepsRunning)
+    {
+        var folder = Directory.CreateTempSubdirectory("crimson-game-tree-");
+        try
+        {
+            var game = Path.Combine(folder.FullName, "launcher.exe");
+            var child = Path.Combine(folder.FullName, "game.exe");
+            File.Copy(CmdPath, game);
+            File.Copy(CmdPath, child);
+            // ping stands in for a companion app from elsewhere that outlives the game.
+            var keepRunning = gameKeepsRunning ? $"start \"\" /b \"{child}\" /c \"ping -n 13 127.0.0.1 >nul\" & " : "";
+            using var handle = new WindowsGameProcessLauncher(handOffLimit: TimeSpan.FromSeconds(2)).Start(new ProcessStartInfo
+            {
+                FileName = game,
+                // Leaves the folder first, so the surviving ping does not block its deletion.
+                Arguments = $"/c cd /d \"{Environment.SystemDirectory}\" & {keepRunning}start \"\" /b ping -n 31 127.0.0.1 >nul & exit",
+                WorkingDirectory = folder.FullName,
+                UseShellExecute = false
+            });
+
+            Assert.NotNull(handle);
+            await Task.Delay(TimeSpan.FromSeconds(9));
+            Assert.Equal(!gameKeepsRunning, handle.Exited.IsCompleted);
+            await handle.Exited.WaitAsync(TimeSpan.FromSeconds(16));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
     [Fact]
     public async Task CompletesWhenTheTreeExitsImmediately()
     {

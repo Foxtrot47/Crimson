@@ -113,10 +113,14 @@ public sealed class LauncherLibrary : ILauncherLibrary
     private readonly Dictionary<string, int> _sessions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SemaphoreSlim> _refreshGates = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<string>> _knownGames = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _launching = new(StringComparer.Ordinal);
     private int _accountGeneration;
     public event Action<IEnumerable<LauncherGame>>? LibraryUpdated;
     public event Action<LauncherGame>? GameStatusUpdated;
     public event Action<string, string>? GameFailed;
+
+    /// <summary>A launch began or ended; a store reports its game as running only once it is up.</summary>
+    public event Action<string>? LaunchingChanged;
 
     /// <summary>Games a store added since its previous published snapshot; a first load is not news.</summary>
     public event Action<IReadOnlyList<LauncherGame>>? GamesAdded;
@@ -303,11 +307,27 @@ public sealed class LauncherLibrary : ILauncherLibrary
             LastLaunchError = UiStrings.FinishOperationsBeforePlaying;
             return false;
         }
-        // Licenses, IPC, helper processes and their lifetimes remain provider-owned.
-        var launched = await provider.Library.LaunchApp(id.ToString());
-        LastLaunchError = launched ? null : provider.Library.LastLaunchError;
-        return launched;
+        bool first;
+        lock (_gate) first = _launching.Add(id.ToString());
+        if (first) LaunchingChanged?.Invoke(id.ToString());
+        try
+        {
+            // Licenses, IPC, helper processes and their lifetimes remain provider-owned.
+            var launched = await provider.Library.LaunchApp(id.ToString());
+            LastLaunchError = launched ? null : provider.Library.LastLaunchError;
+            return launched;
+        }
+        finally
+        {
+            if (first)
+            {
+                lock (_gate) _launching.Remove(id.ToString());
+                LaunchingChanged?.Invoke(id.ToString());
+            }
+        }
     }
+
+    public bool IsLaunching(string appName) { lock (_gate) return _launching.Contains(appName); }
 
     public void InvalidateCache()
     {

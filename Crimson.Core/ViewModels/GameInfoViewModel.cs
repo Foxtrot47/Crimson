@@ -207,6 +207,7 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
         _ = CacheGameArtworkAsync(Game, generation, accountGeneration);
         _installer.OperationError += HandleActionNotice;
         _libraryManager.GameStatusUpdated += CheckGameStatus;
+        _libraryManager.LaunchingChanged += HandleLaunchingChanged;
         _installer.OperationUpdated += HandleOperationUpdated;
         if (_cloudSaves is not null)
         {
@@ -272,6 +273,7 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
         _noticeGeneration++;
         _installer.OperationError -= HandleActionNotice;
         _libraryManager.GameStatusUpdated -= CheckGameStatus;
+        _libraryManager.LaunchingChanged -= HandleLaunchingChanged;
         _installer.OperationUpdated -= HandleOperationUpdated;
         if (_cloudSaves is not null)
             _cloudSaves.SyncStatusChanged -= HandleCloudSyncStatusChanged;
@@ -300,6 +302,12 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
             RefreshActionState();
         });
     }
+
+    private void HandleLaunchingChanged(string appName) =>
+        _uiDispatcher.TryEnqueue(() =>
+        {
+            if (Game?.AppName == appName) RefreshActionState();
+        });
 
     private void CancelStoreDetailsRequest()
     {
@@ -387,13 +395,14 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
     }
 
     /// <summary>
-    /// While the game's process tree is running the primary action is locked behind a
-    /// "Playing" status, so a second launch cannot race the exit-triggered save upload.
+    /// While the game starts or runs the primary action is locked behind a "Playing" status, so
+    /// a second launch cannot race the first one or the exit-triggered save upload.
     /// Games that allow multiple instances keep an enabled Play button.
     /// </summary>
     private void ApplyRunningState()
     {
-        if (!_isGameRunning || Game is null || _details?.AllowsMultipleInstances(Game.AppName) == true) return;
+        if (Game is null || !_isGameRunning && !_libraryManager.IsLaunching(Game.AppName) ||
+            _details?.AllowsMultipleInstances(Game.AppName) == true) return;
         // A post-exit sync keeps the game marked as running; the sync label wins.
         if (_cloudSyncStatus != CloudSaveSyncStatus.Idle) return;
 
