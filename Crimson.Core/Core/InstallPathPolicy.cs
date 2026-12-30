@@ -19,6 +19,10 @@ internal static class InstallPathPolicy
         return reserved ? "_" + name : name;
     }
 
+    /// <summary>
+    /// Removes the empty folders of an installation. One that cannot be removed stays: a program the game started can still use it as
+    /// its working directory, and an empty folder is no reason to fail the operation.
+    /// </summary>
     public static void RemoveEmptyDirectories(string installRoot, IEnumerable<string> preservedRoots)
     {
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(installRoot));
@@ -39,8 +43,9 @@ internal static class InstallPathPolicy
         {
             if (preserved.Contains(directory)) continue;
             RejectLinkedDescendants(root, directory);
-            if (!Directory.EnumerateFileSystemEntries(directory).Any())
-                Directory.Delete(directory);
+            if (Directory.EnumerateFileSystemEntries(directory).Any()) continue;
+            try { Directory.Delete(directory); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
     }
 

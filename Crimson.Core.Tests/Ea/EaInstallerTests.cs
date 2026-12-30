@@ -126,6 +126,31 @@ public sealed class EaInstallerTests
     }
 
     [Fact]
+    public async Task Uninstall_succeeds_when_another_program_still_uses_the_empty_game_folder()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        await using var context = new EaTestContext();
+        await context.Connect();
+        Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Install, context.GameRoot))).Status);
+        // Waits for input, with the game folder as its working directory.
+        using var program = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c set /p wait=")
+        {
+            WorkingDirectory = context.GameRoot, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true
+        })!;
+        try
+        {
+            Assert.Equal(ActionStatus.Success, (await context.Run(new InstallItem(EaTestContext.App, ActionType.Uninstall, ""))).Status);
+            Assert.Null(context.Installed.Find("test-offer"));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(context.GameRoot));
+        }
+        finally
+        {
+            program.Kill();
+            await program.WaitForExitAsync();
+        }
+    }
+
+    [Fact]
     public async Task EAs_cleanup_never_runs_on_a_folder_that_holds_something_else()
     {
         await using var context = new EaTestContext();
