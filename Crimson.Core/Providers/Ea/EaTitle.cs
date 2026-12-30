@@ -71,6 +71,7 @@ public static class EaTitles
     public const string Bf3ContentId = "71067";
     public const string Bf4ContentId = "1011577";
     public const string UnravelTwoContentId = "1035049";
+    public const string NfsPaybackContentId = "1035208";
 
     public static IReadOnlyList<EaTitle> All { get; } =
     [
@@ -115,6 +116,14 @@ public static class EaTitles
             UsesSdk = true,
             ExchangesLicense = true,
             Processes = ["UnravelTwo", "ActivationUI"]
+        },
+        new(NfsPaybackContentId)
+        {
+            MachineBinding = EaMachineBinding.Legacy,
+            UsesSdk = true,
+            ExchangesLicense = true,
+            AuthClients = ["NFS18-PC-Server", "NFS18-PC-Client"],
+            Processes = ["NeedForSpeedPayback", "ActivationUI"]
         }
     ];
 

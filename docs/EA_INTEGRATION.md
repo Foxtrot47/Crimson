@@ -125,10 +125,11 @@ These are deliberately title-specific launch paths, not general EA compatibility
 | Battlefield 3 | EA-issued license for EA Access DRM (`Core\awc.dll`), which has its own machine hash and stores the signature as Base64; `bf3.exe -webMode SPOFFLINE` for the campaign or `BF3WebHelper.exe` for a Battlelog launch. | Crimson started the campaign to the title screen on a real account. Battlelog joins still require live validation. |
 | Battlefield 4 | EA-issued legacy machine-bound license; `bf4.exe` for the game's own menu or `BFLauncher.exe` for a Battlelog join; loopback SDK session. | The reference POC played from the native menu. Crimson joined a server from Battlelog on a real account. |
 | Unravel Two | EA-issued machine-bound license; the game trades an SDK ticket for a second license. Needs the optional [license key](#build-provisioning) in the build. | Crimson's port still requires live account/game validation on the target machine. |
+| Need for Speed Payback | EA-issued legacy machine-bound license; `NeedForSpeedPayback.exe` directly; the game trades an SDK ticket for a second license, as Unravel Two does, and needs the same [license key](#build-provisioning). Its online sign-in asks for codes for two OAuth clients. | Crimson started the game on a real account, signed in and opened a multiplayer lobby. Races still require live validation. |
 
 Other owned titles can be listed and, when their package is supported, installed or
-imported, but **Play remains disabled**. Without the license key, Unravel Two is one of
-them. Friends, overlay, achievements and broader SDK facilities are not implemented;
+imported, but **Play remains disabled**. Without the license key, Unravel Two and Need for
+Speed Payback are among them. Friends, overlay, achievements and broader SDK facilities are not implemented;
 Crimson leaves those SDK requests unanswered.
 
 Before launch, close the official EA app/Origin and any previous EA helper/game
@@ -229,9 +230,9 @@ This writes `.local\ea-client.json`, ignored by Git. It does not open the POC's 
 cookie, library or license stores. The bootstrap must be decryptable by the current
 Windows account. No Python or EA Desktop executable is needed.
 
-Unravel Two also needs the key that reads the game token in EA's signed licenses. Add
+Unravel Two and Need for Speed Payback also need the key that reads the game token in EA's signed licenses. Add
 `-EaDesktopPath '<path to EADesktop.exe>'` to read it from build 13.809.0.6322; other builds
-are refused. Without it everything else works and Unravel Two cannot be played.
+are refused. Without it everything else works and those two games cannot be played.
 
 WinUI builds embed that JSON as `Crimson.Ea.ClientCredentials.json` in `Crimson.dll`.
 Both the main app and the headless session host read the resource. Portable and MSIX

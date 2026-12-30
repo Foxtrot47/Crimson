@@ -243,6 +243,21 @@ public sealed class EaProtocolTests
     }
 
     [Fact]
+    public async Task The_full_game_starts_even_when_its_package_lists_the_trial_first()
+    {
+        await using var context = new EaTestContext();
+        Directory.CreateDirectory(Path.Combine(context.GameRoot, "__Installer"));
+        File.WriteAllText(Path.Combine(context.GameRoot, "__Installer", "installerdata.xml"), EaTestContext.Manifest
+            .Replace("<contentID>1019521</contentID>", $"<contentID>{EaTitles.NfsPaybackContentId}</contentID>")
+            .Replace("<runtime>", "<runtime><launcher uid=\"1-2\"><filePath>GameTrial.exe</filePath><trial>1</trial></launcher>"));
+        File.WriteAllText(Path.Combine(context.GameRoot, "GameTrial.exe"), "");
+        File.WriteAllText(Path.Combine(context.GameRoot, "game.exe"), "");
+        var plan = EaLaunch.Resolve(EaTestContext.Offer with { ContentId = EaTitles.NfsPaybackContentId }, new EaInstalledGame
+        { OfferId = "test-offer", InstallPath = context.GameRoot, ManifestPath = "__Installer/installerdata.xml", Locale = "en_US" });
+        Assert.Equal("game.exe", Path.GetFileName(plan.Executable));
+    }
+
+    [Fact]
     public async Task A_slow_EA_service_fails_the_request_but_not_the_games_connection()
     {
         var services = new EaSdkServices((_, _) => throw new TaskCanceledException("timeout"), (_, _) => throw new TaskCanceledException("timeout"));
