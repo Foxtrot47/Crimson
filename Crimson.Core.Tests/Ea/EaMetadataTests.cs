@@ -13,9 +13,10 @@ public sealed class EaMetadataTests
     private const string Screenshot = "https://app-images.ea.com/games/test/screenshot.jpg";
 
     [Theory]
-    [InlineData(EaTitles.MohpaContentId, true)]
-    [InlineData("unsupported", false)]
-    public async Task A_game_that_cannot_start_says_so_outside_its_description(string contentId, bool startable)
+    [InlineData(EaTitles.MohpaContentId, null)]
+    [InlineData("unlisted", "It might not start")]
+    [InlineData(EaTitles.BfHardlineContentId, "It might not start")]
+    public async Task A_game_that_may_not_start_says_so_outside_its_description(string contentId, string? notice)
     {
         await using var context = new EaTestContext();
         await context.Connect();
@@ -25,7 +26,8 @@ public sealed class EaMetadataTests
         await library.GetLibraryData();
         var details = library.GetGameDetails(EaTestContext.App)!;
         Assert.Null(details.Description);
-        Assert.Equal(startable, details.LaunchNotice is null);
+        if (notice is null) Assert.Null(details.LaunchNotice);
+        else Assert.Contains(notice, details.LaunchNotice);
     }
 
     [Theory]

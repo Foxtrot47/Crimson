@@ -55,13 +55,13 @@ public sealed class EaRuntime(EaClientSecrets client, ILogger log) : IEaRuntime
             var request = new EaHostRequest(session.Identity.UserId, offer.OfferId, battlelogArguments);
             await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(request, EaHostJsonContext.Default.EaHostRequest).AsMemory(), ct);
             await process.StandardInput.FlushAsync(ct);
-            var ready = await process.StandardOutput.ReadLineAsync(ct);
+            var ready = await ReadStatusAsync(process, log, ct);
             if (ready != EaHostStatus.Ready) throw Failure(ready, log);
             ct.ThrowIfCancellationRequested();
             // From here on the account dialog may close: the game is about to start and stays supervised.
             await process.StandardInput.WriteLineAsync("launch");
             await process.StandardInput.FlushAsync();
-            var started = await process.StandardOutput.ReadLineAsync().WaitAsync(battlelogArguments is null ? s_startLimit : s_connectLimit);
+            var started = await ReadStatusAsync(process, log).WaitAsync(battlelogArguments is null ? s_startLimit : s_connectLimit);
             if (started != EaHostStatus.Started) throw Failure(started, log);
             process.StandardInput.Close();
             return new Running(process, log);
@@ -71,6 +71,17 @@ public sealed class EaRuntime(EaClientSecrets client, ILogger log) : IEaRuntime
             Stop(process, log);
             process.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>The helper's next status. Sign-ins it refused are logged on the way: the name is what a title's entry needs to go online.</summary>
+    private static async Task<string?> ReadStatusAsync(Process helper, ILogger log, CancellationToken ct = default)
+    {
+        while (true)
+        {
+            var status = await helper.StandardOutput.ReadLineAsync(ct);
+            if (!EaHostStatus.TryParseRefused(status, out var client)) return status;
+            log.Warning("EA game asked to sign in with the unlisted client {ClientId}", client);
         }
     }
 
@@ -120,7 +131,7 @@ public sealed class EaRuntime(EaClientSecrets client, ILogger log) : IEaRuntime
         public Running(Process process, ILogger log) { _process = process; _log = log; Completion = ObserveAsync(); }
         private async Task ObserveAsync()
         {
-            var result = await _process.StandardOutput.ReadLineAsync();
+            var result = await ReadStatusAsync(_process, _log);
             await _process.WaitForExitAsync();
             if (result != EaHostStatus.Finished) throw Failure(result, _log);
             if (_process.ExitCode != 0)
@@ -138,7 +149,8 @@ internal enum EaHostFailure { Generic, Conflict, Account, Network, License, Perm
 
 /// <summary>
 /// The session host's line protocol on standard output: <c>ready</c>, <c>started</c> and <c>finished</c>, or
-/// <c>failed:&lt;reason&gt;:&lt;stage&gt;:&lt;error type&gt;</c>. It never carries messages, tokens or account data.
+/// <c>failed:&lt;reason&gt;:&lt;stage&gt;:&lt;error type&gt;</c>, with any number of <c>refused:&lt;OAuth client&gt;</c> in between.
+/// It never carries messages, tokens or account data.
 /// </summary>
 internal static class EaHostStatus
 {
@@ -146,6 +158,15 @@ internal static class EaHostStatus
     public const string Started = "started";
     public const string Finished = "finished";
     private const string FailedPrefix = "failed:";
+    private const string RefusedPrefix = "refused:";
+    public static string Refused(string client) => RefusedPrefix + client;
+    public static bool TryParseRefused(string? status, out string client)
+    {
+        client = status is not null && status.StartsWith(RefusedPrefix, StringComparison.Ordinal) ? status[RefusedPrefix.Length..] : "";
+        return client.Length > 0;
+    }
+    /// <summary>Whether a client name, which comes from the game, is safe to put on a status line and in the log.</summary>
+    public static bool IsClientName(string value) => IsName(value.Replace('-', '_').Replace('.', '_'));
     public static string Failed(EaHostFailure reason, string stage, string errorType) => FailedPrefix + reason + ":" + stage + ":" + errorType;
     public static bool TryParseFailure(string? status, out EaHostFailure reason, out string stage, out string errorType)
     {

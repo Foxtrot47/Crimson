@@ -16,6 +16,10 @@ public sealed class EaWindowsTests
         Assert.Equal("3d65a19a8ec418b43119866ce6146abc375244",
             EaMachineProbe.AccessDrmHash(inputs, "PC", "20240102030405.000000+060", "00330-1"));
         Assert.Throws<IOException>(() => EaMachineProbe.AccessDrmHash(inputs, "PC", "", "00330-1"));
+        // The early Origin library hashes the same text as UTF-8.
+        Assert.Equal("a41ea3af583a524a23e5a456daf995cec4a841",
+            EaMachineProbe.OriginAccessHash(inputs, "P\u00C7", "20240102030405.000000+060", "00330-1"));
+        Assert.Throws<IOException>(() => EaMachineProbe.OriginAccessHash(inputs, "PC", "", "00330-1"));
     }
 
     [Theory]
@@ -97,6 +101,47 @@ public sealed class EaWindowsTests
         }
         finally { folder.Delete(recursive: true); }
     }
+
+    [Fact]
+    public async Task A_launcher_may_hand_over_to_any_program_of_an_unlisted_game()
+    {
+        var folder = Directory.CreateTempSubdirectory("crimson-ea-game-");
+        try
+        {
+            var game = Path.Combine(folder.FullName, "crimson-fake-game-" + Guid.NewGuid().ToString("N") + ".exe");
+            File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), game);
+            System.Diagnostics.Process Start() => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(game, "/c ping -n 3 127.0.0.1 >nul")
+            { UseShellExecute = false, CreateNoWindow = true })!;
+            using var launcher = Start();
+            var watch = EaSessionHost.WatchAsync([], new EaProcessOwnership(folder.FullName), Task.CompletedTask, new TaskCompletionSource(),
+                handOff: TimeSpan.FromSeconds(9));
+            await launcher.WaitForExitAsync();
+            // Longer than the pause that ends the session of a game that has been running for a while.
+            await Task.Delay(TimeSpan.FromSeconds(6));
+            Assert.False(watch.IsCompleted);
+            using var started = Start();
+            await started.WaitForExitAsync();
+            await watch.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("refused:NFS18-PC-Client", "NFS18-PC-Client")]
+    [InlineData("refused:", null)]
+    [InlineData("started", null)]
+    [InlineData(null, null)]
+    public void A_refused_sign_in_is_not_taken_for_a_result(string? status, string? client)
+    {
+        Assert.Equal(client is not null, EaHostStatus.TryParseRefused(status, out var parsed));
+        Assert.Equal(client ?? "", parsed);
+    }
+
+    [Theory]
+    [InlineData("NFS18-PC-Client", true)]
+    [InlineData("name\nfinished", false)]
+    [InlineData("", false)]
+    public void Only_plain_client_names_reach_the_status_line(string name, bool plain) => Assert.Equal(plain, EaHostStatus.IsClientName(name));
 
     [Theory]
     [InlineData(119, true)]

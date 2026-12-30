@@ -1352,6 +1352,10 @@
     <value>Crimson はこのゲームの起動にまだ対応していません。</value>
     <comment>EA launch compatibility.</comment>
   </data>
+  <data name="EaLaunchUntested" xml:space="preserve">
+    <value>このゲームは Crimson での動作が確認されていません。起動しない、またはオンラインに接続できない場合があります。</value>
+    <comment>EA launch compatibility.</comment>
+  </data>
   <data name="EaGameRunning" xml:space="preserve">
     <value>EA のゲームがまだ実行中です。</value>
   </data>

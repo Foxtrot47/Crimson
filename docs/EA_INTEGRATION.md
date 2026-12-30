@@ -116,7 +116,8 @@ and uninstallable; untracked files are preserved.
 
 ## Standalone launch
 
-These are deliberately title-specific launch paths, not general EA compatibility:
+These titles have their own launch settings. Every other installed game is
+[worked out from its files](#other-titles):
 
 | Title | Native path | Remaining validation |
 | --- | --- | --- |
@@ -126,14 +127,41 @@ These are deliberately title-specific launch paths, not general EA compatibility
 | Battlefield 4 | EA-issued legacy machine-bound license; `bf4.exe` for the game's own menu or `BFLauncher.exe` for a Battlelog join; loopback SDK session. | The reference POC played from the native menu. Crimson joined a server from Battlelog on a real account. |
 | Unravel Two | EA-issued machine-bound license; the game trades an SDK ticket for a second license. Needs the optional [license key](#build-provisioning) in the build. | Crimson's port still requires live account/game validation on the target machine. |
 | Need for Speed Payback | EA-issued legacy machine-bound license; `NeedForSpeedPayback.exe` directly; the game trades an SDK ticket for a second license, as Unravel Two does, and needs the same [license key](#build-provisioning). Its online sign-in asks for codes for two OAuth clients. | Crimson started the game on a real account, signed in and opened a multiplayer lobby. Races still require live validation. |
+| Need for Speed Rivals | EA-issued license bound to Battlefield 3's machine hash fields, in the later license file format; `NFS14.exe` directly; loopback SDK session with handshake version 2, which keeps the challenge key. EA closed its online services in October 2025. | Crimson started the game on a real account and reached the open world. |
+| Battlefield: Bad Company 2 | No license or SDK session: the game predates EA's activation library. Its package names no launcher, so Crimson starts `BFBC2Game.exe`. | Crimson started the game and its campaign loaded the first mission. Online play is untested. |
 
-Other owned titles can be listed and, when their package is supported, installed or
-imported, but **Play remains disabled**. Without the license key, Unravel Two and Need for
-Speed Payback are among them. Friends, overlay, achievements and broader SDK facilities are not implemented;
+Without the license key, **Play** stays disabled for Unravel Two and Need for Speed Payback.
+Friends, overlay, achievements and broader SDK facilities are not implemented;
 Crimson leaves those SDK requests unanswered.
 
+### Other titles
+
+Crimson starts the program named by the installed package and picks the machine hash from the
+version of the game's `Core\Activation.dll`, or `Core\awc.dll`, using the EA app's own table:
+
+| Version | Machine hash |
+| --- | --- |
+| 5.0.0 and later | Current |
+| 4.7.6 to 4.11 | Legacy |
+| 4.7.0 to 4.7.5 | Not implemented |
+| 4.0.0 to 4.6 | Origin Access |
+| 3.x | EA Access DRM |
+
+These games get an SDK session and, when the build has the license key, the SDK license exchange.
+Their game page says that Crimson hasn't been tested with them. **Play** stays disabled when the
+library is missing or its version isn't covered. Battlefield Hardline is listed in the code only
+because its package names Battlelog's launcher instead of the game; it is untested too.
+
+The table gives the right hash for all seven licensed titles above. For the other owned games it was only
+checked against the files in their packages; none of them has been started. Need for Speed Heat is
+the least certain: EA licenses `195133_oa` to an EA Play account, while the game looks for `195133`.
+
+An unlisted game can't sign in online. It names the OAuth client it wants a code for, and anything
+loaded into the game could name any client, so Crimson only hands out codes for the clients listed in
+`EaTitle.cs`. A refused name is logged as `EA game asked to sign in with the unlisted client …`.
+
 Before launch, close the official EA app/Origin and any previous EA helper/game
-session. Every title except Pacific Assault and Battlefield 3 needs loopback ports
+session. Every title except Pacific Assault, Battlefield 3 and Bad Company 2 needs loopback ports
 **3216 and 3217** available. Crimson does not stop other applications or disable anti-cheat.
 
 `EADesktop.exe` beside `Crimson.exe` is a second **apphost for Crimson itself**, not

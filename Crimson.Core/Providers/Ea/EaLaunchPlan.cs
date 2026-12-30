@@ -20,19 +20,44 @@ public static class EaLaunch
     /// <param name="battlelogArguments">Battlelog's join parameters, or null to open the game itself.</param>
     public static EaLaunchPlan Resolve(EaOffer offer, EaInstalledGame installed, string? battlelogArguments = null)
     {
-        var title = EaTitles.Find(offer.ContentId) ?? throw new EaLaunchException(UiStrings.EaLaunchFailed);
-        if (battlelogArguments is not null && title.Battlelog is null) throw new EaLaunchException(UiStrings.EaLaunchFailed);
+        var title = EaTitles.Find(offer.ContentId);
+        if (battlelogArguments is not null && title?.Battlelog is null) throw new EaLaunchException(UiStrings.EaLaunchFailed);
         if (installed.NeedsRepair || installed.SetupPending) throw new EaLaunchException(UiStrings.RepairRequired);
         var root = EaPaths.Root(installed.InstallPath);
         var manifest = ReadManifest(EaPaths.Resolve(root, installed.ManifestPath));
         if (!manifest.BelongsTo(offer))
             throw new InvalidDataException("The installation belongs to a different EA game.");
-        var (executable, arguments) = battlelogArguments is not null ? FromBattlelog(manifest, root, title.Battlelog!, battlelogArguments)
-            : title.MenuExecutable is { } menu ? (EaPaths.Resolve(root, menu), title.MenuArguments)
-            : FromManifest(manifest, root, title);
+        if (title is null && manifest.Launchers.Count == 0) throw new EaLaunchException(UiStrings.EaLaunchNotSupported);
+        var (executable, arguments) = battlelogArguments is not null ? FromBattlelog(manifest, root, title!.Battlelog!, battlelogArguments)
+            : title?.MenuExecutable is { } menu ? (EaPaths.Resolve(root, menu), title.MenuArguments)
+            : FromManifest(manifest, root, offer.ContentId, installed.Locale);
         if (!File.Exists(executable)) throw new EaLaunchException(UiStrings.RepairRequired);
+        title ??= Detect(offer, root, executable);
         return new EaLaunchPlan(executable, arguments, root, title, manifest.ContentIds);
     }
+
+    /// <summary>The listed title or one worked out from the installation. Null when Crimson cannot start the installed game.</summary>
+    public static EaTitle? FindTitle(EaOffer offer, EaInstalledGame installed)
+    {
+        if (EaTitles.Find(offer.ContentId) is { } title) return title;
+        try { return Resolve(offer, installed).Title; }
+        catch (Exception error) when (error is EaLaunchException or IOException or InvalidDataException or UnauthorizedAccessException
+            or System.Xml.XmlException) { return null; }
+    }
+
+    /// <summary>
+    /// Everything but the online sign-in can be worked out: the game names its OAuth clients only while it runs, and handing out codes
+    /// for any name it asks for would let a mod sign in as the user anywhere.
+    /// </summary>
+    private static EaTitle Detect(EaOffer offer, string root, string executable) =>
+        new(offer.PackageContentId)
+        {
+            LicensedContentId = offer.ContentId,
+            MachineBinding = EaActivationLibrary.FindBinding(root, executable) ?? throw new EaLaunchException(UiStrings.EaLaunchNotSupported),
+            UsesSdk = true,
+            ExchangesLicense = true,
+            Untested = true
+        };
 
     private static (string Executable, string Arguments) FromBattlelog(EaManifest manifest, string root, EaBattlelogTitle battlelog, string arguments)
     {
@@ -46,12 +71,12 @@ public static class EaLaunch
         return (EaPaths.Resolve(root, battlelog.Launcher), arguments);
     }
 
-    private static (string Executable, string Arguments) FromManifest(EaManifest manifest, string root, EaTitle title)
+    private static (string Executable, string Arguments) FromManifest(EaManifest manifest, string root, string contentId, string locale)
     {
         foreach (var launcher in manifest.Launchers.OrderBy(item => item.Trial).ThenBy(IsSetupTool).ThenBy(item => item.Uid, StringComparer.Ordinal))
         {
             var executable = EaPaths.Resolve(root, RelativeExecutable(launcher.FilePath));
-            if (File.Exists(executable)) return (executable, LaunchArguments(launcher, executable, title.ContentId));
+            if (File.Exists(executable)) return (executable, LaunchArguments(launcher, executable, contentId).Replace("{locale}", locale));
         }
         throw new EaLaunchException(UiStrings.RepairRequired);
     }

@@ -4,12 +4,21 @@ using System.Linq;
 namespace Crimson.Providers.Ea;
 
 /// <summary>
-/// How one supported game is licensed, started and supervised. Every value was established for that title alone; EA games
-/// do not share a launch protocol.
+/// How one game is licensed, started and supervised. Listed titles carry what was established for them; the rest are worked out
+/// from their installation by <see cref="EaLaunch"/>.
 /// </summary>
 public sealed record EaTitle(string ContentId)
 {
+    /// <summary>False for games older than EA's activation library, which start without a license.</summary>
+    public bool NeedsLicense { get; init; } = true;
+
     public EaMachineBinding MachineBinding { get; init; }
+
+    /// <summary>The content ID EA licenses to the user, when it differs from the one the game looks its license up by.</summary>
+    public string LicensedContentId { get => field ?? ContentId; init; }
+
+    /// <summary>Nobody has confirmed that Crimson starts this game.</summary>
+    public bool Untested { get; init; }
 
     /// <summary>The game talks to the EA SDK server on the loopback ports.</summary>
     public bool UsesSdk { get; init; }
@@ -41,7 +50,10 @@ public enum EaMachineBinding
     Legacy,
 
     /// <summary>The hash of EA Access DRM (<c>Core\awc.dll</c>), which predates Origin.</summary>
-    AccessDrm
+    AccessDrm,
+
+    /// <summary>The Access DRM fields, hashed by an early Origin activation library that already reads its license file format.</summary>
+    OriginAccess
 }
 
 public sealed record EaBattlelogTitle(string MasterTitleId, string Launcher)
@@ -70,8 +82,11 @@ public static class EaTitles
     public const string MohpaContentId = "1019521";
     public const string Bf3ContentId = "71067";
     public const string Bf4ContentId = "1011577";
+    public const string BfHardlineContentId = "1013920";
+    public const string BfBadCompany2ContentId = "bfbc2_dd";
     public const string UnravelTwoContentId = "1035049";
     public const string NfsPaybackContentId = "1035208";
+    public const string NfsRivalsContentId = "1013163";
 
     public static IReadOnlyList<EaTitle> All { get; } =
     [
@@ -111,6 +126,21 @@ public static class EaTitles
             MenuExecutable = "bf4.exe",
             Battlelog = new EaBattlelogTitle("76889", "BFLauncher.exe")
         },
+        new(BfHardlineContentId)
+        {
+            // Its package only lists Battlelog's launcher.
+            MachineBinding = EaMachineBinding.Legacy,
+            UsesSdk = true,
+            Processes = ["bfh", "ActivationUI"],
+            MenuExecutable = "bfh.exe",
+            Untested = true
+        },
+        new(BfBadCompany2ContentId)
+        {
+            NeedsLicense = false,
+            Processes = ["BFBC2Game"],
+            MenuExecutable = "BFBC2Game.exe"
+        },
         new(UnravelTwoContentId)
         {
             UsesSdk = true,
@@ -124,6 +154,12 @@ public static class EaTitles
             ExchangesLicense = true,
             AuthClients = ["NFS18-PC-Server", "NFS18-PC-Client"],
             Processes = ["NeedForSpeedPayback", "ActivationUI"]
+        },
+        new(NfsRivalsContentId)
+        {
+            MachineBinding = EaMachineBinding.OriginAccess,
+            UsesSdk = true,
+            Processes = ["NFS14", "ActivationUI"]
         }
     ];
 

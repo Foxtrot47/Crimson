@@ -1352,6 +1352,10 @@
     <value>Crimson kann dieses Spiel noch nicht starten.</value>
     <comment>EA launch compatibility.</comment>
   </data>
+  <data name="EaLaunchUntested" xml:space="preserve">
+    <value>Crimson wurde mit diesem Spiel nicht getestet. Möglicherweise startet es nicht oder stellt keine Onlineverbindung her.</value>
+    <comment>EA launch compatibility.</comment>
+  </data>
   <data name="EaGameRunning" xml:space="preserve">
     <value>Ein EA-Spiel läuft noch.</value>
   </data>

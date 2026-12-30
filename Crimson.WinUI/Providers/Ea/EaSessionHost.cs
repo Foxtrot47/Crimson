@@ -58,9 +58,14 @@ internal static class EaSessionHost
             stage = "license";
             var licenses = new EaLicenseService(http, machine, protector, root, client.LicenseKey);
             var licenseRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Electronic Arts", "EA Services", "License");
-            await licenses.InstallAsync(session, plan.Title, licenseRoot, startup.Token);
+            if (plan.Title.NeedsLicense) await licenses.InstallAsync(session, plan.Title, licenseRoot, startup.Token);
             stage = "sdk";
             var ownership = new EaProcessOwnership(plan.InstallPath);
+            if (plan.Title.Untested && ownership.IsAnyRunning())
+            {
+                await StatusAsync(EaHostStatus.Failed(EaHostFailure.Conflict, stage, "RunningGame"));
+                return 1;
+            }
             if (plan.Title.UsesSdk)
             {
                 async Task<EaSession> Current(CancellationToken ct)
@@ -70,7 +75,7 @@ internal static class EaSessionHost
                     return await auth.RequireSessionAsync(ct);
                 }
                 var services = CreateSdkServices(api, licenses, plan.Title, licenseRoot, Current);
-                lsx = new EaLsxServer(session, offer, installed, plan.ContentIds, services, ownership.IsOwnedConnection);
+                lsx = new EaLsxServer(session, offer, plan.Title, installed, plan.ContentIds, services, ownership.IsOwnedConnection);
             }
             await StatusAsync(EaHostStatus.Ready);
             stage = "launch";
@@ -83,7 +88,7 @@ internal static class EaSessionHost
             using var game = new WindowsGameProcessLauncher().Start(CreateStartInfo(plan)) ?? throw new IOException("EA game process could not start.");
             started = ownership;
             var appeared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var watch = plan.Title.Processes.Count > 0
+            var watch = plan.Title.Processes.Count > 0 || plan.Title.Untested
                 ? WatchAsync(plan.Title.Processes, ownership, lingers ? Task.CompletedTask : game.Exited, appeared) : null;
             var completion = watch ?? game.Exited;
             if (battlelog is not null)
@@ -118,11 +123,12 @@ internal static class EaSessionHost
         Func<CancellationToken, Task<EaSession>> currentSession) =>
         new(async (clientId, ct) => await api.GetGameAuthCodeAsync(await currentSession(ct), clientId, ct),
             title.ExchangesLicense
-                ? async (ticket, ct) => await licenses.ExchangeAsync(await currentSession(ct), title, ticket, licenseRoot, ct) : null);
+                ? async (ticket, ct) => await licenses.ExchangeAsync(await currentSession(ct), title, ticket, licenseRoot, ct) : null,
+            client => EaHostStatus.IsClientName(client) ? StatusAsync(EaHostStatus.Refused(client)) : Task.CompletedTask);
     private static ProcessStartInfo CreateStartInfo(EaLaunchPlan plan)
     {
         var info = new ProcessStartInfo(plan.Executable, plan.Arguments)
-        { UseShellExecute = false, WorkingDirectory = plan.InstallPath };
+        { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(plan.Executable) };
         var launchCode = EaLaunch.RunToPlayCode(DateOnly.FromDateTime(DateTime.UtcNow));
         info.Environment["EARtPLaunchCode"] = launchCode;
         info.Environment["ContentId"] = plan.Title.ContentId;
@@ -172,10 +178,12 @@ internal static class EaSessionHost
     /// <summary>
     /// A launcher or activation tool starts the game and exits. The game must appear within two minutes once the launcher is gone; a
     /// launcher still waiting on a first-run or elevation prompt keeps the session alive. Anything the game leaves running outside its
-    /// own folder does not.
+    /// own folder does not. Without <paramref name="names"/> every process of the installation counts as the game, and one that ends
+    /// within <paramref name="handOff"/> of the start may have been a launcher whose game is still to come.
     /// </summary>
-    internal static async Task<EaGameExit> WatchAsync(IReadOnlyList<string> names, EaProcessOwnership ownership, Task launcherExited, TaskCompletionSource appeared)
+    internal static async Task<EaGameExit> WatchAsync(IReadOnlyList<string> names, EaProcessOwnership ownership, Task launcherExited, TaskCompletionSource appeared, TimeSpan? handOff = null)
     {
+        var handOffLimit = handOff ?? TimeSpan.FromMinutes(1);
         using var game = new EaGameExitProbe();
         var started = Stopwatch.StartNew();
         var lastActive = TimeSpan.Zero;
@@ -183,11 +191,12 @@ internal static class EaSessionHost
         while (true)
         {
             var active = false;
-            foreach (var process in names.SelectMany(Process.GetProcessesByName))
+            foreach (var process in names.Count == 0 ? Process.GetProcesses() : names.SelectMany(Process.GetProcessesByName))
             {
                 using (process)
                 {
-                    if (!ownership.MayBeOwned(process.Id)) continue;
+                    // An unreadable process is only taken for the game when its name says so.
+                    if (names.Count == 0 ? !ownership.IsOwned(process.Id) : !ownership.MayBeOwned(process.Id)) continue;
                     active = true;
                     game.Follow(process.Id);
                 }
@@ -196,7 +205,8 @@ internal static class EaSessionHost
             if (active) appeared.TrySetResult();
             if (active || !launcherExited.IsCompleted && (!seen || ownership.IsAnyRunning())) lastActive = started.Elapsed;
             var idle = started.Elapsed - lastActive;
-            if (seen && !active && idle >= TimeSpan.FromSeconds(5)) return game.Result;
+            var settle = names.Count == 0 && lastActive < handOffLimit ? handOffLimit : TimeSpan.FromSeconds(5);
+            if (seen && !active && idle >= settle) return game.Result;
             if (!seen && idle > s_startupLimit) throw new TimeoutException("The EA game did not start.");
             await Task.Delay(500);
         }

@@ -1707,6 +1707,10 @@
     <value>Crimson can't start this game yet.</value>
     <comment>Used by: Crimson.Core/Providers/Ea/EaLibrary.cs; shown under the buttons on the game page and as the launch error.</comment>
   </data>
+  <data name="EaLaunchUntested" xml:space="preserve">
+    <value>Crimson hasn't been tested with this game. It might not start or connect online.</value>
+    <comment>Used by: Crimson.Core/Providers/Ea/EaLibrary.cs; shown under the buttons on the game page.</comment>
+  </data>
   <data name="EaGameRunning" xml:space="preserve">
     <value>An EA game is still running.</value>
     <comment>Used by: Crimson.Core/Providers/Ea/EaInstallManager.cs; an install, repair, move or uninstall of any EA game was refused.</comment>

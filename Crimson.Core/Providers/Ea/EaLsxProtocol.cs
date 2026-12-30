@@ -16,8 +16,10 @@ internal static class EaLsxProtocol
 {
     private static readonly byte[] s_challengeKey = Enumerable.Range(0, 16).Select(value => (byte)value).ToArray();
     public static string EncryptChallenge(string value) => Convert.ToHexStringLower(Encrypt(Encoding.ASCII.GetBytes(value), s_challengeKey));
-    public static byte[] CodecKey(string response)
+    /// <summary>The key of the messages after the handshake. SDKs before version 3 keep using the challenge key.</summary>
+    public static byte[] CodecKey(string? version, string response)
     {
+        if (version == "2") return s_challengeKey;
         static uint Next(uint seed) => unchecked(seed * 214013 + 2531011);
         var seed = Next(7);
         seed = (uint)((response[0] << 8) + response[1]) + ((seed >> 16) & 0x7FFF);
@@ -69,8 +71,9 @@ internal static class EaLsxProtocol
 /// <summary>What the SDK server fetches from EA on the game's behalf.</summary>
 /// <param name="GetAuthCode">Returns a fresh authorization code for the given OAuth client.</param>
 /// <param name="ExchangeLicense">Trades the game's SDK ticket for its license; null for titles that do not ask.</param>
+/// <param name="ClientRefused">Receives the OAuth client of a request that was turned down because the title does not list it.</param>
 public sealed record EaSdkServices(Func<string, CancellationToken, Task<string>> GetAuthCode,
-    Func<string, CancellationToken, Task<string>>? ExchangeLicense = null);
+    Func<string, CancellationToken, Task<string>>? ExchangeLicense = null, Func<string, Task>? ClientRefused = null);
 
 internal sealed class EaLsxSession
 {
@@ -184,9 +187,13 @@ internal sealed class EaLsxSession
     }
     private async Task<XElement> AuthCodeAsync(XElement item, CancellationToken ct)
     {
-        if ((string?)item.Attribute("ClientId") is not { } client || !_title.AuthClients.Contains(client, StringComparer.Ordinal) ||
-            !string.IsNullOrEmpty((string?)item.Attribute("Scope")))
+        var client = (string?)item.Attribute("ClientId") ?? "";
+        if (!_title.AuthClients.Contains(client, StringComparer.Ordinal))
+        {
+            if (_services.ClientRefused is { } refused) await refused(client);
             return Error("Unsupported authorization parameters");
+        }
+        if (!string.IsNullOrEmpty((string?)item.Attribute("Scope"))) return Error("Unsupported authorization parameters");
         try { return Element("AuthCode", ("value", await _services.GetAuthCode(client, ct))); }
         catch (Exception error) when (error is System.Net.Http.HttpRequestException or EaAuthException || IsTimeout(error, ct))
         {

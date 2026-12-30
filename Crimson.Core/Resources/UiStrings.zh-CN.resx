@@ -1352,6 +1352,10 @@
     <value>Crimson 尚不支持启动此游戏。</value>
     <comment>EA launch compatibility.</comment>
   </data>
+  <data name="EaLaunchUntested" xml:space="preserve">
+    <value>Crimson 尚未对此游戏进行测试。游戏可能无法启动或无法联网。</value>
+    <comment>EA launch compatibility.</comment>
+  </data>
   <data name="EaGameRunning" xml:space="preserve">
     <value>有 EA 游戏仍在运行。</value>
   </data>

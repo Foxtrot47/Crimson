@@ -44,11 +44,9 @@ public sealed class EaLsxServer : IAsyncDisposable
     /// <param name="isGameClient">Receives the server's local endpoint and the client's remote endpoint of an accepted
     /// loopback connection; returns whether the connecting process belongs to the game.</param>
     /// <param name="contentIds">The content IDs of the installed package, any of which the game may present.</param>
-    public EaLsxServer(EaSession session, EaOffer offer, EaInstalledGame installed, IEnumerable<string> contentIds,
+    public EaLsxServer(EaSession session, EaOffer offer, EaTitle title, EaInstalledGame installed, IEnumerable<string> contentIds,
         EaSdkServices services, Func<IPEndPoint, IPEndPoint, bool> isGameClient, int port = 3216, int secondaryPort = 3217)
     {
-        if (EaTitles.Find(offer.ContentId) is not { UsesSdk: true } title)
-            throw new NotSupportedException("This title's LSX protocol is not supported.");
         _contentIds = [offer.OfferId, offer.ContentId, .. contentIds];
         _session = new EaLsxSession(session, offer, title, installed, services);
         _isGameClient = isGameClient;
@@ -148,7 +146,7 @@ public sealed class EaLsxServer : IAsyncDisposable
         var encrypted = EaLsxProtocol.EncryptChallenge((string)proof.Attribute("key")!);
         await stream.WriteAsync(EaLsxProtocol.Packet(new XElement("Response", new XAttribute("sender", "EALS"),
             new XAttribute("id", id!), new XElement("ChallengeAccepted", new XAttribute("response", encrypted))), terminated: true), startup.Token);
-        return EaLsxProtocol.CodecKey(encrypted);
+        return EaLsxProtocol.CodecKey((string?)proof.Attribute("version"), encrypted);
     }
     /// <summary>
     /// Stops both listeners and every connection. Listener and connection faults were already reported through

@@ -8,7 +8,7 @@ Release notes are taken from the matching entry here, so every release needs one
 - EA's in-game unlocks, trials, betas and internal test items stay out of the library. So do copies Crimson can't install: EA games delivered as a product key and Ubisoft games bound to Steam.
 - Ubisoft games that aren't open for download yet show **Coming soon** instead of an install button that fails.
 - Install, update, verify, repair, import, move and uninstall downloadable EA games, with parallel downloads, language selection, pause, resume and cancel.
-- Plants vs. Zombies: Battle for Neighborville, Medal of Honor: Pacific Assault, Battlefield 3 (campaign), Battlefield 4, Unravel Two and Need for Speed Payback start from Crimson. Other EA games can be installed but not played yet.
+- Plants vs. Zombies: Battle for Neighborville, Medal of Honor: Pacific Assault, Battlefield 3 (campaign), Battlefield 4, Battlefield: Bad Company 2, Unravel Two, Need for Speed Payback and Need for Speed Rivals start from Crimson. Most other EA games can be played too, but they are untested: their game page says so, and they can't sign in online yet.
 - Join Battlefield 3 and 4 servers from the Battlelog website while Crimson is running. Installing Battlefield 3 also installs PunkBuster, which its servers require. EA's Battlefield 3 servers often fail joins; its game page warns about this, and Crimson tells you when it happens.
 - Install and remove owned Battlefield 4 expansions and operations, when installing the game or later under **Properties → DLC**.
 - Owned EA DLC that is part of the game's own download, such as the Battlefield 1 and Battlefield 3 expansions, is listed there as **Included**.

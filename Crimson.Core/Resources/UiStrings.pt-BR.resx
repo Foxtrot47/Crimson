@@ -1352,6 +1352,10 @@
     <value>O Crimson ainda não consegue iniciar este jogo.</value>
     <comment>EA launch compatibility.</comment>
   </data>
+  <data name="EaLaunchUntested" xml:space="preserve">
+    <value>O Crimson não foi testado com este jogo. Ele pode não iniciar ou não se conectar online.</value>
+    <comment>EA launch compatibility.</comment>
+  </data>
   <data name="EaGameRunning" xml:space="preserve">
     <value>Um jogo da EA ainda está em execução.</value>
   </data>

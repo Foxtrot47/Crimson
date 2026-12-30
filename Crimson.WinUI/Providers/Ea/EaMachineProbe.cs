@@ -74,29 +74,45 @@ public sealed class EaMachineProbe : IEaMachineProbe, IEaLicenseMachine
         return title.MachineBinding switch
         {
             EaMachineBinding.Legacy => LegacyHash(inputs),
-            EaMachineBinding.AccessDrm => await AccessDrmHashAsync(inputs, ct),
+            EaMachineBinding.AccessDrm => await SystemHashAsync(inputs, AccessDrmHash, ct),
+            EaMachineBinding.OriginAccess => await SystemHashAsync(inputs, OriginAccessHash, ct),
             _ => Convert.ToHexStringLower(SHA1.HashData(EaPcSign.BuildFingerprint(inputs)))
         };
     }
 
-    private static async Task<string> AccessDrmHashAsync(EaMachineInputs inputs, CancellationToken ct)
+    private static async Task<string> SystemHashAsync(EaMachineInputs inputs, Func<EaMachineInputs, string, string, string, string> hash,
+        CancellationToken ct)
     {
         using var json = JsonDocument.Parse(await EaWindows.PowerShellAsync(AccessDrmScript, ct));
-        return AccessDrmHash(inputs, Environment.MachineName,
+        return hash(inputs, Environment.MachineName,
             EaApi.Text(json.RootElement, "installDate") ?? "", EaApi.Text(json.RootElement, "serial") ?? "");
     }
 
     /// <summary>Reproduces <c>awc.dll</c> 3.2.4.6, including its field lengths and unpadded hexadecimal digits.</summary>
     internal static string AccessDrmHash(EaMachineInputs inputs, string computerName, string installDate, string systemSerial)
     {
-        // Without these the DRM falls back to a different hash.
-        if (new[] { computerName, inputs.BaseboardManufacturer, inputs.BiosManufacturer, installDate, systemSerial }.Any(string.IsNullOrEmpty))
-            throw new IOException("Windows did not report the hardware details this EA license needs.");
+        RequireSystemDetails(inputs, computerName, installDate, systemSerial);
         // Its ANSI conversion yields nothing for text outside Latin-1.
         static string Field(string value, int capacity) => value.Any(character => character > 0xFF) ? "" : Bound(value, capacity);
         var text = string.Join(';', Field(inputs.BaseboardManufacturer, 100), Field(inputs.BaseboardSerial, 50), Field(computerName, 17),
             Field(inputs.BiosManufacturer, 100), Field(inputs.BiosSerial, 50), Field(installDate, 40), Field(systemSerial, 50)) + ";";
         return UnpaddedHash(Encoding.Latin1.GetBytes(text));
+    }
+
+    /// <summary>Reproduces <c>Activation64.dll</c> 4.5.0.4: the Access DRM fields with other lengths, as UTF-8.</summary>
+    internal static string OriginAccessHash(EaMachineInputs inputs, string computerName, string installDate, string systemSerial)
+    {
+        RequireSystemDetails(inputs, computerName, installDate, systemSerial);
+        return UnpaddedHash(EaPcSign.EncodeLegacyUtf8(string.Join(';', Bound(inputs.BaseboardManufacturer, 100), Bound(inputs.BaseboardSerial, 100),
+            Bound(computerName, 50), Bound(inputs.BiosManufacturer, 100), Bound(inputs.BiosSerial, 50), Bound(installDate, 40),
+            Bound(systemSerial, 50)) + ";"));
+    }
+
+    /// <summary>Without these the DRM falls back to a different hash.</summary>
+    private static void RequireSystemDetails(EaMachineInputs inputs, string computerName, string installDate, string systemSerial)
+    {
+        if (new[] { computerName, inputs.BaseboardManufacturer, inputs.BiosManufacturer, installDate, systemSerial }.Any(string.IsNullOrEmpty))
+            throw new IOException("Windows did not report the hardware details this EA license needs.");
     }
 
     private static string Bound(string value, int capacity) => value.Length >= capacity ? value[..(capacity - 1)] : value;

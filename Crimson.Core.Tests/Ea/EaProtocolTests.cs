@@ -14,7 +14,7 @@ public sealed class EaProtocolTests
     {
         var encrypted = EaLsxProtocol.EncryptChallenge("0123456789abcdef0123456789abcdef");
         Assert.Equal("281567ab2f4cf0d73d3198225b8b8393281567ab2f4cf0d73d3198225b8b8393954f64f2e4e86e9eee82d20216684899", encrypted);
-        Assert.Equal("ecd405e46537b784a655f53b6897dbc8", Convert.ToHexStringLower(EaLsxProtocol.CodecKey(encrypted)));
+        Assert.Equal("ecd405e46537b784a655f53b6897dbc8", Convert.ToHexStringLower(EaLsxProtocol.CodecKey("3", encrypted)));
     }
 
     [Fact]
@@ -23,7 +23,7 @@ public sealed class EaProtocolTests
         var codes = 0;
         (IPEndPoint Local, IPEndPoint Remote)? checkedConnection = null;
         var offer = EaTestContext.Offer with { ContentId = EaTitles.BfnContentId };
-        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(), [],
+        await using var server = new EaLsxServer(EaTestContext.Session(), offer, EaTitles.Find(offer.ContentId)!, Installed(), [],
             Codes(_ => "synthetic-code-" + Interlocked.Increment(ref codes)), (local, remote) =>
             {
                 checkedConnection = (local, remote);
@@ -38,7 +38,7 @@ public sealed class EaProtocolTests
         await stream.WriteAsync(proof.AsMemory(0, 7), timeout.Token);
         await stream.WriteAsync(proof.AsMemory(7), timeout.Token);
         var accepted = EaLsxProtocol.Parse(await Frame(stream, timeout.Token));
-        var codec = EaLsxProtocol.CodecKey((string)accepted.Element("ChallengeAccepted")!.Attribute("response")!);
+        var codec = EaLsxProtocol.CodecKey("3", (string)accepted.Element("ChallengeAccepted")!.Attribute("response")!);
         var profile = Request("2", new XElement("GetProfile", new XAttribute("UserId", "0")), codec);
         var auth = new XElement("GetAuthCode", new XAttribute("UserId", "test-user"), new XAttribute("ClientId", "PVZGW3-PC-SERVER-BLAZE"));
         await stream.WriteAsync(profile.Concat(Request("3", auth, codec)).Concat(Request("4", auth, codec)).ToArray(), timeout.Token);
@@ -59,7 +59,7 @@ public sealed class EaProtocolTests
     {
         var codes = 0;
         var offer = EaTestContext.Offer with { ContentId = EaTitles.BfnContentId };
-        var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(), [],
+        var server = new EaLsxServer(EaTestContext.Session(), offer, EaTitles.Find(offer.ContentId)!, Installed(), [],
             Codes(_ => "synthetic-code-" + Interlocked.Increment(ref codes)), (_, _) => false, port: 0, secondaryPort: 0);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         foreach (var port in new[] { server.Port, server.SecondaryPort })
@@ -79,7 +79,7 @@ public sealed class EaProtocolTests
     public async Task Lsx_secondary_connections_have_their_own_limit_and_never_block_the_game_client()
     {
         var offer = EaTestContext.Offer with { ContentId = EaTitles.BfnContentId };
-        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(), [],
+        await using var server = new EaLsxServer(EaTestContext.Session(), offer, EaTitles.Find(offer.ContentId)!, Installed(), [],
             Codes(_ => "unused"), (_, _) => true, port: 0, secondaryPort: 0);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var drains = new List<TcpClient>();
@@ -109,7 +109,7 @@ public sealed class EaProtocolTests
     public async Task Malformed_Lsx_clients_are_closed_without_stopping_the_listener()
     {
         var offer = EaTestContext.Offer with { ContentId = EaTitles.BfnContentId };
-        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(), [],
+        await using var server = new EaLsxServer(EaTestContext.Session(), offer, EaTitles.Find(offer.ContentId)!, Installed(), [],
             Codes(_ => "unused"), (_, _) => true, port: 0, secondaryPort: 0);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var client = new TcpClient();
@@ -127,7 +127,7 @@ public sealed class EaProtocolTests
     public async Task Lsx_rejects_wrong_challenge_proofs_and_foreign_content(bool wrongProof)
     {
         var offer = EaTestContext.Offer with { ContentId = EaTitles.BfnContentId };
-        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(), [],
+        await using var server = new EaLsxServer(EaTestContext.Session(), offer, EaTitles.Find(offer.ContentId)!, Installed(), [],
             Codes(_ => throw new InvalidOperationException("An unauthenticated client requested a code.")), (_, _) => true, port: 0, secondaryPort: 0);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var client = new TcpClient();
@@ -144,7 +144,7 @@ public sealed class EaProtocolTests
     public async Task Each_title_gets_codes_only_for_its_own_clients_and_may_present_any_package_content_id()
     {
         var offer = EaTestContext.Offer with { ContentId = EaTitles.Bf4ContentId };
-        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(), ["1007077"],
+        await using var server = new EaLsxServer(EaTestContext.Session(), offer, EaTitles.Find(offer.ContentId)!, Installed(), ["1007077"],
             Codes(client => "code-for-" + client), (_, _) => true, port: 0, secondaryPort: 0);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var client = new TcpClient();
@@ -168,7 +168,7 @@ public sealed class EaProtocolTests
             return Task.FromResult("token-for-" + ticket);
         });
         var offer = EaTestContext.Offer with { ContentId = EaTitles.UnravelTwoContentId };
-        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(), [], services, (_, _) => true, port: 0, secondaryPort: 0);
+        await using var server = new EaLsxServer(EaTestContext.Session(), offer, EaTitles.Find(offer.ContentId)!, Installed(), [], services, (_, _) => true, port: 0, secondaryPort: 0);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var client = new TcpClient();
         var codec = await Connect(client, server, offer.ContentId, timeout.Token);
@@ -262,7 +262,7 @@ public sealed class EaProtocolTests
     {
         var services = new EaSdkServices((_, _) => throw new TaskCanceledException("timeout"), (_, _) => throw new TaskCanceledException("timeout"));
         var offer = EaTestContext.Offer with { ContentId = EaTitles.Bf4ContentId };
-        await using var server = new EaLsxServer(EaTestContext.Session(), offer, Installed(), [], services, (_, _) => true, port: 0, secondaryPort: 0);
+        await using var server = new EaLsxServer(EaTestContext.Session(), offer, EaTitles.Find(offer.ContentId)!, Installed(), [], services, (_, _) => true, port: 0, secondaryPort: 0);
         using var client = new TcpClient();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var codec = await Connect(client, server, EaTitles.Bf4ContentId, timeout.Token);
@@ -272,15 +272,42 @@ public sealed class EaProtocolTests
         Assert.NotNull((await Ask(client, codec, new XElement("GetProfile"), timeout.Token)).Element("GetProfileResponse"));
     }
 
+    [Fact]
+    public async Task Lsx_serves_version_2_games_with_the_fixed_key()
+    {
+        var offer = EaTestContext.Offer with { ContentId = EaTitles.NfsRivalsContentId };
+        await using var server = new EaLsxServer(EaTestContext.Session(), offer, EaTitles.Find(offer.ContentId)!, Installed(), [], Codes(_ => ""), (_, _) => true, port: 0, secondaryPort: 0);
+        using var client = new TcpClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await Connect(client, server, EaTitles.NfsRivalsContentId, timeout.Token, version: "2");
+        var reply = await Ask(client, Convert.FromHexString("000102030405060708090a0b0c0d0e0f"), new XElement("GetProfile"), timeout.Token);
+        Assert.NotNull(reply.Element("GetProfileResponse"));
+    }
+
+    [Fact]
+    public async Task A_sign_in_with_an_unlisted_client_is_refused_and_reported()
+    {
+        var refused = new List<string>();
+        var services = new EaSdkServices((_, _) => Task.FromResult("code"), ClientRefused: client => { refused.Add(client); return Task.CompletedTask; });
+        var title = new EaTitle("unlisted") { UsesSdk = true, Untested = true };
+        await using var server = new EaLsxServer(EaTestContext.Session(), EaTestContext.Offer with { ContentId = "unlisted" }, title, Installed(), [],
+            services, (_, _) => true, port: 0, secondaryPort: 0);
+        using var client = new TcpClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var codec = await Connect(client, server, "unlisted", timeout.Token);
+        Assert.Equal("-1", (string?)(await Ask(client, codec, AuthCode("SOME-GAME-PC"), timeout.Token)).Element("ErrorSuccess")!.Attribute("Code"));
+        Assert.Equal(["SOME-GAME-PC"], refused);
+    }
+
     private static EaSdkServices Codes(Func<string, string> code) => new((client, _) => Task.FromResult(code(client)));
     private static XElement AuthCode(string client) => new("GetAuthCode", new XAttribute("UserId", "test-user"), new XAttribute("ClientId", client));
-    private static async Task<byte[]> Connect(TcpClient client, EaLsxServer server, string contentId, CancellationToken ct)
+    private static async Task<byte[]> Connect(TcpClient client, EaLsxServer server, string contentId, CancellationToken ct, string version = "3")
     {
         await client.ConnectAsync(IPAddress.Loopback, server.Port, ct);
         var challenge = EaLsxProtocol.Parse(await Frame(client.GetStream(), ct));
-        await client.GetStream().WriteAsync(Challenge((string)challenge.Element("Challenge")!.Attribute("key")!, contentId), ct);
+        await client.GetStream().WriteAsync(Challenge((string)challenge.Element("Challenge")!.Attribute("key")!, contentId, version), ct);
         var accepted = EaLsxProtocol.Parse(await Frame(client.GetStream(), ct));
-        return EaLsxProtocol.CodecKey((string)accepted.Element("ChallengeAccepted")!.Attribute("response")!);
+        return EaLsxProtocol.CodecKey(version, (string)accepted.Element("ChallengeAccepted")!.Attribute("response")!);
     }
     private static async Task<XElement> Ask(TcpClient client, byte[] codec, XElement body, CancellationToken ct)
     {
@@ -291,8 +318,8 @@ public sealed class EaProtocolTests
     {
         OfferId = "test-offer", InstallPath = Path.GetTempPath(), ManifestPath = "__Installer/installerdata.xml", Locale = "en_US", Version = "1.0"
     };
-    private static byte[] Challenge(string key, string content) => EaLsxProtocol.Packet(new XElement("Request", new XAttribute("id", "1"),
-        new XElement("ChallengeResponse", new XAttribute("response", EaLsxProtocol.EncryptChallenge(key)),
+    private static byte[] Challenge(string key, string content, string version = "3") => EaLsxProtocol.Packet(new XElement("Request", new XAttribute("id", "1"),
+        new XElement("ChallengeResponse", new XAttribute("version", version), new XAttribute("response", EaLsxProtocol.EncryptChallenge(key)),
             new XAttribute("key", "0123456789abcdef0123456789abcdef"), new XElement("ContentId", content))), terminated: true);
     private static byte[] Request(string id, XElement body, byte[] codec) => EaLsxProtocol.Encode(
         EaLsxProtocol.Packet(new XElement("Request", new XAttribute("id", id), new XAttribute("recipient", "EbisuSDK"), body)), codec);

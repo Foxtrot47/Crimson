@@ -37,6 +37,7 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
     private IEaRunningGame? _running;
     private string? _playing;
     private string? _starting;
+    private readonly Dictionary<string, (EaInstalledGame Installed, EaTitle? Title)> _detected = new(StringComparer.Ordinal);
     public string? LastLaunchError { get; private set; }
     public event Action<IEnumerable<LauncherGame>>? LibraryUpdated;
     public event Action<LauncherGame>? GameStatusUpdated;
@@ -97,7 +98,23 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
                 : new LauncherInstallation(State(offer, installed), installed.InstallPath)
         };
     }
-    private bool CanStart(EaOffer offer) => EaTitles.Find(offer.ContentId) is { } title && _runtime.CanStart(title);
+    /// <summary>A game that is not listed counts as startable until its installation shows otherwise.</summary>
+    private bool CanStart(EaOffer offer)
+    {
+        if (EaTitles.Find(offer.ContentId) is { } listed) return _runtime.CanStart(listed);
+        return _installed.Find(offer.OfferId) is not { NeedsRepair: false, SetupPending: false } installed || Detect(offer, installed) is not null;
+    }
+    /// <summary>Reads the installation once per installed-game record, which every install, update, repair and move replaces.</summary>
+    private EaTitle? Detect(EaOffer offer, EaInstalledGame installed)
+    {
+        lock (_sync)
+            if (_detected.TryGetValue(offer.OfferId, out var known) && ReferenceEquals(known.Installed, installed)) return known.Title;
+        var title = EaLaunch.FindTitle(offer, installed);
+        lock (_sync) _detected[offer.OfferId] = (installed, title);
+        return title;
+    }
+    private string? LaunchNotice(EaOffer offer) => !CanStart(offer) ? UiStrings.EaLaunchNotSupported
+        : EaTitles.Find(offer.ContentId) is { Untested: false } ? null : UiStrings.EaLaunchUntested;
     private InstallState State(EaOffer offer, EaInstalledGame installed)
     {
         if (_playing == offer.OfferId) return InstallState.Playing;
@@ -131,7 +148,7 @@ public sealed class EaLibrary : ILauncherLibrary, IGameDetailsSource, IGameCloud
             Description: Description(offer),
             InstalledVersion: installed?.Version, LastUpdatedAt: installed?.InstalledAt,
             LogoImageUrl: offer.Metadata?.LogoImageUrl,
-            LaunchNotice: CanStart(offer) ? null : UiStrings.EaLaunchNotSupported,
+            LaunchNotice: LaunchNotice(offer),
             ServiceNotice: EaTitles.Find(offer.ContentId)?.Battlelog is { ServersFailJoins: true } ? UiStrings.EaMultiplayerUnreliable : null);
     }
     public Task<long?> GetGamePlaytimeSeconds(string appName, CancellationToken cancellationToken = default)

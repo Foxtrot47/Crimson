@@ -1352,6 +1352,10 @@
     <value>Crimson todavía no puede iniciar este juego.</value>
     <comment>EA launch compatibility.</comment>
   </data>
+  <data name="EaLaunchUntested" xml:space="preserve">
+    <value>Crimson no se ha probado con este juego. Es posible que no se inicie o que no se conecte en línea.</value>
+    <comment>EA launch compatibility.</comment>
+  </data>
   <data name="EaGameRunning" xml:space="preserve">
     <value>Todavía hay un juego de EA en ejecución.</value>
   </data>
