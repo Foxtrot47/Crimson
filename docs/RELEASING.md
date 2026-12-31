@@ -76,7 +76,7 @@ The EA application credentials are the only build input that is not in the tagge
 
 `Crimson.WinUI` embeds [credentials](EA_INTEGRATION.md#build-provisioning) that are never committed, and does not build without them.
 
-- **Workflows** read the `EA_CLIENT_CREDENTIALS_JSON` repository secret, which holds the contents of `.local\ea-client.json`: `Get-Content .local\ea-client.json -Raw | gh secret set EA_CLIENT_CREDENTIALS_JSON`. Without it, as on forks, CI skips building the app and a release fails. A secret of the same name in the `release` environment overrides it.
+- **Workflows** read the `EA_CLIENT_CREDENTIALS_JSON` repository secret, which holds the contents of `.local\ea-client.json`: `Get-Content .local\ea-client.json -Raw | gh secret set EA_CLIENT_CREDENTIALS_JSON`. Without it, as on forks, CI skips building the app and a release fails.
 - **`build-release.ps1`** uses that environment variable, otherwise `EaClientCredentialsPath`, otherwise `.local\ea-client.json`.
 
 ## Store display name

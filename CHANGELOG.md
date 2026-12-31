@@ -4,6 +4,8 @@ Release notes are taken from the matching entry here, so every release needs one
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-31
+
 - EA support (experimental): connect an EA account to see, install, update and play your EA games, with cloud saves, the EA store and store search. EA Desktop is not required.
 - Plants vs. Zombies: Battle for Neighborville, Medal of Honor: Pacific Assault, Battlefield 3 (campaign), Battlefield 4, Battlefield: Bad Company 2, Unravel Two, Need for Speed Payback and Need for Speed Rivals are set up to start from Crimson. Most other EA games can be tried, but are untested and can't sign in online yet.
 - Join Battlefield 3 and 4 servers from the Battlelog website while Crimson is running. Battlefield 3 joins often fail because of a problem on EA's servers.
