@@ -14,7 +14,7 @@ Release notes are taken from the matching entry here, so every release needs one
 - Owned EA DLC that is part of the game's own download, such as the Battlefield 1 and Battlefield 3 expansions, is listed there as **Included**.
 - The **DLC** tab uses the dialog's full height, keeps **Apply** in view and asks about removals in a small popup.
 - EA cloud saves sync before launch and after exit, with a backup before any local save is replaced and a prompt when both sides changed.
-- The embedded EA store opens alongside the Epic and Ubisoft stores.
+- The embedded EA store opens alongside the Epic and Ubisoft stores, and the search box finds the games EA sells in your region.
 - Ubisoft installs no longer fail at once when the connection to Ubisoft drops as they start. Like Epic and EA installs, they keep trying for about a minute.
 - A game no longer stays on **Playing** after you quit when it leaves another program running, such as Logitech's wheel software. The button also stays locked from the click until the game is up, instead of briefly offering **Play** again.
 - Uninstalling no longer fails when another program still has the emptied game folder open.

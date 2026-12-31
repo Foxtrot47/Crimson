@@ -28,7 +28,7 @@ public sealed class EaAddonTests
         Assert.Equal(EaTestContext.App, library.GetBaseGameAppName(EaTestContext.AddonApp));
 
         await Run(context, EaTestContext.App, ActionType.Install, context.GameRoot);
-        var registry = new LauncherRegistry([new EaLauncherProvider(context.Auth, library, context.Installer, context.Catalog)]);
+        var registry = new LauncherRegistry([new EaLauncherProvider(context.Auth, library, context.Installer, context.Catalog, new EaStoreGames(context.Api))]);
         var dlcs = new GameDlcViewModel(new LauncherLibrary(registry), new LauncherInstaller(registry), new ImmediateDispatcher());
         await dlcs.LoadAsync(library.GetGameInfo(EaTestContext.App)!, CancellationToken.None);
         Assert.Equal(3, dlcs.Items.Count);

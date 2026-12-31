@@ -29,6 +29,34 @@ public sealed class LauncherStoreTests
     }
 
     [Fact]
+    public async Task ResultsOfAFastStoreDoNotWaitForASlowOne()
+    {
+        var release = new TaskCompletionSource();
+        var fast = new TestLauncherProvider("epic") { Store = new TestStore("epic") };
+        var slow = new TestLauncherProvider("ea") { Store = new TestStore("ea", wait: release.Task) };
+        var partial = new List<IReadOnlyList<StoreProduct>>();
+        var products = await new LauncherStores(new LauncherRegistry([fast, slow])).SearchStore("game", onPartialResults: found =>
+        {
+            partial.Add(found);
+            release.SetResult();
+        }).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("epic", Assert.Single(Assert.Single(partial)).ProviderId);
+        Assert.Equal(["epic", "ea"], products.Select(product => product.ProviderId));
+    }
+
+    [Fact]
+    public async Task ResultsAreNeverInsertedAboveOnesAlreadyShown()
+    {
+        var release = new TaskCompletionSource();
+        var slow = new TestLauncherProvider("epic") { Store = new TestStore("epic", wait: release.Task) };
+        var fast = new TestLauncherProvider("ea") { Store = new TestStore("ea") };
+        var search = new LauncherStores(new LauncherRegistry([slow, fast])).SearchStore("game",
+            onPartialResults: _ => Assert.Fail("The first store has not answered yet."));
+        release.SetResult();
+        Assert.Equal(["epic", "ea"], (await search).Select(product => product.ProviderId));
+    }
+
+    [Fact]
     public async Task SearchCancellationRemainsCancellation()
     {
         var ea = new TestLauncherProvider("ea") { Store = new TestStore("ea") };
@@ -46,17 +74,18 @@ public sealed class LauncherStoreTests
         Assert.Empty(await stores.SearchStore("game"));
     }
 
-    private sealed class TestStore(string providerId, bool fails = false) : ILauncherStore
+    private sealed class TestStore(string providerId, bool fails = false, Task? wait = null) : ILauncherStore
     {
         public string DisplayName => providerId.ToUpperInvariant() + " Store";
         public Uri HomeUri => new($"https://{providerId}.example.test/");
         public Uri CreateSearchUri(string query) => new(HomeUri, "search?q=" + Uri.EscapeDataString(query));
         public Uri CreateProductUri(string productId) => new(HomeUri, "product/" + Uri.EscapeDataString(productId));
-        public Task<IReadOnlyList<StoreProduct>> SearchStore(string query, CancellationToken cancellationToken = default)
+        public async Task<IReadOnlyList<StoreProduct>> SearchStore(string query, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (fails) throw new HttpRequestException("Store unavailable");
-            return Task.FromResult<IReadOnlyList<StoreProduct>>([new(providerId, "Test Game", "123", null)]);
+            if (wait is not null) await wait;
+            return [new(providerId, "Test Game", "123", null)];
         }
         public int Cleared { get; private set; }
         public void ClearCache() => Cleared++;

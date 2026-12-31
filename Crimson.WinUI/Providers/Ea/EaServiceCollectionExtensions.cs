@@ -49,6 +49,7 @@ public static class EaServiceCollectionExtensions
             appName => provider.GetRequiredService<EaLibrary>().GetGameInfo(appName),
             appName => provider.GetRequiredService<EaLibrary>().IsRunning(appName), provider.GetRequiredService<ILogger>(),
             provider.GetRequiredService<IInstallPermissionChecker>()));
+        services.AddSingleton<EaStoreGames>();
         services.AddSingleton<EaLauncherProvider>();
         services.AddSingleton<ILauncherProvider>(provider =>
         {

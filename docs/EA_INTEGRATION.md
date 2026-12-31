@@ -49,7 +49,13 @@ come from its public Contentful proxy when a game page opens. Only trusted EA im
 destinations are accepted, and images use Crimson's shared disk cache. Metadata and
 screenshots are stored in the protected catalog, refreshed after 20 minutes, and
 retained offline. UI-language changes refresh localized metadata; pre-artwork caches
-are upgraded on the next library load. Public cross-store search is not implemented yet.
+are upgraded on the next library load.
+
+Store search covers the games EA's website sells in the user's region. The site has no search
+API or search page, so `EaStoreGames` loads its public list (`drop-api.ea.com/game/list`, about 200
+games) on the first search, keeps it in memory for six hours and matches titles locally. Entries
+without a price are left out: those are mobile and console games, and games EA no longer sells. The
+first search takes a few seconds; results from other stores are shown meanwhile.
 
 Downloadable Windows DiP offers (EA's current `DownloadInPlace` package type) support the
 operations below. Both manifest formats are read: `DiPManifest` 4.0, and the `game` format

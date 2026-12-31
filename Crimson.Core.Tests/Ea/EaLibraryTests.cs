@@ -168,7 +168,7 @@ public sealed class EaLibraryTests
         Assert.True(fetched > 0);
         await context.Catalog.GetDetailsAsync(EaTestContext.App);
         Assert.Equal(fetched, context.MediaRequests);
-        new EaStore(context.Catalog).ClearCache();
+        new EaStore(context.Catalog, new EaStoreGames(context.Api)).ClearCache();
         await context.Catalog.GetDetailsAsync(EaTestContext.App);
         Assert.True(context.MediaRequests > fetched);
     }

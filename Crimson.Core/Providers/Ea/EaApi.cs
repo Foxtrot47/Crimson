@@ -344,6 +344,17 @@ public sealed class EaApi(HttpClient http)
         return data.Clone();
     }
 
+    /// <summary>Reads a page of EA's website data, without the account.</summary>
+    internal async Task<JsonElement> GetPublicJsonAsync(string url, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        using var response = await SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode) throw new EaApiException(response.StatusCode);
+        using var json = await ReadJsonAsync(response, ct);
+        return json.RootElement.ValueKind == JsonValueKind.Object
+            ? json.RootElement.Clone() : throw new InvalidDataException("EA returned invalid website data.");
+    }
+
     internal async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);

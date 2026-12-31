@@ -26,7 +26,7 @@ use the same shared game pages and provider registry.
 | `ILauncherStore` | Public search results and provider-owned product/search URLs |
 | `IProviderContentPolicy` | Trusted artwork destinations for the shared Windows shortcut service |
 | `LauncherLibrary` | Merge connected accounts, isolate refresh failures and discard results from disconnected sessions |
-| `LauncherStores` | Search all available stores concurrently and retain each result's origin |
+| `LauncherStores` | Search all available stores concurrently, report the first stores' results while later ones are still searching and retain each result's origin |
 | `LauncherInstaller` | Combined queue/history presentation and commands routed to the owning installer |
 | `LauncherAuthentication` | Per-account connection state and sign-in requests; no application-wide login gate |
 
