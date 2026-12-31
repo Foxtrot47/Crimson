@@ -233,9 +233,23 @@ internal sealed class EaTestContext : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await Installer.DisposeAsync();
+        // A refresh still running would write its cache into the folder being deleted.
+        await Catalog.BackgroundRefresh.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         Http.Dispose();
         Cdn.Dispose();
-        Directory.Delete(Root, recursive: true);
+        // Windows can hold a folder for a moment after the program using it has exited.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                Directory.Delete(Root, recursive: true);
+                return;
+            }
+            catch (Exception error) when (attempt < 50 && error is IOException or UnauthorizedAccessException)
+            {
+                await Task.Delay(100);
+            }
+        }
     }
 
     internal sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) : HttpMessageHandler
