@@ -20,9 +20,9 @@
 | --- | --- |
 | Epic Games Store | Supported |
 | Ubisoft Connect | Supported |
-| EA app | Experimental; [setup and title compatibility](docs/EA_INTEGRATION.md) |
+| EA app | Experimental; [playable games](docs/EA_INTEGRATION.md#launch) |
 
-Connect any combination of accounts in **Settings → Accounts**. Their games appear together in one library. The official launchers, including EA Desktop, do not need to be installed or running.
+Connect any combination of accounts in **Settings → Accounts**. Their games appear together in one library. The official launchers are not required.
 
 ## Features
 
@@ -35,10 +35,6 @@ Connect any combination of accounts in **Settings → Accounts**. Their games ap
 - Portable builds update themselves from Settings, with checksum verification.
 
 Ubisoft has no public store search, so its games appear in library search only. See the [Ubisoft notes](docs/UBISOFT_INTEGRATION.md).
-
-EA adds native sign-in, an owned library, DiP installation and an embedded store. Standalone launch
-is set up for Battle for Neighborville, Medal of Honor: Pacific Assault, Battlefield 3's campaign, Battlefield 4, Battlefield: Bad Company 2, Unravel Two, and Need for Speed Payback and Rivals.
-Most other EA games can be tried, but are untested and can't sign in online. See the [EA notes](docs/EA_INTEGRATION.md).
 
 ## Screenshots
 
@@ -64,10 +60,7 @@ Some Ubisoft games need registry entries or prerequisites. Crimson shows the cha
 
 Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and Visual Studio 2022 with **.NET desktop development** and **Windows App SDK C# templates**.
 
-Windows builds embed EA's application credentials from a Git-ignored build input.
-Provision that input before building; see [EA build provisioning](docs/EA_INTEGRATION.md#build-provisioning).
-Without access to it, add `-p:EaClientCredentialsPath=..\Crimson.Tests\Ea\SyntheticClient.json` to the `dotnet build` command: everything except EA sign-in works.
-End users do not need this file or any EA Desktop installation.
+Builds need [EA's application credentials](docs/EA_INTEGRATION.md#build-provisioning). Without them, add `-p:EaClientCredentialsPath=..\Crimson.Tests\Ea\SyntheticClient.json` to `dotnet build`: everything except EA sign-in works.
 
 ```powershell
 dotnet restore Crimson.sln -r win-x64 -p:Platform=x64

@@ -5,9 +5,7 @@ search, installed-games navigation and downloads view. There is no global active
 store or launcher switch. A game or store result carries its provider identity;
 that identity determines which implementation handles it.
 
-Epic and Ubisoft Connect are production providers. [EA app](EA_INTEGRATION.md) is an
-experimental native provider with title-limited standalone launch support. All three
-use the same shared game pages and provider registry.
+Epic and Ubisoft Connect are production providers; [EA app](EA_INTEGRATION.md) is experimental.
 
 ## Boundaries
 
@@ -136,9 +134,7 @@ The design was checked against the public proof-of-concepts:
 - [EA-Desktop-RE](https://github.com/Foxtrot47/EA-Desktop-RE), inspected at
   `48af44054fcecc4afd1ccccc70beded1c9784041`: EA sign-in, entitlement/offer IDs,
   package/DiP installation, EA-issued licenses and managed LSX/helper supervision
-  belong in the EA provider. Crimson ports these paths to C# rather than invoking
-  Python. Application credentials are provisioned at build time and embedded in
-  Crimson; signing in never requires an EA Desktop installation or executable.
+  belong in the EA provider.
 - [Ubisoft-Connect-RE](https://github.com/Foxtrot47/Ubisoft-Connect-RE), inspected at
   `baebae37e9a7e981ddf7c99ed5fd5a6975ba9699`: password/2FA/remember-me sessions,
   product IDs, Demux ownership/download/cloud-save services, manifests/slices,
@@ -171,7 +167,5 @@ user-supplied settings; Ubisoft does not.
 The EA provider registers `EaAuthentication`, `EaCatalog`, `EaLibrary`, `EaInstallManager`,
 `EaCloudSaves`, `EaBattlelog`, `EaContentPolicy` and `EaFrontend`; `EaLauncherProvider`
 exposes its `EaStore`. `EaTitles` holds everything specific to one playable game. Its Windows
-adapter provides machine identity, signed Touchup execution, WebView2 and the independent
-`EADesktop.exe` session host. `Crimson.Core.Tests/Ea` uses synthetic accounts/packages and
-loopback SDK connections; it does not require EA credentials, proprietary executables or
-installed games.
+adapter provides machine identity, signed Touchup execution, WebView2 and the `EADesktop.exe`
+session host.

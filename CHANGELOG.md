@@ -4,22 +4,16 @@ Release notes are taken from the matching entry here, so every release needs one
 
 ## [Unreleased]
 
-- Connect an EA account on EA's own sign-in page; EA Desktop is not required. Owned base games join the combined library with EA's covers, descriptions and screenshots.
-- EA's in-game unlocks, trials, betas and internal test items stay out of the library. So do copies Crimson can't install: EA games delivered as a product key and Ubisoft games bound to Steam.
-- Ubisoft games that aren't open for download yet show **Coming soon** instead of an install button that fails.
-- Install, update, verify, repair, import, move and uninstall downloadable EA games, with parallel downloads, language selection, pause, resume and cancel.
-- Plants vs. Zombies: Battle for Neighborville, Medal of Honor: Pacific Assault, Battlefield 3 (campaign), Battlefield 4, Battlefield: Bad Company 2, Unravel Two, Need for Speed Payback and Need for Speed Rivals start from Crimson. Most other EA games can be played too, but they are untested: their game page says so, and they can't sign in online yet.
-- Join Battlefield 3 and 4 servers from the Battlelog website while Crimson is running. Installing Battlefield 3 also installs PunkBuster, which its servers require. EA's Battlefield 3 servers often fail joins; its game page warns about this, and Crimson tells you when it happens.
-- Install and remove owned Battlefield 4 expansions and operations, when installing the game or later under **Properties → DLC**.
-- Owned EA DLC that is part of the game's own download, such as the Battlefield 1 and Battlefield 3 expansions, is listed there as **Included**.
-- The **DLC** tab uses the dialog's full height, keeps **Apply** in view and asks about removals in a small popup.
-- EA cloud saves sync before launch and after exit, with a backup before any local save is replaced and a prompt when both sides changed.
-- The embedded EA store opens alongside the Epic and Ubisoft stores, and the search box finds the games EA sells in your region.
-- Ubisoft installs no longer fail at once when the connection to Ubisoft drops as they start. Like Epic and EA installs, they keep trying for about a minute.
-- A game no longer stays on **Playing** after you quit when it leaves another program running, such as Logitech's wheel software. The button also stays locked from the click until the game is up, instead of briefly offering **Play** again.
-- Uninstalling no longer fails when another program still has the emptied game folder open.
-- Cover art keeps its proportions instead of being stretched. Portrait covers fill the card; square and wide ones sit on a blurred background.
-- Library cards show install progress, and the Play button on installed games, without hovering. Games you own on several stores show which store each card is from, and games without cover art show their title. Right-click a game, or use the **⋯** button on an installed one, for **Play**, **Browse files**, **Create desktop shortcut**, **Properties** and **Uninstall**. Move between cards with the arrow keys.
+- EA support (experimental): connect an EA account to see, install, update and play your EA games, with cloud saves, the EA store and store search. EA Desktop is not required.
+- Plants vs. Zombies: Battle for Neighborville, Medal of Honor: Pacific Assault, Battlefield 3 (campaign), Battlefield 4, Battlefield: Bad Company 2, Unravel Two, Need for Speed Payback and Need for Speed Rivals are set up to start from Crimson. Most other EA games can be tried, but are untested and can't sign in online yet.
+- Join Battlefield 3 and 4 servers from the Battlelog website while Crimson is running. Battlefield 3 joins often fail because of a problem on EA's servers.
+- Install and remove Battlefield 4 expansions under **Properties → DLC**, which now has more room for the list.
+- Library cards show install progress and **Play** without hovering, and have a right-click menu and arrow key navigation. Games you own on several stores show which store each card is from.
+- Cover art keeps its proportions instead of being stretched.
+- Ubisoft games bound to Steam are hidden, and ones not open for download yet show **Coming soon**.
+- Ubisoft installs keep trying for about a minute when the connection drops.
+- Games no longer stay on **Playing** when they leave another program running.
+- Uninstalling no longer fails when another program has the game folder open.
 
 ## [1.1.1] - 2026-12-23
 
