@@ -5,9 +5,7 @@ search, installed-games navigation and downloads view. There is no global active
 store or launcher switch. A game or store result carries its provider identity;
 that identity determines which implementation handles it.
 
-Epic and Ubisoft Connect are production providers. EA is an integration target,
-not advertised as implemented. Its protocol code can land in a separate provider
-without changes to the shared game pages.
+Epic and Ubisoft Connect are production providers; [EA app](EA_INTEGRATION.md) is experimental.
 
 ## Boundaries
 
@@ -21,11 +19,12 @@ without changes to the shared game pages.
 | `ILauncherInstaller` | Supported actions, size estimates in bytes, queue/history, progress, cancellation and optional pause/shortcuts |
 | `IInstallLanguageSource` (optional, on the installer) | Install languages a game offers, the default selection, and sizes for a chosen set; `InstallItem.Languages` carries the choice on Install and on Repair (language change) |
 | `IInstallImportSource` (optional, on the installer) | Existing installations found on disk and validation of a folder the user picks before an `ActionType.Import` job is queued |
+| `IInstallAddonSource` (optional, on the installer) | Owned add-ons that install and uninstall as their own jobs, and their sizes; shows them in the install dialog and in Properties |
 | `ICloudSaveConflictSource` | A cloud-save engine that asks the user to resolve conflicts; the WinUI presenter binds every registered source. `CloudSaveConflict.AppName` is the qualified game ID |
 | `ILauncherStore` | Public search results and provider-owned product/search URLs |
 | `IProviderContentPolicy` | Trusted artwork destinations for the shared Windows shortcut service |
 | `LauncherLibrary` | Merge connected accounts, isolate refresh failures and discard results from disconnected sessions |
-| `LauncherStores` | Search all available stores concurrently and retain each result's origin |
+| `LauncherStores` | Search all available stores concurrently, report the first stores' results while later ones are still searching and retain each result's origin |
 | `LauncherInstaller` | Combined queue/history presentation and commands routed to the owning installer |
 | `LauncherAuthentication` | Per-account connection state and sign-in requests; no application-wide login gate |
 
@@ -133,19 +132,17 @@ qualified provider IDs fail instead of falling back to Epic.
 The design was checked against the public proof-of-concepts:
 
 - [EA-Desktop-RE](https://github.com/Foxtrot47/EA-Desktop-RE), inspected at
-  `72442d23c091d43991665c463203b8320e28111b`: EA sign-in, entitlement/offer IDs,
+  `48af44054fcecc4afd1ccccc70beded1c9784041`: EA sign-in, entitlement/offer IDs,
   package/DiP installation, EA-issued licenses and managed LSX/helper supervision
-  belong in the EA provider. Its Python/native dependencies and locally supplied
-  EA runtime files are provider prerequisites, not prerequisites of Crimson's
-  other accounts.
+  belong in the EA provider.
 - [Ubisoft-Connect-RE](https://github.com/Foxtrot47/Ubisoft-Connect-RE), inspected at
   `baebae37e9a7e981ddf7c99ed5fd5a6975ba9699`: password/2FA/remember-me sessions,
   product IDs, Demux ownership/download/cloud-save services, manifests/slices,
   named pipes and runtime supervision belong in the Ubisoft provider.
 
 Neither prototype's protocol formats, runtime supervision or sign-in requirements
-are approximated by fake Epic models. Registering both real implementations will
-add their games to the existing combined library automatically.
+are approximated by fake Epic models. Both registered implementations contribute
+games to the existing combined library automatically.
 
 ## Validation
 
@@ -166,3 +163,9 @@ publishes no public store search API, so only product links and free browsing ar
 cross-store search results.
 Frontends can implement `ILauncherConfigurationFrontend` when a provider genuinely needs
 user-supplied settings; Ubisoft does not.
+
+The EA provider registers `EaAuthentication`, `EaCatalog`, `EaLibrary`, `EaInstallManager`,
+`EaCloudSaves`, `EaBattlelog`, `EaContentPolicy` and `EaFrontend`; `EaLauncherProvider`
+exposes its `EaStore`. `EaTitles` holds everything specific to one playable game. Its Windows
+adapter provides machine identity, signed Touchup execution, WebView2 and the `EADesktop.exe`
+session host.

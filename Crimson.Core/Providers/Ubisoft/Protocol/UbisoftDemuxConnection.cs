@@ -22,6 +22,8 @@ public sealed class UbisoftDemuxException(UbisoftDemuxFailure reason, string mes
 {
     public UbisoftDemuxFailure Reason { get; } = reason;
     public bool AuthenticationFailed { get; } = authenticationFailed || reason is UbisoftDemuxFailure.Expired or UbisoftDemuxFailure.Banned;
+    /// <summary>Ubisoft did not answer; every other failure is a refusal.</summary>
+    public bool IsConnectionLost => !AuthenticationFailed && Reason is UbisoftDemuxFailure.Closed or UbisoftDemuxFailure.Timeout;
 }
 
 /// <summary>

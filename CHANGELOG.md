@@ -4,6 +4,17 @@ Release notes are taken from the matching entry here, so every release needs one
 
 ## [Unreleased]
 
+- EA support (experimental): connect an EA account to see, install, update and play your EA games, with cloud saves, the EA store and store search. EA Desktop is not required.
+- Plants vs. Zombies: Battle for Neighborville, Medal of Honor: Pacific Assault, Battlefield 3 (campaign), Battlefield 4, Battlefield: Bad Company 2, Unravel Two, Need for Speed Payback and Need for Speed Rivals are set up to start from Crimson. Most other EA games can be tried, but are untested and can't sign in online yet.
+- Join Battlefield 3 and 4 servers from the Battlelog website while Crimson is running. Battlefield 3 joins often fail because of a problem on EA's servers.
+- Install and remove Battlefield 4 expansions under **Properties → DLC**, which now has more room for the list.
+- Library cards show install progress and **Play** without hovering, and have a right-click menu and arrow key navigation. Games you own on several stores show which store each card is from.
+- Cover art keeps its proportions instead of being stretched.
+- Ubisoft games bound to Steam are hidden, and ones not open for download yet show **Coming soon**.
+- Ubisoft installs keep trying for about a minute when the connection drops.
+- Games no longer stay on **Playing** when they leave another program running.
+- Uninstalling no longer fails when another program has the game folder open.
+
 ## [1.1.1] - 2026-12-23
 
 - Ubisoft sign-in is Crimson's own email, password and authenticator form again, because signing in through Ubisoft's web page stopped working. The embedded Ubisoft Store no longer opens signed in; sign in on the store page itself.

@@ -16,6 +16,7 @@ using Crimson.Core;
 using Crimson.Models;
 using Crimson.Providers.Ubisoft.Protocol;
 using Microsoft.Win32.SafeHandles;
+using Polly;
 using Serilog;
 
 namespace Crimson.Providers.Ubisoft;
@@ -69,42 +70,36 @@ internal sealed class UbisoftDemuxContentSource : IUbisoftContentSource
 }
 
 /// <summary>
-/// Opens its source lazily and reopens it when the connection drops or the ownership token expires, so a
-/// multi-hour download survives the service closing an idle socket. A refusal is never retried.
+/// Opens its source lazily and reopens it when the connection drops, so an install survives a short outage and a
+/// multi-hour download the service closing an idle socket. A refusal is never retried.
 /// </summary>
-internal sealed class UbisoftReconnectingSource(UbisoftContentConnector connector, uint productId) : IUbisoftContentSource
+internal sealed class UbisoftReconnectingSource(UbisoftContentConnector connector, uint productId, TimeSpan? retryDelay = null)
+    : IUbisoftContentSource
 {
-    private const int Attempts = 3;
+    private readonly ResiliencePipeline _retry = ConnectionRetry.Create(IsConnectionFailure, retryDelay);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private IUbisoftContentSource? _current;
     private bool _disposed;
 
     public TimeSpan UrlLifetime => _current?.UrlLifetime ?? TimeSpan.FromHours(1);
 
-    public async Task<IReadOnlyList<IReadOnlyList<string>>> GetUrlsAsync(IReadOnlyList<string> relativePaths,
-        CancellationToken ct)
-    {
-        for (var attempt = 1; ; attempt++)
+    public Task<IReadOnlyList<IReadOnlyList<string>>> GetUrlsAsync(IReadOnlyList<string> relativePaths,
+        CancellationToken ct) => _retry.ExecuteAsync(async token =>
         {
-            var source = await CurrentAsync(ct);
+            var source = await CurrentAsync(token);
             try
             {
-                return await source.GetUrlsAsync(relativePaths, ct);
+                return await source.GetUrlsAsync(relativePaths, token);
             }
-            catch (Exception error) when (attempt < Attempts && !ct.IsCancellationRequested && IsConnectionFailure(error))
+            catch (Exception error) when (!token.IsCancellationRequested && IsConnectionFailure(error))
             {
                 await DropAsync(source);
-                await Task.Delay(TimeSpan.FromSeconds(attempt), ct);
+                throw;
             }
-        }
-    }
+        }, ct).AsTask();
 
-    private static bool IsConnectionFailure(Exception error) => error switch
-    {
-        UbisoftDemuxException demux => demux.Reason is not UbisoftDemuxFailure.Banned,
-        IOException or TimeoutException or System.Net.Sockets.SocketException or ObjectDisposedException => true,
-        _ => false
-    };
+    private static bool IsConnectionFailure(Exception error) => error is UbisoftDemuxException { IsConnectionLost: true } or
+        IOException or TimeoutException or System.Net.Sockets.SocketException or ObjectDisposedException;
 
     private async Task<IUbisoftContentSource> CurrentAsync(CancellationToken ct)
     {
@@ -142,49 +137,6 @@ internal sealed class UbisoftReconnectingSource(UbisoftContentConnector connecto
         }
         finally { _gate.Release(); }
         if (current is not null) await current.DisposeAsync();
-    }
-}
-
-/// <summary>Stops workers between slices while paused; in-flight slices finish.</summary>
-internal sealed class UbisoftPauseGate
-{
-    private readonly object _sync = new();
-    private TaskCompletionSource _open = CreateOpen();
-
-    internal bool IsPaused { get; private set; }
-
-    internal void Pause()
-    {
-        lock (_sync)
-        {
-            if (IsPaused) return;
-            IsPaused = true;
-            _open = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        }
-    }
-
-    internal void Resume()
-    {
-        lock (_sync)
-        {
-            if (!IsPaused) return;
-            IsPaused = false;
-            _open.TrySetResult();
-        }
-    }
-
-    internal Task WaitAsync(CancellationToken ct)
-    {
-        Task open;
-        lock (_sync) open = _open.Task;
-        return open.IsCompleted ? Task.CompletedTask : open.WaitAsync(ct);
-    }
-
-    private static TaskCompletionSource CreateOpen()
-    {
-        var source = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        source.SetResult();
-        return source;
     }
 }
 
@@ -333,7 +285,7 @@ internal sealed class UbisoftDownloadEngine(
     IUbisoftCdn cdn,
     UbisoftCompression compression,
     bool isCompressed,
-    UbisoftPauseGate pause,
+    PauseGate pause,
     ILogger log)
 {
     internal const int SignBatch = 64;
@@ -778,7 +730,7 @@ internal static class UbisoftFileVerifier
     /// whose SHA-1 differs. <paramref name="hashed"/> receives each file's size once checked.
     /// </summary>
     internal static async Task<IReadOnlyList<UbisoftManifestFile>> FindDamagedAsync(string root,
-        IReadOnlyList<UbisoftManifestFile> files, Action<long> hashed, UbisoftPauseGate pause, CancellationToken ct)
+        IReadOnlyList<UbisoftManifestFile> files, Action<long> hashed, PauseGate pause, CancellationToken ct)
     {
         var damaged = new ConcurrentBag<UbisoftManifestFile>();
         await Parallel.ForEachAsync(files, new ParallelOptions { MaxDegreeOfParallelism = Parallelism, CancellationToken = ct },

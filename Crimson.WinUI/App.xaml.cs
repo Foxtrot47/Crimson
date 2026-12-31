@@ -7,6 +7,7 @@ using System.Threading;
 using System;
 using Crimson.Core;
 using Crimson.Providers.Epic;
+using Crimson.Providers.Ea;
 using Crimson.Providers.Ubisoft;
 using Crimson.Providers;
 using Crimson.Repository;
@@ -162,6 +163,7 @@ namespace Crimson
                     provider.GetRequiredService<UpdateGate>().GetBlock));
                 services.AddEpicLauncher();
                 services.AddUbisoftLauncher(GetAppDataPath());
+                services.AddEaLauncher(GetAppDataPath());
                 services.AddSingleton<LauncherRegistry>(provider => new LauncherRegistry(
                     provider.GetServices<ILauncherProvider>()));
                 services.AddSingleton<LauncherFrontendRegistry>();

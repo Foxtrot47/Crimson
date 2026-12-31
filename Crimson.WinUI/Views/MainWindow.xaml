@@ -48,7 +48,6 @@
             Canvas.ZIndex="1"
             PlaceholderText="{x:Bind strings:UiStrings.SearchYourLibrary}"
             QuerySubmitted="GlobalSearchBox_QuerySubmitted"
-            SuggestionChosen="GlobalSearchBox_SuggestionChosen"
             TextChanged="GlobalSearchBox_TextChanged">
             <AutoSuggestBox.QueryIcon>
                 <SymbolIcon Symbol="Find" />

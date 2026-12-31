@@ -134,8 +134,20 @@
                                         Height="28"
                                         IsActive="True"
                                         Visibility="{x:Bind ViewModel.HasCoverImage, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    <!-- Blurred copy behind cover art that is not portrait. -->
+                                    <Grid x:Name="CoverImageBackdrop" Visibility="Collapsed">
+                                        <Image
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            AutomationProperties.AccessibilityView="Raw"
+                                            Source="{x:Bind CoverImage.Source, Mode=OneWay}"
+                                            Stretch="UniformToFill" />
+                                        <Border Background="{StaticResource CoverBlurBrush}" />
+                                    </Grid>
                                     <Image
                                         x:Name="CoverImage"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
                                         AutomationProperties.Name="{x:Bind strings:UiStrings.GameCoverArtwork}"
                                         ImageFailed="CoverImageFailed"
                                         ImageOpened="CoverImageOpened"
@@ -146,6 +158,16 @@
                                             <ScalarTransition Duration="0:0:0.25" />
                                         </Image.OpacityTransition>
                                     </Image>
+                                    <!-- Title logo that EA draws, over a tint, on cover art which has no title of its own. -->
+                                    <Border Background="{StaticResource CoverTitleTintBrush}" IsHitTestVisible="False" Visibility="{x:Bind utils:CoverArtwork.VisibleWhenSet(ViewModel.CoverLogoUrl), Mode=OneWay}" />
+                                    <Image
+                                        Margin="16"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.AccessibilityView="Raw"
+                                        IsHitTestVisible="False"
+                                        Source="{x:Bind ViewModel.CoverLogoUrl, Mode=OneWay, Converter={StaticResource ImageUrlConverter}}"
+                                        Stretch="Uniform" />
                                 </Grid>
                             </Border>
 
@@ -265,6 +287,12 @@
                                         </Button>
                                     </StackPanel>
 
+                                    <TextBlock
+                                        Foreground="#BFFFFFFF"
+                                        Text="{x:Bind ViewModel.LaunchNotice, Mode=OneWay}"
+                                        TextWrapping="Wrap"
+                                        Visibility="{x:Bind ViewModel.HasLaunchNotice, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+
                                     <Grid ColumnSpacing="24">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
@@ -316,6 +344,13 @@
                         </Grid>
                     </Grid>
                 </Border>
+
+                <InfoBar
+                    IsClosable="False"
+                    IsOpen="True"
+                    Message="{x:Bind ViewModel.ServiceNotice, Mode=OneWay}"
+                    Severity="Warning"
+                    Visibility="{x:Bind ViewModel.HasServiceNotice, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
 
                 <StackPanel
                     Spacing="12"
@@ -486,66 +521,69 @@
             </StackPanel>
         </ScrollViewer>
 
-        <ContentDialog
-            x:Name="ScreenshotDialog"
-            MaxWidth="1200"
-            Padding="0"
-            Background="Black"
-            Opened="ScreenshotDialogOpened">
-            <ContentDialog.Resources>
-                <x:Double x:Key="ContentDialogMaxWidth">1200</x:Double>
-                <x:Double x:Key="ContentDialogMaxHeight">900</x:Double>
-                <Thickness x:Key="ContentDialogPadding">0</Thickness>
-            </ContentDialog.Resources>
-            <Grid
-                x:Name="ScreenshotViewer"
+        <!-- An open dialog follows the middle of its container, so this one must not grow with the page while artwork and details load. -->
+        <Grid VerticalAlignment="Top">
+            <ContentDialog
+                x:Name="ScreenshotDialog"
+                MaxWidth="1200"
+                Padding="0"
                 Background="Black"
-                KeyDown="ScreenshotDialogKeyDown">
-                <ProgressRing
-                    x:Name="ExpandedScreenshotLoadingRing"
-                    Width="44"
-                    Height="44"
-                    IsActive="False" />
-                <TextBlock
-                    x:Name="ExpandedScreenshotErrorText"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    Foreground="White"
-                    Style="{ThemeResource BodyStrongTextBlockStyle}"
-                    Text="{x:Bind strings:UiStrings.ScreenshotCouldNotBeLoaded}"
-                    Visibility="Collapsed" />
-                <Image
-                    x:Name="ExpandedScreenshotImage"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Stretch"
-                    ImageFailed="ExpandedScreenshotImageFailed"
-                    ImageOpened="ExpandedScreenshotImageOpened"
-                    Opacity="0"
-                    Stretch="Uniform">
-                    <Image.OpacityTransition>
-                        <ScalarTransition Duration="0:0:0.25" />
-                    </Image.OpacityTransition>
-                </Image>
-                <Button
-                    x:Name="ScreenshotCloseButton"
-                    Width="52"
-                    Height="52"
-                    Margin="12"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Top"
-                    Canvas.ZIndex="10"
-                    AutomationProperties.Name="{x:Bind strings:UiStrings.CloseScreenshot}"
-                    Background="#F2FFFFFF"
-                    BorderBrush="#33000000"
-                    BorderThickness="1"
-                    Click="CloseScreenshotClicked"
-                    Foreground="Black">
-                    <FontIcon FontSize="20" Glyph="&#xE711;" />
-                </Button>
-            </Grid>
-        </ContentDialog>
+                Opened="ScreenshotDialogOpened">
+                <ContentDialog.Resources>
+                    <x:Double x:Key="ContentDialogMaxWidth">1200</x:Double>
+                    <x:Double x:Key="ContentDialogMaxHeight">900</x:Double>
+                    <Thickness x:Key="ContentDialogPadding">0</Thickness>
+                </ContentDialog.Resources>
+                <Grid
+                    x:Name="ScreenshotViewer"
+                    Background="Black"
+                    KeyDown="ScreenshotDialogKeyDown">
+                    <ProgressRing
+                        x:Name="ExpandedScreenshotLoadingRing"
+                        Width="44"
+                        Height="44"
+                        IsActive="False" />
+                    <TextBlock
+                        x:Name="ExpandedScreenshotErrorText"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Foreground="White"
+                        Style="{ThemeResource BodyStrongTextBlockStyle}"
+                        Text="{x:Bind strings:UiStrings.ScreenshotCouldNotBeLoaded}"
+                        Visibility="Collapsed" />
+                    <Image
+                        x:Name="ExpandedScreenshotImage"
+                        HorizontalAlignment="Stretch"
+                        VerticalAlignment="Stretch"
+                        ImageFailed="ExpandedScreenshotImageFailed"
+                        ImageOpened="ExpandedScreenshotImageOpened"
+                        Opacity="0"
+                        Stretch="Uniform">
+                        <Image.OpacityTransition>
+                            <ScalarTransition Duration="0:0:0.25" />
+                        </Image.OpacityTransition>
+                    </Image>
+                    <Button
+                        x:Name="ScreenshotCloseButton"
+                        Width="52"
+                        Height="52"
+                        Margin="12"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        Canvas.ZIndex="10"
+                        AutomationProperties.Name="{x:Bind strings:UiStrings.CloseScreenshot}"
+                        Background="#F2FFFFFF"
+                        BorderBrush="#33000000"
+                        BorderThickness="1"
+                        Click="CloseScreenshotClicked"
+                        Foreground="Black">
+                        <FontIcon FontSize="20" Glyph="&#xE711;" />
+                    </Button>
+                </Grid>
+            </ContentDialog>
 
-        <controls:AppInstallDialog x:Name="InstallDialog" />
-        <controls:GameManageDialog x:Name="ManageDialog" />
+            <controls:AppInstallDialog x:Name="InstallDialog" />
+            <controls:GameManageDialog x:Name="ManageDialog" />
+        </Grid>
     </Grid>
 </Page>

@@ -95,6 +95,9 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
     private string? _coverImageUrl;
 
     [ObservableProperty]
+    private string? _coverLogoUrl;
+
+    [ObservableProperty]
     private bool _hasCoverImage;
 
     [ObservableProperty]
@@ -117,6 +120,18 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
 
     [ObservableProperty]
     private string _gameDescription = string.Empty;
+
+    [ObservableProperty]
+    private string _launchNotice = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasLaunchNotice;
+
+    [ObservableProperty]
+    private string _serviceNotice = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasServiceNotice;
 
     [ObservableProperty]
     private bool _hasGameDescription;
@@ -192,6 +207,7 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
         _ = CacheGameArtworkAsync(Game, generation, accountGeneration);
         _installer.OperationError += HandleActionNotice;
         _libraryManager.GameStatusUpdated += CheckGameStatus;
+        _libraryManager.LaunchingChanged += HandleLaunchingChanged;
         _installer.OperationUpdated += HandleOperationUpdated;
         if (_cloudSaves is not null)
         {
@@ -216,18 +232,21 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
         if (_artworkCache is null) return;
         var coverUrl = CoverImageUrl;
         var heroUrl = HeroImageUrl;
+        var logoUrl = CoverLogoUrl;
 
         try
         {
             var images = await Task.WhenAll(
                 _artworkCache.GetImageUriAsync(coverUrl),
-                _artworkCache.GetImageUriAsync(heroUrl));
+                _artworkCache.GetImageUriAsync(heroUrl),
+                _artworkCache.GetImageUriAsync(logoUrl));
             _uiDispatcher.TryEnqueue(() =>
             {
                 if (generation != Volatile.Read(ref _navigationGeneration) ||
                     accountGeneration != _libraryManager.AccountGeneration || !ReferenceEquals(Game, game)) return;
                 CoverImageUrl = images[0];
                 HeroImageUrl = images[1];
+                CoverLogoUrl = images[2];
             });
         }
         catch (Exception ex)
@@ -254,6 +273,7 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
         _noticeGeneration++;
         _installer.OperationError -= HandleActionNotice;
         _libraryManager.GameStatusUpdated -= CheckGameStatus;
+        _libraryManager.LaunchingChanged -= HandleLaunchingChanged;
         _installer.OperationUpdated -= HandleOperationUpdated;
         if (_cloudSaves is not null)
             _cloudSaves.SyncStatusChanged -= HandleCloudSyncStatusChanged;
@@ -282,6 +302,12 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
             RefreshActionState();
         });
     }
+
+    private void HandleLaunchingChanged(string appName) =>
+        _uiDispatcher.TryEnqueue(() =>
+        {
+            if (Game?.AppName == appName) RefreshActionState();
+        });
 
     private void CancelStoreDetailsRequest()
     {
@@ -369,13 +395,14 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
     }
 
     /// <summary>
-    /// While the game's process tree is running the primary action is locked behind a
-    /// "Playing" status, so a second launch cannot race the exit-triggered save upload.
+    /// While the game starts or runs the primary action is locked behind a "Playing" status, so
+    /// a second launch cannot race the first one or the exit-triggered save upload.
     /// Games that allow multiple instances keep an enabled Play button.
     /// </summary>
     private void ApplyRunningState()
     {
-        if (!_isGameRunning || Game is null || _details?.AllowsMultipleInstances(Game.AppName) == true) return;
+        if (Game is null || !_isGameRunning && !_libraryManager.IsLaunching(Game.AppName) ||
+            _details?.AllowsMultipleInstances(Game.AppName) == true) return;
         // A post-exit sync keeps the game marked as running; the sync label wins.
         if (_cloudSyncStatus != CloudSaveSyncStatus.Idle) return;
 
@@ -542,6 +569,7 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
         var details = _details?.GetGameDetails(game.AppName);
         CoverImageUrl = details?.CoverImageUrl ?? game.CoverImageUrl;
         HasCoverImage = !string.IsNullOrWhiteSpace(CoverImageUrl);
+        CoverLogoUrl = details?.LogoImageUrl ?? game.LogoImageUrl;
         HeroImageUrl = details?.LandscapeImageUrl ?? game.LandscapeImageUrl;
         HasHeroImage = !string.IsNullOrWhiteSpace(HeroImageUrl);
         Screenshots = [];
@@ -555,6 +583,10 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
         WindowsRequirements = [];
         HasWindowsRequirements = false;
         IsStoreDetailsUnavailable = false;
+        LaunchNotice = details?.LaunchNotice ?? string.Empty;
+        HasLaunchNotice = LaunchNotice.Length > 0;
+        ServiceNotice = details?.ServiceNotice ?? string.Empty;
+        HasServiceNotice = ServiceNotice.Length > 0;
         ApplyDescription(details?.Description, game.AppTitle);
         ApplyLocalGameDetails(details);
     }
@@ -666,7 +698,12 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
         // A store that no longer publishes a download cannot be helped by an import either.
         IsImportVisible = PrimaryAction == GamePrimaryAction.Install && Game?.CanInstall != false;
         IsImportEnabled = IsImportVisible;
-        GameStatusText = GetGameStatusLabel(installState);
+        GameStatusText = PrimaryAction switch
+        {
+            GamePrimaryAction.Install when Game?.IsComingSoon == true => UiStrings.ComingSoon,
+            GamePrimaryAction.Play when Game?.CanLaunch == false => UiStrings.Installed,
+            _ => GetGameStatusLabel(installState)
+        };
     }
 
     internal static string GetGameStatusLabel(InstallState? installState) => installState switch
@@ -813,8 +850,9 @@ public partial class GameInfoViewModel : ObservableObject, INavigationAware
         try
         {
             var currentPath = game.LocalAppState.InstallPath;
-            // The installation keeps its folder name in the new parent.
-            var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(currentPath));
+            // Without a name from the store, the installation keeps its folder name in the new parent.
+            var folderName = game.StoreFolderName is { } storeName ? InstallPathPolicy.GetDirectoryName(storeName)
+                : Path.GetFileName(Path.TrimEndingDirectorySeparator(currentPath));
             var destPath = Path.Combine(folderPath,
                 string.IsNullOrEmpty(folderName) ? InstallPathPolicy.GetDirectoryName(game.AppTitle) : folderName);
             _installer.AddToQueue(new InstallItem(game.AppName, ActionType.Move, currentPath)

@@ -426,6 +426,35 @@ public sealed class LauncherProviderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task PlayStaysLockedFromTheClickUntilTheGameRunsOrFails(bool starts)
+    {
+        var provider = new TestLauncherProvider("ea");
+        var game = provider.Games.Add("123");
+        provider.Games.PendingLaunch = new TaskCompletionSource<bool>();
+        var registry = new LauncherRegistry([provider]);
+        var vm = new GameInfoViewModel(NullLogger<GameInfoViewModel>.Instance,
+            new LauncherInstaller(registry), new LauncherLibrary(registry), registry, new ImmediateUiDispatcher());
+        await vm.OnNavigatedTo(game.AppName);
+
+        var launch = vm.PrimaryActionCommand.ExecuteAsync(null);
+        Assert.False(vm.IsPrimaryActionEnabled);
+        provider.Games.PublishSync(CloudSaveSyncStatus.Checking);
+        Assert.Equal(UiStrings.CheckingCloudSaves, vm.PrimaryActionButtonText);
+        provider.Games.PublishSync(CloudSaveSyncStatus.Idle);
+        // The save check is over but the game is not up yet.
+        Assert.Equal(UiStrings.Playing, vm.PrimaryActionButtonText);
+        Assert.False(vm.IsPrimaryActionEnabled);
+
+        if (starts) provider.Games.PublishRunning(true);
+        provider.Games.PendingLaunch.SetResult(starts);
+        await launch;
+        Assert.Equal(!starts, vm.IsPrimaryActionEnabled);
+        vm.OnNavigatedFrom();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task LanguageChangesQueueOnlyWhenTheProviderSupportsThem(bool supported)
     {
         var provider = new TestLauncherProvider("ubisoft");

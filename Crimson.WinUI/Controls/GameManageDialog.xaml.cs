@@ -7,11 +7,11 @@ using System.Threading.Tasks;
 using Crimson.Core;
 using Crimson.Models;
 using Crimson.Providers;
-using Crimson.Providers.Epic;
 using Crimson.ViewModels;
 using Crimson.Utils;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Serilog;
 
@@ -22,6 +22,7 @@ public sealed partial class GameManageDialog : UserControl
     private readonly IFolderLauncher _folderLauncher;
     private readonly IGameShortcutManager _shortcutManager;
     private bool _isOpen;
+    private bool _startWithUninstall;
     private Uri? _requestedStoreUri;
     private CancellationTokenSource? _dialogCancellation;
 
@@ -37,8 +38,8 @@ public sealed partial class GameManageDialog : UserControl
     public GameManageDialog()
     {
         Dlcs = new GameDlcViewModel(
-            App.GetService<EpicLibraryManager>(),
-            App.GetService<EpicInstallManager>(),
+            App.GetService<LauncherLibrary>(),
+            App.GetService<LauncherInstaller>(),
             App.GetService<IUiDispatcher>());
         InitializeComponent();
         _folderLauncher = App.GetService<IFolderLauncher>();
@@ -51,22 +52,22 @@ public sealed partial class GameManageDialog : UserControl
         GameInfoViewModel viewModel,
         XamlRoot xamlRoot,
         double availableWidth,
-        double availableHeight)
+        double availableHeight,
+        bool startWithUninstall = false)
     {
         if (_isOpen || viewModel.Game is null) return null;
 
+        _startWithUninstall = startWithUninstall;
         ViewModel = viewModel;
         using var cancellation = new CancellationTokenSource();
         _dialogCancellation = cancellation;
         var appName = viewModel.Game.AppName;
-        // Separate DLC install jobs are Epic-only; other stores bundle add-ons into the main manifest.
-        var isEpic = GameId.Parse(appName).ProviderId == EpicLauncherProvider.ProviderId;
+        var supportsAddons = App.GetService<LauncherInstaller>().SupportsAddons(appName);
         ResetDialog();
-        ConfigureActions(appName, isEpic);
+        ConfigureActions(appName, supportsAddons);
         InstalledSizeText.Text = UiStrings.LoadingEllipsis;
-        var installedGame = isEpic ? App.GetService<EpicLibraryManager>().GetGameInfo(GameId.Parse(appName).LocalId) : null;
         var loading = Task.WhenAll(
-            installedGame is null ? Task.CompletedTask : Dlcs.LoadAsync(installedGame, cancellation.Token),
+            supportsAddons ? Dlcs.LoadAsync(viewModel.Game, cancellation.Token) : Task.CompletedTask,
             LoadInstalledSizeAsync(appName, cancellation.Token),
             LoadLanguagesAsync(appName, cancellation));
         Uri? storeUri = null;
@@ -110,14 +111,14 @@ public sealed partial class GameManageDialog : UserControl
         }
     }
 
-    private void ConfigureActions(string appName, bool isEpic)
+    private void ConfigureActions(string appName, bool supportsAddons)
     {
         var installer = App.GetService<LauncherInstaller>();
         static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
         VerifyRepairButton.Visibility = Show(installer.Supports(appName, ActionType.Repair));
         MoveButton.Visibility = Show(installer.Supports(appName, ActionType.Move));
         UninstallSection.Visibility = Show(installer.Supports(appName, ActionType.Uninstall));
-        DlcSectionItem.Visibility = Show(isEpic);
+        DlcSectionItem.Visibility = Show(supportsAddons);
         InstalledSizeLabel.Visibility = Visibility.Visible;
         InstalledSizeText.Visibility = Visibility.Visible;
         LanguagesSectionItem.Visibility = Visibility.Collapsed;
@@ -157,6 +158,7 @@ public sealed partial class GameManageDialog : UserControl
     public void Close()
     {
         _dialogCancellation?.Cancel();
+        DlcConfirmation.Hide();
         if (_isOpen)
             ManageContentDialog.Hide();
     }
@@ -170,7 +172,6 @@ public sealed partial class GameManageDialog : UserControl
         InstalledFilesPanel.Visibility = Visibility.Collapsed;
         DlcPanel.Visibility = Visibility.Collapsed;
         LanguagesPanel.Visibility = Visibility.Collapsed;
-        CancelDlcConfirmation();
         UninstallAction.Visibility = Visibility.Visible;
         UninstallConfirmation.Visibility = Visibility.Collapsed;
         ShortcutProgressRing.IsActive = false;
@@ -179,8 +180,16 @@ public sealed partial class GameManageDialog : UserControl
         CreateShortcutButton.IsEnabled = true;
     }
 
-    private void ManageContentDialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args) =>
+    private void ManageContentDialogOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
+    {
+        if (_startWithUninstall && UninstallSection.Visibility == Visibility.Visible)
+        {
+            SectionList.SelectedItem = InstalledFilesSectionItem;
+            RequestUninstall();
+            return;
+        }
         SectionList.Focus(FocusState.Programmatic);
+    }
 
     private void SectionSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -192,7 +201,6 @@ public sealed partial class GameManageDialog : UserControl
         DlcPanel.Visibility = section == "Dlc" ? Visibility.Visible : Visibility.Collapsed;
         LanguagesPanel.Visibility = section == "Languages" ? Visibility.Visible : Visibility.Collapsed;
         CancelUninstallConfirmation();
-        CancelDlcConfirmation();
     }
 
     private void CloseButtonClicked(object sender, RoutedEventArgs e) => Close();
@@ -201,9 +209,7 @@ public sealed partial class GameManageDialog : UserControl
     {
         if (e.Key != Windows.System.VirtualKey.Escape) return;
 
-        if (DlcConfirmation.Visibility == Visibility.Visible)
-            CancelDlcConfirmation();
-        else if (UninstallConfirmation.Visibility == Visibility.Visible)
+        if (UninstallConfirmation.Visibility == Visibility.Visible)
             CancelUninstallConfirmation();
         else
             Close();
@@ -295,7 +301,9 @@ public sealed partial class GameManageDialog : UserControl
             await ViewModel.MoveGameCommand.ExecuteAsync(null);
     }
 
-    private void RequestUninstallClicked(object sender, RoutedEventArgs e)
+    private void RequestUninstallClicked(object sender, RoutedEventArgs e) => RequestUninstall();
+
+    private void RequestUninstall()
     {
         UninstallAction.Visibility = Visibility.Collapsed;
         UninstallConfirmation.Visibility = Visibility.Visible;
@@ -331,11 +339,7 @@ public sealed partial class GameManageDialog : UserControl
             if (plan.Count == 0) return;
             if (plan.Any(item => item.Action == Crimson.Models.ActionType.Uninstall))
             {
-                DlcList.IsEnabled = false;
-                DlcSearch.IsEnabled = false;
-                Dlcs.IsConfirmingRemoval = true;
-                DlcConfirmation.Visibility = Visibility.Visible;
-                CancelDlcButton.Focus(FocusState.Programmatic);
+                FlyoutBase.ShowAttachedFlyout(DlcApplyButton);
                 return;
             }
             QueueDlcChanges();
@@ -346,7 +350,11 @@ public sealed partial class GameManageDialog : UserControl
         }
     }
 
-    private void ConfirmDlcClicked(object sender, RoutedEventArgs e) => QueueDlcChanges();
+    private void ConfirmDlcClicked(object sender, RoutedEventArgs e)
+    {
+        DlcConfirmation.Hide();
+        QueueDlcChanges();
+    }
 
     private void QueueDlcChanges()
     {
@@ -372,15 +380,7 @@ public sealed partial class GameManageDialog : UserControl
                 UiStrings.DLCChangesCouldNotBeQueued, UiStrings.ReopenPropertiesAndTryAgain, false));
     }
 
-    private void CancelDlcClicked(object sender, RoutedEventArgs e) => CancelDlcConfirmation();
-
-    private void CancelDlcConfirmation()
-    {
-        DlcList.IsEnabled = true;
-        DlcSearch.IsEnabled = true;
-        Dlcs.IsConfirmingRemoval = false;
-        DlcConfirmation.Visibility = Visibility.Collapsed;
-    }
+    private void CancelDlcClicked(object sender, RoutedEventArgs e) => DlcConfirmation.Hide();
 
     private void ClearActionError()
     {

@@ -109,6 +109,87 @@ public sealed class LibraryPrimaryActionTests : IDisposable
     }
 
     [Fact]
+    public async Task UnopenedGameSaysComingSoonInsteadOfOfferingInstall()
+    {
+        var provider = new TestLauncherProvider("ubisoft");
+        provider.Games.Games.Add(new LauncherGame
+        {
+            Id = new GameId("ubisoft", "4865"), AppTitle = "Test Server", CanInstall = false, IsComingSoon = true
+        });
+        var registry = new LauncherRegistry([provider]);
+        var model = new LibraryViewModel(_logger, new LauncherInstaller(registry), new LauncherLibrary(registry), registry,
+            new ImmediateDispatcher());
+        _models.Add(model);
+        await model.OnNavigatedTo(null!);
+
+        var card = Assert.Single(model.GamesList);
+        Assert.True(card.IsComingSoon);
+        Assert.False(card.HasPrimaryAction);
+    }
+
+    [Theory]
+    [InlineData(InstallState.NotInstalled, false)]
+    [InlineData(InstallState.Installed, true)]
+    [InlineData(InstallState.NeedUpdate, true)]
+    [InlineData(InstallState.Broken, true)]
+    [InlineData(InstallState.Playing, false)]
+    public async Task OnlyIdleInstalledGamesCanBeManaged(InstallState state, bool expected)
+    {
+        _fixture.BaseGame.LocalAppState!.InstallStatus = state;
+        var model = Model();
+        await model.OnNavigatedTo(null!);
+
+        Assert.Equal(expected, Assert.Single(model.GamesList, item => item.Name == "epic:base").CanManage);
+    }
+
+    [Fact]
+    public async Task RunningOperationBlocksManaging()
+    {
+        _fixture.SetCurrent("base");
+        var model = Model();
+        await model.OnNavigatedTo(null!);
+
+        Assert.False(Assert.Single(model.GamesList, item => item.Name == "epic:base").CanManage);
+    }
+
+    [Fact]
+    public void ProgressTextIsEmptyWhileTheAmountIsUnknown()
+    {
+        var card = new LibraryItem { OperationProgress = 42 };
+        Assert.Contains("42", card.OperationProgressText);
+
+        var changed = new List<string?>();
+        card.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        card.IsOperationIndeterminate = true;
+        Assert.Equal(string.Empty, card.OperationProgressText);
+        Assert.Contains(nameof(LibraryItem.OperationProgressText), changed);
+    }
+
+    [Fact]
+    public async Task OnlyTitlesOwnedOnSeveralStoresNameTheirStore()
+    {
+        var epic = new TestLauncherProvider("epic");
+        var ubisoft = new TestLauncherProvider("ubisoft");
+        Add(epic, "1", "Assassins Creed Syndicate");
+        Add(epic, "2", "Abzu");
+        Add(ubisoft, "1", "Assassin's Creed® Syndicate");
+        // Two editions on one store carry the same logo, so it would not tell them apart.
+        Add(ubisoft, "2", "Trackmania");
+        Add(ubisoft, "3", "Trackmania™");
+        var registry = new LauncherRegistry([epic, ubisoft]);
+        var model = new LibraryViewModel(_logger, new LauncherInstaller(registry), new LauncherLibrary(registry), registry,
+            new ImmediateDispatcher());
+        _models.Add(model);
+        await model.OnNavigatedTo(null!);
+
+        Assert.Equal(["epic:1", "ubisoft:1"],
+            model.GamesList.Where(item => item.IsOwnedOnSeveralStores).Select(item => item.Name).Order());
+
+        static void Add(TestLauncherProvider provider, string id, string title) =>
+            provider.Games.Games.Add(new LauncherGame { Id = new GameId(provider.Id, id), AppTitle = title });
+    }
+
+    [Fact]
     public async Task MissingInstallDialogHandlerReportsThePreparationFailure()
     {
         var errors = new List<OperationSnapshot>();

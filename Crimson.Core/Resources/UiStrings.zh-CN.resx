@@ -493,6 +493,10 @@
   <data name="Minimum" xml:space="preserve">
     <value>最低配置</value>
   </data>
+  <data name="MoreOptions" xml:space="preserve">
+    <value>更多选项</value>
+    <comment>Used by: Crimson.WinUI/Views/LibraryPage.xaml @AutomationProperties.Name</comment>
+  </data>
   <data name="Move" xml:space="preserve">
     <value>移动</value>
   </data>
@@ -513,6 +517,9 @@
   </data>
   <data name="NextScreenshots" xml:space="preserve">
     <value>下一张截图</value>
+  </data>
+  <data name="Included" xml:space="preserve">
+    <value>已包含</value>
   </data>
   <data name="NoDLCAvailable" xml:space="preserve">
     <value>无可用 DLC。</value>
@@ -546,6 +553,9 @@
   </data>
   <data name="NoTransferActivityRecorded" xml:space="preserve">
     <value>无传输活动记录</value>
+  </data>
+  <data name="ComingSoon" xml:space="preserve">
+    <value>即将推出</value>
   </data>
   <data name="NotInstalled" xml:space="preserve">
     <value>未安装</value>
@@ -624,6 +634,10 @@
   </data>
   <data name="ProgressPercentFormat" xml:space="preserve">
     <value>{0}%</value>
+  </data>
+  <data name="Properties" xml:space="preserve">
+    <value>属性</value>
+    <comment>Used by: Crimson.WinUI/Views/LibraryPage.xaml.cs</comment>
   </data>
   <data name="Publisher" xml:space="preserve">
     <value>发行商</value>
@@ -1333,5 +1347,99 @@
   </data>
   <data name="UpdateDownloadedFormat" xml:space="preserve">
     <value>Crimson {0} 已下载，将在下次重启 Crimson 时安装。</value>
+  </data>
+  <data name="EaLaunchNotSupported" xml:space="preserve">
+    <value>Crimson 尚不支持启动此游戏。</value>
+    <comment>EA launch compatibility.</comment>
+  </data>
+  <data name="EaLaunchUntested" xml:space="preserve">
+    <value>Crimson 尚未对此游戏进行测试。游戏可能无法启动或无法联网。</value>
+    <comment>EA launch compatibility.</comment>
+  </data>
+  <data name="EaGameRunning" xml:space="preserve">
+    <value>有 EA 游戏仍在运行。</value>
+  </data>
+  <data name="EaCloseGameAndRetry" xml:space="preserve">
+    <value>请关闭该游戏，然后重试。</value>
+  </data>
+  <data name="EaCloseRunningClients" xml:space="preserve">
+    <value>启动此游戏之前，请关闭 EA app、Origin 和所有正在运行的 EA 游戏。</value>
+    <comment>EA launch conflict.</comment>
+  </data>
+  <data name="EaLaunchFailed" xml:space="preserve">
+    <value>EA 无法启动此游戏。请检查账号、修复安装后重试。</value>
+    <comment>EA launch failure.</comment>
+  </data>
+  <data name="EaElevationRequired" xml:space="preserve">
+    <value>EA 游戏注册和必需组件需要管理员批准。请修复游戏以重新运行安装设置。</value>
+    <comment>EA setup elevation.</comment>
+  </data>
+  <data name="EaAddonCleanupRequired" xml:space="preserve">
+    <value>EA 卸载程序需要管理员批准才能移除此附加内容。</value>
+    <comment>EA add-on uninstaller elevation.</comment>
+  </data>
+  <data name="EaCleanupRequired" xml:space="preserve">
+    <value>EA 卸载程序需要管理员批准，并会删除整个游戏文件夹。</value>
+    <comment>EA uninstaller elevation.</comment>
+  </data>
+  <data name="EaSetupFailed" xml:space="preserve">
+    <value>EA 安装设置程序失败。游戏文件已就位，不会重新下载。</value>
+    <comment>EA setup failure.</comment>
+  </data>
+  <data name="EaUnlockRequired" xml:space="preserve">
+    <value>EA 安装程序锁定了此游戏的部分文件。更改或删除这些文件需要管理员批准。</value>
+    <comment>EA locked setup files.</comment>
+  </data>
+  <data name="EaNoLongerOffersThisGameForDownload" xml:space="preserve">
+    <value>EA 已不再提供此游戏的下载。</value>
+    <comment>EA install: offer withdrawn from download.</comment>
+  </data>
+  <data name="EaFolderNotEmpty" xml:space="preserve">
+    <value>请为新的 EA 游戏安装选择一个空文件夹，或导入现有游戏。</value>
+    <comment>EA nonempty install folder.</comment>
+  </data>
+  <data name="EaFileConflictFormat" xml:space="preserve">
+    <value>EA 无法替换“{0}”，因为该文件不由 Crimson 管理。</value>
+    <comment>EA update collision. {0} is a relative file path.</comment>
+  </data>
+  <data name="EaResolveFileConflict" xml:space="preserve">
+    <value>请备份并移走冲突的文件，然后重试。</value>
+    <comment>EA update file conflict recovery.</comment>
+  </data>
+  <data name="EaMoveSameVolume" xml:space="preserve">
+    <value>EA 游戏安装目前只能在同一驱动器内移动。</value>
+    <comment>EA same-volume move.</comment>
+  </data>
+  <data name="EaSignInFailed" xml:space="preserve">
+    <value>无法完成 EA 登录。请检查网络连接后重试。</value>
+    <comment>EA sign-in failure.</comment>
+  </data>
+  <data name="EaStoreUnavailable" xml:space="preserve">
+    <value>无法加载 EA 商店。</value>
+    <comment>EA store error.</comment>
+  </data>
+  <data name="EaReconnectAccount" xml:space="preserve">
+    <value>请重新连接你的 EA 帐户，然后启动游戏。</value>
+    <comment>EA launch account error.</comment>
+  </data>
+  <data name="EaMultiplayerUnreliable" xml:space="preserve">
+    <value>由于 EA 服务器问题，多人游戏可能无法使用。</value>
+    <comment>EA multiplayer warning.</comment>
+  </data>
+  <data name="EaServerDidNotRespond" xml:space="preserve">
+    <value>服务器没有响应，游戏已关闭。这是 EA 服务器的问题。请重新加入或选择其他服务器。</value>
+    <comment>EA server join failure.</comment>
+  </data>
+  <data name="EaServiceUnreachable" xml:space="preserve">
+    <value>无法连接 EA。请检查网络连接后重试。</value>
+    <comment>EA launch network error.</comment>
+  </data>
+  <data name="EaLicenseUnavailable" xml:space="preserve">
+    <value>EA 未提供此游戏的许可证。请确认你的 EA 帐户拥有此游戏，然后重试。</value>
+    <comment>EA launch license error.</comment>
+  </data>
+  <data name="EaLaunchAccessDenied" xml:space="preserve">
+    <value>Windows 拒绝访问启动此游戏所需的文件。请检查文件夹权限后重试。</value>
+    <comment>EA launch permission error.</comment>
   </data>
 </root>

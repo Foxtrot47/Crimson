@@ -14,10 +14,10 @@ namespace Crimson.Providers.Epic;
 
 internal sealed partial class EpicStorePopupWindow : Window
 {
-    private static readonly HashSet<EpicStorePopupWindow> OpenWindows = [];
+    private static readonly HashSet<EpicStorePopupWindow> s_openWindows = [];
 
     /// <summary>A reasonable size for a checkout/sign-in popup that doesn't specify its own dimensions.</summary>
-    private static readonly SizeInt32 DefaultSize = new(480, 760);
+    private static readonly SizeInt32 s_defaultSize = new(480, 760);
 
     private readonly CoreWebView2Environment _environment;
     private readonly Func<string, Task<bool>> _handleLauncherRequest;
@@ -47,7 +47,7 @@ internal sealed partial class EpicStorePopupWindow : Window
 
     public static void CloseAll()
     {
-        foreach (var window in new List<EpicStorePopupWindow>(OpenWindows))
+        foreach (var window in new List<EpicStorePopupWindow>(s_openWindows))
             window.Close();
     }
 
@@ -59,7 +59,7 @@ internal sealed partial class EpicStorePopupWindow : Window
         CoreWebView2WindowFeatures? features = null)
     {
         var window = new EpicStorePopupWindow(environment, log, handleLauncherRequest, observeNavigation);
-        OpenWindows.Add(window);
+        s_openWindows.Add(window);
         window.Resize(features);
         window.Activate();
 
@@ -90,7 +90,7 @@ internal sealed partial class EpicStorePopupWindow : Window
         var appWindow = AppWindow;
         appWindow.Resize(features is { HasSize: true } f
             ? new SizeInt32((int)f.Width, (int)f.Height)
-            : DefaultSize);
+            : s_defaultSize);
         if (features is { HasPosition: true } p)
             appWindow.Move(new PointInt32((int)p.Left, (int)p.Top));
     }
@@ -154,6 +154,6 @@ internal sealed partial class EpicStorePopupWindow : Window
         }
 
         _webView.Close();
-        OpenWindows.Remove(this);
+        s_openWindows.Remove(this);
     }
 }

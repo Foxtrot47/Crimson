@@ -31,6 +31,8 @@ $packageName = 'Foxtrot47.CrimsonLauncher'
 $displayName = 'Crimson Launcher'
 $temporaryDirectory = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
 $pfxPath = Join-Path $temporaryDirectory ('Crimson-signing-' + [guid]::NewGuid().ToString('N') + '.pfx')
+$eaClientTemporaryPath = Join-Path $temporaryDirectory ('Crimson-ea-client-' + [guid]::NewGuid().ToString('N') + '.json')
+$eaClientPath = $null
 $originalManifest = [IO.File]::ReadAllBytes($manifestPath)
 $signingThumbprint = $null
 $importedCertificateThumbprints = @()
@@ -65,8 +67,11 @@ function Find-WindowsSdkTool {
 }
 
 function Clear-ProjectOutput {
-  if (Get-Process -Name 'Crimson' -ErrorAction SilentlyContinue) {
-    throw 'Close Crimson before building release packages. No running process was stopped.'
+  # Crimson's EA session host runs as EADesktop.exe from the same folder until the game ends.
+  $sessionHost = Get-Process -Name 'EADesktop' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith("$repo\", [StringComparison]::OrdinalIgnoreCase) }
+  if ($sessionHost -or (Get-Process -Name 'Crimson' -ErrorAction SilentlyContinue)) {
+    throw 'Close Crimson and any EA game it started before building release packages. No running process was stopped.'
   }
   Remove-Item (Join-Path $repo 'Crimson.WinUI\bin'), (Join-Path $repo 'Crimson.WinUI\obj') -Recurse -Force -ErrorAction SilentlyContinue
 }
@@ -88,6 +93,65 @@ function Assert-ReleaseInputs {
     throw "MSIX version '$MsixVersion' does not correspond to product version '$Version'."
   }
   Assert-SourceVersions
+  Initialize-EaClientCredentials
+}
+
+# EA application credentials are a private build input embedded into Crimson.dll. They come from
+# EA_CLIENT_CREDENTIALS_JSON (CI secret), an explicit EaClientCredentialsPath, or the ignored
+# .local\ea-client.json written by import-ea-client.ps1. The value is never printed.
+function Assert-EaClientJson {
+  param([Parameter(Mandatory)][string]$Json)
+
+  try { $client = $Json | ConvertFrom-Json -AsHashtable }
+  catch { throw 'EA application credentials are not valid JSON.' }
+  $keys = @($client['productionPcSignKeys'])
+  if ($client['schema'] -ne 1 -or $keys.Count -lt 1 -or
+      $client['clientSecret'] -isnot [string] -or [string]::IsNullOrWhiteSpace($client['clientSecret'])) {
+    throw 'EA application credentials do not match schema 1 (productionPcSignKeys, clientSecret).'
+  }
+  foreach ($key in $keys) {
+    $bytes = $null
+    try { $bytes = [Convert]::FromBase64String($key) } catch { }
+    if ($null -eq $bytes -or $bytes.Length -ne 32) { throw 'EA application credentials contain an invalid signing key.' }
+  }
+  if ($client.ContainsKey('licenseKey')) {
+    $bytes = $null
+    try { $bytes = [Convert]::FromBase64String($client['licenseKey']) } catch { }
+    if ($null -eq $bytes -or $bytes.Length -ne 16) { throw 'EA application credentials contain an invalid license key.' }
+  }
+}
+
+function Initialize-EaClientCredentials {
+  if (-not [string]::IsNullOrWhiteSpace($env:EA_CLIENT_CREDENTIALS_JSON)) {
+    Assert-EaClientJson $env:EA_CLIENT_CREDENTIALS_JSON
+    [IO.File]::WriteAllText($eaClientTemporaryPath, $env:EA_CLIENT_CREDENTIALS_JSON, [Text.UTF8Encoding]::new($false))
+    $script:eaClientPath = $eaClientTemporaryPath
+  }
+  else {
+    $candidate = if ($env:EaClientCredentialsPath) { $env:EaClientCredentialsPath } else { Join-Path $repo '.local\ea-client.json' }
+    if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+      throw 'EA application credentials are missing. Set EA_CLIENT_CREDENTIALS_JSON or provision .local\ea-client.json with scripts\import-ea-client.ps1.'
+    }
+    Assert-EaClientJson ([IO.File]::ReadAllText($candidate))
+    $script:eaClientPath = (Resolve-Path -LiteralPath $candidate).Path
+  }
+}
+
+function Assert-EaSessionHost {
+  param([Parameter(Mandatory)][string]$Directory)
+
+  $sessionHost = Join-Path $Directory 'EADesktop.exe'
+  if (-not (Test-Path $sessionHost -PathType Leaf)) { throw "Release output is missing the EA session host EADesktop.exe: $Directory" }
+  # An apphost embeds the UTF-8 name of the assembly it runs.
+  if (-not [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($sessionHost)).Contains("Crimson.dll`0", [StringComparison]::Ordinal)) {
+    throw "EADesktop.exe is not an apphost for Crimson.dll: $Directory"
+  }
+  if ((Get-Item $sessionHost).VersionInfo.FileDescription -cne 'Crimson EA Launch Helper') {
+    throw "EADesktop.exe does not identify itself as Crimson's EA launch helper: $Directory"
+  }
+  if (Get-ChildItem $Directory -Recurse -Filter 'ea-client*.json' -File) {
+    throw "Release output contains a loose EA credential input: $Directory"
+  }
 }
 
 function Assert-SourceVersions {
@@ -239,6 +303,7 @@ function Publish-PortableAsset {
     '--self-contained', 'true',
     "-p:Version=$Version", "-p:InformationalVersion=$Version",
     '-p:PublishReadyToRun=true',
+    "-p:EaClientCredentialsPath=$eaClientPath",
     '-o', (Join-Path $staging 'unpackaged'),
     '--nologo', '-v', 'minimal'
   )
@@ -246,6 +311,7 @@ function Publish-PortableAsset {
   $portableExe = Join-Path $staging 'unpackaged\Crimson.exe'
   if (-not (Test-Path $portableExe)) { throw 'Portable publish did not produce Crimson.exe.' }
   Assert-LicenseFile (Join-Path $staging 'unpackaged')
+  Assert-EaSessionHost (Join-Path $staging 'unpackaged')
   Remove-BloatFromDirectory (Join-Path $staging 'unpackaged')
   Compress-Archive `
     -Path (Join-Path $staging 'unpackaged\*') `
@@ -347,6 +413,7 @@ function Build-SignedAsset {
     "-p:PackageCertificateThumbprint=$signingThumbprint",
     "-p:AppxPackageDir=$signedOutput/",
     "-p:AppxPackageVersion=$MsixVersion", "-p:Version=$Version",
+    "-p:EaClientCredentialsPath=$eaClientPath",
     '--nologo', '-v', 'minimal'
   )
 
@@ -381,6 +448,7 @@ function Assert-PackageIdentity {
   if (Test-Path $Destination) { throw 'Package verification output already exists.' }
   Invoke-Checked $MakeAppx @('unpack', '/p', $PackagePath, '/d', $Destination, '/o')
   Assert-LicenseFile $Destination
+  Assert-EaSessionHost $Destination
   [xml]$packageManifest = Get-Content (Join-Path $Destination 'AppxManifest.xml') -Raw
   $identity = $packageManifest.Package.Identity
   if ($identity.Name -cne $packageName) {
@@ -421,6 +489,7 @@ function Build-StoreAsset {
     '-p:UapAppxPackageBuildMode=StoreUpload',
     "-p:AppxPackageDir=$storeOutput/",
     "-p:AppxPackageVersion=$MsixVersion", "-p:Version=$Version",
+    "-p:EaClientCredentialsPath=$eaClientPath",
     '--nologo', '-v', 'minimal'
   )
 
@@ -477,6 +546,7 @@ function Write-ReleaseChecksums {
 function Restore-ReleaseEnvironment {
   [IO.File]::WriteAllBytes($manifestPath, $originalManifest)
   Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+  Remove-Item $eaClientTemporaryPath -Force -ErrorAction SilentlyContinue
 
   if ($removeTrustedRootCertificate -and $trustedRootThumbprint) {
     & certutil.exe -user -delstore Root $trustedRootThumbprint | Out-Null

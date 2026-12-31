@@ -77,6 +77,45 @@ public sealed class UbisoftInstallerTests : IDisposable
         Assert.False(File.Exists(Path.Combine(GameRoot, ".Crimson", "ubisoft-progress.json")));
     }
 
+    [Theory]
+    [InlineData(UbisoftDemuxFailure.Closed, false, ConnectionRetry.Retries + 1)]
+    [InlineData(UbisoftDemuxFailure.Timeout, false, ConnectionRetry.Retries + 1)]
+    [InlineData(UbisoftDemuxFailure.Rejected, false, 1)]
+    [InlineData(UbisoftDemuxFailure.Expired, true, 1)]
+    [InlineData(UbisoftDemuxFailure.Banned, true, 1)]
+    public async Task Only_a_lost_connection_is_retried_when_the_first_one_fails(UbisoftDemuxFailure reason, bool signIn, int expected)
+    {
+        var connections = 0;
+        await using var source = new UbisoftReconnectingSource((_, _) =>
+        {
+            connections++;
+            throw new UbisoftDemuxException(reason, "synthetic", authenticationFailed: signIn);
+        }, Product, TimeSpan.Zero);
+
+        await Assert.ThrowsAsync<UbisoftDemuxException>(() => source.GetUrlsAsync(["a"], CancellationToken.None));
+
+        Assert.Equal(expected, connections);
+    }
+
+    [Fact]
+    public async Task A_source_opens_once_the_connection_is_back_and_stops_waiting_when_cancelled()
+    {
+        var connections = 0;
+        await using var source = new UbisoftReconnectingSource((_, _) => ++connections <= ConnectionRetry.Retries
+            ? throw new UbisoftDemuxException(UbisoftDemuxFailure.Closed, "synthetic")
+            : Task.FromResult<IUbisoftContentSource>(_source), Product, TimeSpan.Zero);
+        Assert.Single(await source.GetUrlsAsync(["a"], CancellationToken.None));
+
+        using var cancellation = new CancellationTokenSource();
+        await using var offline = new UbisoftReconnectingSource((_, _) =>
+        {
+            cancellation.CancelAfter(TimeSpan.FromMilliseconds(50));
+            throw new UbisoftDemuxException(UbisoftDemuxFailure.Closed, "synthetic");
+        }, Product, TimeSpan.FromMinutes(10));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            offline.GetUrlsAsync(["a"], cancellation.Token).WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
     [Fact]
     public async Task Install_into_a_folder_with_foreign_content_is_refused_and_touches_nothing()
     {

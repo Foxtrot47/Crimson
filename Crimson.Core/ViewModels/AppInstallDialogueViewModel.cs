@@ -12,7 +12,6 @@ using CommunityToolkit.Mvvm.Input;
 using Crimson.Core;
 using Crimson.Models;
 using Crimson.Providers;
-using Crimson.Providers.Epic;
 using Crimson.Utils;
 using Serilog;
 
@@ -28,6 +27,7 @@ public partial class AppInstallDialogViewModel : ObservableObject
     private readonly SettingsManager? _settingsManager;
 
     private string _gameAppName;
+    private string? _storeFolderName;
     private InitializationState _initialization = new();
 
     private sealed class InitializationState(CancellationToken cancellationToken = default)
@@ -147,9 +147,10 @@ public partial class AppInstallDialogViewModel : ObservableObject
             // Derived from the app name; the dialog's OneWay bindings read it before any game is set.
             OnPropertyChanged(nameof(SupportsShortcuts));
             GameTitle = gameInfo.AppTitle;
+            _storeFolderName = gameInfo.StoreFolderName;
             GameImageUrl = SelectImageUrl(gameInfo);
             InstallLocation = Path.Combine(_settingsManager?.DefaultInstallLocation ?? _storageService.DefaultInstallPath,
-                SuggestedFolderName(gameInfo.AppTitle));
+                SuggestedFolderName());
 
             var dlcs = LoadDlcOptions(gameInfo);
 
@@ -194,9 +195,9 @@ public partial class AppInstallDialogViewModel : ObservableObject
     private List<LauncherGame> LoadDlcOptions(LauncherGame gameInfo)
     {
         ClearDlcOptions();
-        // Only Epic installs add-ons as separate jobs; other stores (Ubisoft) gate add-on content by
-        // ownership inside the base game's own download, so their add-ons are never offered here.
-        var dlcs = gameInfo.Id.ProviderId == EpicLauncherProvider.ProviderId
+        // Some stores (Ubisoft) gate add-on content by ownership inside the base game's own download,
+        // so their add-ons are never offered here.
+        var dlcs = _installManager.SupportsAddons(gameInfo.AppName)
             ? _libraryManager.GetDlcsForGame(gameInfo.AppName)
             : [];
         HasDlcs = dlcs.Count > 0;
@@ -396,7 +397,7 @@ public partial class AppInstallDialogViewModel : ObservableObject
         IsCurrentInitialization(generation) &&
         driveRequest == Volatile.Read(ref generation.DriveRequest);
 
-    private static string SuggestedFolderName(string title) => InstallPathPolicy.GetDirectoryName(title);
+    private string SuggestedFolderName() => InstallPathPolicy.GetDirectoryName(_storeFolderName ?? GameTitle);
 
     public void InvalidateInitialization()
     {
@@ -414,7 +415,7 @@ public partial class AppInstallDialogViewModel : ObservableObject
             var newPath = await FolderPickerRequested.Invoke();
             if (!string.IsNullOrEmpty(newPath) && IsCurrentInitialization(generation))
             {
-                InstallLocation = Path.Combine(newPath, SuggestedFolderName(GameTitle));
+                InstallLocation = Path.Combine(newPath, SuggestedFolderName());
                 await UpdateDriveSpace(InstallLocation, generation);
             }
         }

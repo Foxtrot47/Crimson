@@ -77,7 +77,7 @@
                         </Style>
                     </ListView.ItemContainerStyle>
                     <ListViewItem Content="{x:Bind strings:UiStrings.General}" Tag="General" />
-                    <ListViewItem Content="{x:Bind strings:UiStrings.InstalledFiles}" Tag="InstalledFiles" />
+                    <ListViewItem x:Name="InstalledFilesSectionItem" Content="{x:Bind strings:UiStrings.InstalledFiles}" Tag="InstalledFiles" />
                     <ListViewItem x:Name="DlcSectionItem" Content="{x:Bind strings:UiStrings.DLC}" Tag="Dlc" />
                     <ListViewItem x:Name="LanguagesSectionItem" Content="{x:Bind strings:UiStrings.InstallLanguages}" Tag="Languages" Visibility="Collapsed" />
                 </ListView>
@@ -303,106 +303,6 @@
                             </Border>
                         </StackPanel>
 
-                        <StackPanel x:Name="DlcPanel" Spacing="20" Visibility="Collapsed">
-                            <TextBlock Margin="0,0,44,0" Style="{ThemeResource TitleTextBlockStyle}" Text="{x:Bind strings:UiStrings.DLC}" />
-                            <StackPanel Spacing="12">
-                                <Grid ColumnSpacing="12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Button
-                                        Content="{x:Bind strings:UiStrings.ViewInStore}"
-                                        IsEnabled="{x:Bind CanViewStore, Mode=OneTime}"
-                                        Click="ViewInStoreClicked" />
-                                    <TextBox
-                                        x:Name="DlcSearch"
-                                        Grid.Column="1"
-                                        PlaceholderText="{x:Bind strings:UiStrings.SearchDLC}"
-                                        AutomationProperties.Name="{x:Bind strings:UiStrings.SearchDLC}"
-                                        Text="{x:Bind Dlcs.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                                </Grid>
-                                <Grid Padding="12,0" ColumnSpacing="12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="44" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="72" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind strings:UiStrings.Install}" />
-                                    <TextBlock Grid.Column="1" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind strings:UiStrings.Name}" />
-                                    <TextBlock Grid.Column="2" HorizontalAlignment="Right" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind strings:UiStrings.Size}" />
-                                </Grid>
-                                <ListView
-                                    x:Name="DlcList"
-                                    MaxHeight="340"
-                                    Padding="0"
-                                    ItemsSource="{x:Bind Dlcs.Items, Mode=OneWay}"
-                                    SelectionMode="None">
-                                    <ListView.ItemContainerStyle>
-                                        <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
-                                            <Setter Property="Padding" Value="12,8" />
-                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                        </Style>
-                                    </ListView.ItemContainerStyle>
-                                    <ListView.ItemTemplate>
-                                        <DataTemplate x:DataType="viewModels:GameDlcItem">
-                                            <Grid ColumnSpacing="12">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="44" />
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="72" />
-                                                </Grid.ColumnDefinitions>
-                                                <CheckBox
-                                                    VerticalAlignment="Center"
-                                                    MinWidth="0"
-                                                    AutomationProperties.Name="{x:Bind InstallLabel}"
-                                                    IsChecked="{x:Bind IsSelected, Mode=TwoWay}"
-                                                    IsEnabled="{x:Bind CanEdit, Mode=OneWay}" />
-                                                <Grid Grid.Column="1" ColumnSpacing="10">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="56" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <Border Height="36" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" CornerRadius="3">
-                                                        <Grid>
-                                                            <FontIcon FontSize="18" Glyph="&#xE7FC;" Opacity="0.5" />
-                                                            <Image Source="{x:Bind ImageUrl, Converter={StaticResource ImageUrlConverter}}" Stretch="UniformToFill" AutomationProperties.Name="{x:Bind strings:UiStrings.DLCArtwork}" />
-                                                        </Grid>
-                                                    </Border>
-                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{x:Bind Title}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                                                </Grid>
-                                                <TextBlock Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Text="{x:Bind SizeText, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ListView.ItemTemplate>
-                                </ListView>
-                                <TextBlock
-                                    Text="{x:Bind Dlcs.EmptyMessage, Mode=OneWay}"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Visibility="{x:Bind Dlcs.IsEmpty, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
-                            </StackPanel>
-                            <TextBlock
-                                Text="{x:Bind Dlcs.BlockedMessage, Mode=OneWay}"
-                                TextWrapping="Wrap"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Visibility="{x:Bind Dlcs.IsBlocked, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
-                            <Button
-                                x:Name="DlcApplyButton"
-                                HorizontalAlignment="Right"
-                                Content="{x:Bind strings:UiStrings.Apply}"
-                                IsEnabled="{x:Bind Dlcs.CanApply, Mode=OneWay}"
-                                Visibility="{x:Bind Dlcs.ShowApply, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
-                                Click="ApplyDlcClicked" />
-                            <StackPanel x:Name="DlcConfirmation" Spacing="12" Visibility="Collapsed">
-                                <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="{x:Bind strings:UiStrings.ApplyDLCRemovals}" />
-                                <TextBlock Text="{x:Bind strings:UiStrings.FilesSharedWithTheGameOrOtherInstalledContentWillBeKept}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
-                                    <Button x:Name="CancelDlcButton" Content="{x:Bind strings:UiStrings.Cancel}" Click="CancelDlcClicked" />
-                                    <Button Content="{x:Bind strings:UiStrings.ApplyChanges}" Click="ConfirmDlcClicked" />
-                                </StackPanel>
-                            </StackPanel>
-                        </StackPanel>
-
                         <StackPanel x:Name="LanguagesPanel" Spacing="20" Visibility="Collapsed">
                             <TextBlock Margin="0,0,44,0" Style="{ThemeResource TitleTextBlockStyle}" Text="{x:Bind strings:UiStrings.InstallLanguages}" TextWrapping="Wrap" />
                             <TextBlock
@@ -431,6 +331,121 @@
                     </Grid>
                 </ScrollViewer>
 
+                <!-- Outside the scroller: the list scrolls by itself and Apply stays at the bottom. -->
+                <Grid x:Name="DlcPanel" Grid.Row="1" Padding="28" RowSpacing="12" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Margin="0,0,44,8" Style="{ThemeResource TitleTextBlockStyle}" Text="{x:Bind strings:UiStrings.DLC}" />
+                    <Grid Grid.Row="1" ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button
+                            Content="{x:Bind strings:UiStrings.ViewInStore}"
+                            IsEnabled="{x:Bind CanViewStore, Mode=OneTime}"
+                            Click="ViewInStoreClicked" />
+                        <TextBox
+                            Grid.Column="1"
+                            PlaceholderText="{x:Bind strings:UiStrings.SearchDLC}"
+                            AutomationProperties.Name="{x:Bind strings:UiStrings.SearchDLC}"
+                            Text="{x:Bind Dlcs.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    </Grid>
+                    <Grid Grid.Row="2" Padding="12,0" ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="44" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="72" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind strings:UiStrings.Install}" />
+                        <TextBlock Grid.Column="1" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind strings:UiStrings.Name}" />
+                        <TextBlock Grid.Column="2" HorizontalAlignment="Right" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind strings:UiStrings.Size}" />
+                    </Grid>
+                    <ListView
+                        Grid.Row="3"
+                        Padding="0"
+                        ItemsSource="{x:Bind Dlcs.Items, Mode=OneWay}"
+                        SelectionMode="None">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                                <Setter Property="Padding" Value="12,8" />
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="viewModels:GameDlcItem">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="44" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="72" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox
+                                        VerticalAlignment="Center"
+                                        MinWidth="0"
+                                        AutomationProperties.Name="{x:Bind InstallLabel}"
+                                        IsChecked="{x:Bind IsSelected, Mode=TwoWay}"
+                                        IsEnabled="{x:Bind CanEdit, Mode=OneWay}" />
+                                    <Grid Grid.Column="1" ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="56" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Height="36" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" CornerRadius="3">
+                                            <Grid>
+                                                <FontIcon FontSize="18" Glyph="&#xE7FC;" Opacity="0.5" />
+                                                <Image Source="{x:Bind ImageUrl, Converter={StaticResource ImageUrlConverter}}" Stretch="UniformToFill" AutomationProperties.Name="{x:Bind strings:UiStrings.DLCArtwork}" />
+                                            </Grid>
+                                        </Border>
+                                        <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{x:Bind Title}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                    </Grid>
+                                    <TextBlock Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Text="{x:Bind SizeText, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <TextBlock
+                        Grid.Row="3"
+                        Text="{x:Bind Dlcs.EmptyMessage, Mode=OneWay}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Visibility="{x:Bind Dlcs.IsEmpty, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    <Grid Grid.Row="4" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Text="{x:Bind Dlcs.BlockedMessage, Mode=OneWay}"
+                            TextWrapping="Wrap"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Visibility="{x:Bind Dlcs.IsBlocked, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                        <Button
+                            x:Name="DlcApplyButton"
+                            Grid.Column="1"
+                            Content="{x:Bind strings:UiStrings.Apply}"
+                            IsEnabled="{x:Bind Dlcs.CanApply, Mode=OneWay}"
+                            Click="ApplyDlcClicked">
+                            <FlyoutBase.AttachedFlyout>
+                                <Flyout x:Name="DlcConfirmation" Placement="TopEdgeAlignedRight">
+                                    <StackPanel MaxWidth="320" Spacing="12">
+                                        <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="{x:Bind strings:UiStrings.ApplyDLCRemovals}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{x:Bind strings:UiStrings.FilesSharedWithTheGameOrOtherInstalledContentWillBeKept}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                                            <Button Content="{x:Bind strings:UiStrings.Cancel}" Click="CancelDlcClicked" />
+                                            <Button Content="{x:Bind strings:UiStrings.ApplyChanges}" Click="ConfirmDlcClicked" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Flyout>
+                            </FlyoutBase.AttachedFlyout>
+                        </Button>
+                    </Grid>
+                </Grid>
             </Grid>
 
             <Button

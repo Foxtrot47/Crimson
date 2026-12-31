@@ -493,6 +493,10 @@
   <data name="Minimum" xml:space="preserve">
     <value>必要動作環境</value>
   </data>
+  <data name="MoreOptions" xml:space="preserve">
+    <value>その他のオプション</value>
+    <comment>Used by: Crimson.WinUI/Views/LibraryPage.xaml @AutomationProperties.Name</comment>
+  </data>
   <data name="Move" xml:space="preserve">
     <value>移動</value>
   </data>
@@ -513,6 +517,9 @@
   </data>
   <data name="NextScreenshots" xml:space="preserve">
     <value>次のスクリーンショット</value>
+  </data>
+  <data name="Included" xml:space="preserve">
+    <value>同梱</value>
   </data>
   <data name="NoDLCAvailable" xml:space="preserve">
     <value>利用可能な DLC はありません。</value>
@@ -546,6 +553,9 @@
   </data>
   <data name="NoTransferActivityRecorded" xml:space="preserve">
     <value>転送アクティビティは記録されていません</value>
+  </data>
+  <data name="ComingSoon" xml:space="preserve">
+    <value>近日公開</value>
   </data>
   <data name="NotInstalled" xml:space="preserve">
     <value>未インストール</value>
@@ -624,6 +634,10 @@
   </data>
   <data name="ProgressPercentFormat" xml:space="preserve">
     <value>{0}%</value>
+  </data>
+  <data name="Properties" xml:space="preserve">
+    <value>プロパティ</value>
+    <comment>Used by: Crimson.WinUI/Views/LibraryPage.xaml.cs</comment>
   </data>
   <data name="Publisher" xml:space="preserve">
     <value>パブリッシャー</value>
@@ -1333,5 +1347,99 @@
   </data>
   <data name="UpdateDownloadedFormat" xml:space="preserve">
     <value>Crimson {0} をダウンロードしました。次に Crimson を再起動したときにインストールされます。</value>
+  </data>
+  <data name="EaLaunchNotSupported" xml:space="preserve">
+    <value>Crimson はこのゲームの起動にまだ対応していません。</value>
+    <comment>EA launch compatibility.</comment>
+  </data>
+  <data name="EaLaunchUntested" xml:space="preserve">
+    <value>このゲームは Crimson での動作が確認されていません。起動しない、またはオンラインに接続できない場合があります。</value>
+    <comment>EA launch compatibility.</comment>
+  </data>
+  <data name="EaGameRunning" xml:space="preserve">
+    <value>EA のゲームがまだ実行中です。</value>
+  </data>
+  <data name="EaCloseGameAndRetry" xml:space="preserve">
+    <value>ゲームを終了してから、もう一度お試しください。</value>
+  </data>
+  <data name="EaCloseRunningClients" xml:space="preserve">
+    <value>このゲームを起動する前に、EA app、Origin、実行中の EA ゲームを終了してください。</value>
+    <comment>EA launch conflict.</comment>
+  </data>
+  <data name="EaLaunchFailed" xml:space="preserve">
+    <value>EA ゲームを起動できませんでした。アカウントを確認し、インストールを修復してから再試行してください。</value>
+    <comment>EA launch failure.</comment>
+  </data>
+  <data name="EaElevationRequired" xml:space="preserve">
+    <value>EA ゲームの登録と必要なコンポーネントの設定には管理者の承認が必要です。ゲームを修復して設定を再試行してください。</value>
+    <comment>EA setup elevation.</comment>
+  </data>
+  <data name="EaAddonCleanupRequired" xml:space="preserve">
+    <value>このアドオンを削除するには、EA のアンインストーラーに管理者の承認が必要です。</value>
+    <comment>EA add-on uninstaller elevation.</comment>
+  </data>
+  <data name="EaCleanupRequired" xml:space="preserve">
+    <value>EA のアンインストーラーには管理者の承認が必要です。ゲームフォルダー全体が削除されます。</value>
+    <comment>EA uninstaller elevation.</comment>
+  </data>
+  <data name="EaSetupFailed" xml:space="preserve">
+    <value>EA のセットアッププログラムが失敗しました。ゲームファイルは保存済みのため、再ダウンロードは行われません。</value>
+    <comment>EA setup failure.</comment>
+  </data>
+  <data name="EaUnlockRequired" xml:space="preserve">
+    <value>EA のセットアップがこのゲームの一部のファイルをロックしました。変更または削除するには管理者の承認が必要です。</value>
+    <comment>EA locked setup files.</comment>
+  </data>
+  <data name="EaNoLongerOffersThisGameForDownload" xml:space="preserve">
+    <value>EA はこのゲームのダウンロード提供を終了しました。</value>
+    <comment>EA install: offer withdrawn from download.</comment>
+  </data>
+  <data name="EaFolderNotEmpty" xml:space="preserve">
+    <value>新しい EA ゲームのインストールには空のフォルダーを選択するか、既存のゲームをインポートしてください。</value>
+    <comment>EA nonempty install folder.</comment>
+  </data>
+  <data name="EaFileConflictFormat" xml:space="preserve">
+    <value>"{0}" は Crimson で管理されていないため、EA は置き換えられません。</value>
+    <comment>EA update collision. {0} is a relative file path.</comment>
+  </data>
+  <data name="EaResolveFileConflict" xml:space="preserve">
+    <value>競合するファイルをバックアップして移動し、再試行してください。</value>
+    <comment>EA update file conflict recovery.</comment>
+  </data>
+  <data name="EaMoveSameVolume" xml:space="preserve">
+    <value>現在、EA のインストールは同じドライブ内でのみ移動できます。</value>
+    <comment>EA same-volume move.</comment>
+  </data>
+  <data name="EaSignInFailed" xml:space="preserve">
+    <value>EA へのサインインを完了できませんでした。接続を確認して再試行してください。</value>
+    <comment>EA sign-in failure.</comment>
+  </data>
+  <data name="EaStoreUnavailable" xml:space="preserve">
+    <value>EA ストアを読み込めませんでした。</value>
+    <comment>EA store error.</comment>
+  </data>
+  <data name="EaReconnectAccount" xml:space="preserve">
+    <value>EA アカウントを再接続してから、ゲームを起動してください。</value>
+    <comment>EA launch account error.</comment>
+  </data>
+  <data name="EaMultiplayerUnreliable" xml:space="preserve">
+    <value>EA のサーバーの問題により、マルチプレイが動作しない場合があります。</value>
+    <comment>EA multiplayer warning.</comment>
+  </data>
+  <data name="EaServerDidNotRespond" xml:space="preserve">
+    <value>サーバーが応答しなかったため、ゲームが終了しました。EA のサーバー側の問題です。もう一度参加するか、別のサーバーを選んでください。</value>
+    <comment>EA server join failure.</comment>
+  </data>
+  <data name="EaServiceUnreachable" xml:space="preserve">
+    <value>EA に接続できませんでした。接続を確認して再試行してください。</value>
+    <comment>EA launch network error.</comment>
+  </data>
+  <data name="EaLicenseUnavailable" xml:space="preserve">
+    <value>EA からこのゲームのライセンスを取得できませんでした。EA アカウントがこのゲームを所有していることを確認してから、再試行してください。</value>
+    <comment>EA launch license error.</comment>
+  </data>
+  <data name="EaLaunchAccessDenied" xml:space="preserve">
+    <value>このゲームの起動に必要なファイルへのアクセスが Windows によって拒否されました。フォルダーのアクセス許可を確認して再試行してください。</value>
+    <comment>EA launch permission error.</comment>
   </data>
 </root>

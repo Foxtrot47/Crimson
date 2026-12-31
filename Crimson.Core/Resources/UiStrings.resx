@@ -671,6 +671,10 @@
     <value>Minimum</value>
     <comment>Used by: Crimson.WinUI/Views/GameInfoPage.xaml @Text</comment>
   </data>
+  <data name="MoreOptions" xml:space="preserve">
+    <value>More options</value>
+    <comment>Used by: Crimson.WinUI/Views/LibraryPage.xaml @AutomationProperties.Name</comment>
+  </data>
   <data name="Move" xml:space="preserve">
     <value>Move</value>
     <comment>Used by: Crimson.Core/Core/OperationPresenter.cs</comment>
@@ -698,6 +702,10 @@
   <data name="NextScreenshots" xml:space="preserve">
     <value>Next screenshots</value>
     <comment>Used by: Crimson.WinUI/Views/GameInfoPage.xaml @AutomationProperties.Name</comment>
+  </data>
+  <data name="Included" xml:space="preserve">
+    <value>Included</value>
+    <comment>Used by: Crimson.Core/ViewModels/GameDlcViewModel.cs; shown instead of a size for DLC that is part of the game's own download. Keep it short.</comment>
   </data>
   <data name="NoDLCAvailable" xml:space="preserve">
     <value>No DLC available.</value>
@@ -742,6 +750,10 @@
   <data name="NoTransferActivityRecorded" xml:space="preserve">
     <value>No transfer activity recorded</value>
     <comment>Used by: Crimson.WinUI/Views/DownloadsPage.xaml @Text</comment>
+  </data>
+  <data name="ComingSoon" xml:space="preserve">
+    <value>Coming soon</value>
+    <comment>Used by: Crimson.Core/ViewModels/GameInfoViewModel.cs, Crimson.WinUI/Views/LibraryPage.xaml; an owned game the store has not opened for download.</comment>
   </data>
   <data name="NotInstalled" xml:space="preserve">
     <value>Not installed</value>
@@ -846,6 +858,10 @@
   <data name="ProgressPercentFormat" xml:space="preserve">
     <value>{0}%</value>
     <comment>Used by: Crimson.WinUI/Views/MainWindow.xaml.cs; Composite format: preserve numbered placeholders and format specifiers.</comment>
+  </data>
+  <data name="Properties" xml:space="preserve">
+    <value>Properties</value>
+    <comment>Used by: Crimson.WinUI/Views/LibraryPage.xaml.cs</comment>
   </data>
   <data name="Publisher" xml:space="preserve">
     <value>Publisher</value>
@@ -1545,11 +1561,11 @@
   </data>
   <data name="UbisoftGameConnectionFailed" xml:space="preserve">
     <value>The game lost its connection to Crimson and was closed. Start it again.</value>
-    <comment>Launch error: the Ubisoft runtime bridge failed while the game was running and ended the game.</comment>
+    <comment>Launch error: the Ubisoft runtime bridge or the EA SDK server (Crimson.WinUI/Providers/Ea/EaRuntime.cs) failed while the game was running and ended the game.</comment>
   </data>
   <data name="UbisoftGameRegistrationTimedOut" xml:space="preserve">
     <value>The game did not finish starting and was closed. Start it again.</value>
-    <comment>Launch error: the Ubisoft game never registered with Crimson's runtime within the startup window.</comment>
+    <comment>Launch error: the Ubisoft game never registered with Crimson's runtime, or the EA game never appeared after its anti-cheat launcher exited (Crimson.WinUI/Providers/Ea/EaRuntime.cs), within the startup window.</comment>
   </data>
   <data name="UbisoftActivationLimitReached" xml:space="preserve">
     <value>Ubisoft has reached the activation limit for this game. Try again later.</value>
@@ -1686,5 +1702,101 @@
   <data name="UpdateDownloadedFormat" xml:space="preserve">
     <value>Crimson {0} was downloaded. It will be installed the next time you restart Crimson.</value>
     <comment>Used by: Crimson.WinUI/Views/MainWindow.xaml.cs; notification when an update finished downloading and will install on the next restart; {0} is the new version.</comment>
+  </data>
+  <data name="EaLaunchNotSupported" xml:space="preserve">
+    <value>Crimson can't start this game yet.</value>
+    <comment>Used by: Crimson.Core/Providers/Ea/EaLibrary.cs; shown under the buttons on the game page and as the launch error.</comment>
+  </data>
+  <data name="EaLaunchUntested" xml:space="preserve">
+    <value>Crimson hasn't been tested with this game. It might not start or connect online.</value>
+    <comment>Used by: Crimson.Core/Providers/Ea/EaLibrary.cs; shown under the buttons on the game page.</comment>
+  </data>
+  <data name="EaGameRunning" xml:space="preserve">
+    <value>An EA game is still running.</value>
+    <comment>Used by: Crimson.Core/Providers/Ea/EaInstallManager.cs; an install, repair, move or uninstall of any EA game was refused.</comment>
+  </data>
+  <data name="EaCloseGameAndRetry" xml:space="preserve">
+    <value>Close the game, then try again.</value>
+    <comment>Used by: Crimson.Core/Providers/Ea/EaInstallManager.cs; follows EaGameRunning.</comment>
+  </data>
+  <data name="EaCloseRunningClients" xml:space="preserve">
+    <value>Close the EA app, Origin, and any running EA game before starting this game.</value>
+    <comment>EA launch blocked by an existing client, game, or SDK listener.</comment>
+  </data>
+  <data name="EaLaunchFailed" xml:space="preserve">
+    <value>EA could not start this game. Check your account, repair the installation, and try again.</value>
+    <comment>Credential-free EA launch or runtime failure.</comment>
+  </data>
+  <data name="EaElevationRequired" xml:space="preserve">
+    <value>EA game registration and prerequisites require administrator approval. Repair the game to retry setup.</value>
+    <comment>EA signed Touchup elevation notice and pending-setup error.</comment>
+  </data>
+  <data name="EaAddonCleanupRequired" xml:space="preserve">
+    <value>EA's uninstaller requires administrator approval to remove this add-on.</value>
+    <comment>Used by: Crimson.WinUI/Providers/Ea/EaInstallPlatform.cs; elevation notice before removing an EA add-on, and the error when it was declined.</comment>
+  </data>
+  <data name="EaCleanupRequired" xml:space="preserve">
+    <value>EA's uninstaller requires administrator approval and deletes the whole game folder.</value>
+    <comment>Used by: Crimson.WinUI/Providers/Ea/EaInstallPlatform.cs; elevation notice before uninstalling an EA game, and the error when it was declined.</comment>
+  </data>
+  <data name="EaSetupFailed" xml:space="preserve">
+    <value>EA's setup program failed. The game's files are in place and won't be downloaded again.</value>
+    <comment>Used by: Crimson.WinUI/Providers/Ea/EaInstallPlatform.cs; EA's Touchup.exe returned an error after the game files were written.</comment>
+  </data>
+  <data name="EaUnlockRequired" xml:space="preserve">
+    <value>EA's setup locked some of this game's files. Changing or removing them requires administrator approval.</value>
+    <comment>Used by: Crimson.WinUI/Providers/Ea/EaInstallPlatform.cs; elevation notice before uninstall, repair or update, and the error when it was declined.</comment>
+  </data>
+  <data name="EaNoLongerOffersThisGameForDownload" xml:space="preserve">
+    <value>EA no longer offers this game for download.</value>
+    <comment>EA install: EA refuses a download address for an owned offer, such as a replaced pre-order.</comment>
+  </data>
+  <data name="EaFolderNotEmpty" xml:space="preserve">
+    <value>Choose an empty folder for a new EA installation, or import the existing game.</value>
+    <comment>EA fresh install refused to overwrite a nonempty directory.</comment>
+  </data>
+  <data name="EaFileConflictFormat" xml:space="preserve">
+    <value>EA cannot replace "{0}" because it is not managed by Crimson.</value>
+    <comment>EA update collision. {0} is a relative file path.</comment>
+  </data>
+  <data name="EaResolveFileConflict" xml:space="preserve">
+    <value>Back up and move the conflicting files, then retry.</value>
+    <comment>Suggested action for an EA update that conflicts with untracked local files.</comment>
+  </data>
+  <data name="EaMoveSameVolume" xml:space="preserve">
+    <value>EA installations can currently be moved only within the same drive.</value>
+    <comment>EA move capability is limited to atomic same-volume directory moves.</comment>
+  </data>
+  <data name="EaSignInFailed" xml:space="preserve">
+    <value>EA sign-in could not be completed. Check your connection and try again.</value>
+    <comment>EA browser sign-in failure; never includes server responses or tokens.</comment>
+  </data>
+  <data name="EaStoreUnavailable" xml:space="preserve">
+    <value>The EA store could not be loaded.</value>
+    <comment>EA embedded store error heading.</comment>
+  </data>
+  <data name="EaReconnectAccount" xml:space="preserve">
+    <value>Connect your EA account again, then start the game.</value>
+    <comment>Used by: Crimson.WinUI/Providers/Ea/EaRuntime.cs; launch error: the EA session expired or the signed-in account changed while starting the game.</comment>
+  </data>
+  <data name="EaMultiplayerUnreliable" xml:space="preserve">
+    <value>Multiplayer might not work because of problems with EA's servers.</value>
+    <comment>Used by: Crimson.Core/Providers/Ea/EaLibrary.cs; warning card on the game page.</comment>
+  </data>
+  <data name="EaServerDidNotRespond" xml:space="preserve">
+    <value>The server didn't respond, so the game closed. This is a problem with EA's servers. Try joining again or pick another server.</value>
+    <comment>Used by: Crimson.WinUI/Providers/Ea/EaRuntime.cs; the game crashed while joining a server from Battlelog.</comment>
+  </data>
+  <data name="EaServiceUnreachable" xml:space="preserve">
+    <value>EA could not be reached. Check your connection and try again.</value>
+    <comment>Used by: Crimson.WinUI/Providers/Ea/EaRuntime.cs; launch error: EA's services did not respond while starting the game.</comment>
+  </data>
+  <data name="EaLicenseUnavailable" xml:space="preserve">
+    <value>EA did not provide a license for this game. Check that your EA account owns it, then try again.</value>
+    <comment>Used by: Crimson.WinUI/Providers/Ea/EaRuntime.cs; launch error: EA refused or returned an unusable game license.</comment>
+  </data>
+  <data name="EaLaunchAccessDenied" xml:space="preserve">
+    <value>Windows denied access to files this game needs to start. Check the folder permissions and try again.</value>
+    <comment>Used by: Crimson.WinUI/Providers/Ea/EaRuntime.cs; launch error: writing the EA license or reading the installation was denied.</comment>
   </data>
 </root>

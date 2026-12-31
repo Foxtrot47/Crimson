@@ -227,7 +227,7 @@ public sealed class LibraryFilterTests : IDisposable
         PublishOperation(install);
 
         Assert.Equal(65, active.OperationProgress);
-        Assert.Equal([nameof(LibraryItem.OperationProgress)], changes);
+        Assert.Equal([nameof(LibraryItem.OperationProgress), nameof(LibraryItem.OperationProgressText)], changes);
         Assert.Same(list, model.GamesList);
         changes.Clear();
         PublishOperation(install);

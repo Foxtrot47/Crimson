@@ -10,7 +10,8 @@ public sealed class AlertPresentationTests
     public void GameInfoHasNoStoreMetadataBannerAndUsesInlineActionFeedback()
     {
         var page = PresentationXaml.Load("GameInfoPage.xaml");
-        Assert.DoesNotContain(page.Descendants(), element => element.Name.LocalName == "InfoBar");
+        var banner = Assert.Single(page.Descendants(), element => element.Name.LocalName == "InfoBar");
+        Assert.Equal("{x:Bind ViewModel.ServiceNotice, Mode=OneWay}", (string?)banner.Attribute("Message"));
         Assert.Single(page.Descendants(), element => (string?)element.Attribute("Text") == "{x:Bind ViewModel.ActionErrorMessage, Mode=OneWay}");
         Assert.DoesNotContain(page.Descendants().Attributes(), attribute => attribute.Value.Contains("IsStoreDetailsUnavailable", StringComparison.Ordinal));
     }

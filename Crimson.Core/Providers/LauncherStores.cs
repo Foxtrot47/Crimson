@@ -13,9 +13,13 @@ public sealed class LauncherStores(LauncherRegistry registry, ILogger? log = nul
     public IReadOnlyList<ILauncherProvider> Providers => registry.Providers.Where(provider => provider.Store is not null).ToList();
     public bool HasStores => Providers.Count > 0;
 
-    public async Task<IReadOnlyList<StoreProduct>> SearchStore(string query, CancellationToken cancellationToken = default)
+    /// <param name="onPartialResults">
+    /// Receives the first stores' products while later ones are still searching. Each list only adds to the end of the previous one.
+    /// </param>
+    public async Task<IReadOnlyList<StoreProduct>> SearchStore(string query, CancellationToken cancellationToken = default,
+        Action<IReadOnlyList<StoreProduct>>? onPartialResults = null)
     {
-        var results = await Task.WhenAll(Providers.Select(async provider =>
+        var searches = Providers.Select(async provider =>
         {
             try
             {
@@ -30,9 +34,15 @@ public sealed class LauncherStores(LauncherRegistry registry, ILogger? log = nul
                 log?.Warning(ex, "Could not search store for {ProviderId}", provider.Id);
                 return (IReadOnlyList<StoreProduct>)[];
             }
-        }));
-        cancellationToken.ThrowIfCancellationRequested();
-        return results.SelectMany(products => products).ToList();
+        }).ToArray();
+        var products = new List<StoreProduct>();
+        foreach (var search in searches)
+        {
+            if (!search.IsCompleted && products.Count > 0) onPartialResults?.Invoke(products.ToArray());
+            products.AddRange(await search);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        return products;
     }
 
     public string DisplayName(string providerId) => registry.Get(providerId).Store?.DisplayName

@@ -1,6 +1,7 @@
 ﻿using Crimson.Resources;
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Numerics;
@@ -71,6 +72,7 @@ public sealed partial class MainWindow : Window
 
     private List<LauncherGame> _libraryCache = new();
     private CancellationTokenSource? _storeSearchCancellation;
+    private ObservableCollection<SearchSuggestion> _searchSuggestions = [];
     private string? _currentGameAppName;
 
     private List<(string AppName, string AppTitle, InstallState? Status)> _installedMenuSnapshot = [];
@@ -247,10 +249,7 @@ public sealed partial class MainWindow : Window
         try
         {
             await Task.Delay(TimeSpan.FromMilliseconds(400), cancellationSource.Token);
-            var results = await _stores.SearchStore(query, cancellationSource.Token);
-            if (ReferenceEquals(_storeSearchCancellation, cancellationSource) &&
-                string.Equals(NormalizeSearchQuery(GlobalSearchBox.Text), query, StringComparison.Ordinal))
-                UpdateSearchSuggestions(query, results);
+            Show(await _stores.SearchStore(query, cancellationSource.Token, found => Show(found, isLoading: true)));
         }
         catch (OperationCanceledException) when (cancellationSource.IsCancellationRequested)
         {
@@ -261,12 +260,12 @@ public sealed partial class MainWindow : Window
                 _storeSearchCancellation = null;
             cancellationSource.Dispose();
         }
-    }
 
-    private void GlobalSearchBox_SuggestionChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
-    {
-        if (args.SelectedItem is SearchSuggestion suggestion)
-            sender.Text = suggestion.DisplayText;
+        // The box's text is no guide to whether this search is current: arrowing through the list puts a title in it.
+        void Show(IReadOnlyList<StoreProduct> results, bool isLoading = false)
+        {
+            if (ReferenceEquals(_storeSearchCancellation, cancellationSource)) AddStoreSuggestions(results, isLoading);
+        }
     }
 
     private void GlobalSearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
@@ -296,10 +295,7 @@ public sealed partial class MainWindow : Window
                 _stores.Providers[0].Store!.CreateSearchUri(suggestion.StoreQuery!)));
     }
 
-    private void UpdateSearchSuggestions(
-        string query,
-        IReadOnlyList<StoreProduct>? storeResults = null,
-        bool showStoreLoading = false)
+    private void UpdateSearchSuggestions(string query, bool showStoreLoading)
     {
         if (query.Length == 0)
         {
@@ -308,24 +304,37 @@ public sealed partial class MainWindow : Window
         }
 
         var suggestions = GetLocalSearchSuggestions(query);
-        if (storeResults is not null)
-        {
-            suggestions.AddRange(storeResults.Select(result => new SearchSuggestion
-            {
-                DisplayText = result.Title,
-                Subtitle = _stores.DisplayName(result.ProviderId),
-                StoreTarget = _stores.ProductDestination(result),
-                Thumbnail = CreateSearchThumbnail(result.ImageUrl, result.ProviderId)
-            }));
-        }
-        else if (showStoreLoading)
+        if (showStoreLoading)
         {
             for (var i = 0; i < 3; i++)
                 suggestions.Add(CreateStoreLoadingSuggestion());
         }
 
         suggestions.Add(CreateStoreSearchSuggestion(query));
-        GlobalSearchBox.ItemsSource = suggestions;
+        GlobalSearchBox.ItemsSource = _searchSuggestions = new ObservableCollection<SearchSuggestion>(suggestions);
+    }
+
+    /// <summary>Adds the results not shown yet below the others, in place, so the open list keeps its position.</summary>
+    private void AddStoreSuggestions(IReadOnlyList<StoreProduct> results, bool isLoading)
+    {
+        if (!isLoading)
+        {
+            foreach (var placeholder in _searchSuggestions.Where(suggestion => suggestion.IsLoading).ToArray())
+                _searchSuggestions.Remove(placeholder);
+        }
+
+        // Only the placeholders and the "search stores" row come after the results.
+        var index = _searchSuggestions.Count - 1 - _searchSuggestions.Count(suggestion => suggestion.IsLoading);
+        foreach (var result in results.Skip(_searchSuggestions.Count(suggestion => suggestion.StoreTarget is not null)))
+        {
+            _searchSuggestions.Insert(index++, new SearchSuggestion
+            {
+                DisplayText = result.Title,
+                Subtitle = _stores.DisplayName(result.ProviderId),
+                StoreTarget = _stores.ProductDestination(result),
+                Thumbnail = CreateSearchThumbnail(result.ImageUrl, result.ProviderId)
+            });
+        }
     }
 
     private List<SearchSuggestion> GetLocalSearchSuggestions(string query)
@@ -1216,8 +1225,9 @@ public sealed partial class MainWindow : Window
     {
         if (App.HandleClosedEvents) return;
         _windowClosed = true;
-        // A downloaded update installs now, while Crimson is closed, so the next launch is already the new version.
-        _updates.InstallOnExit();
+        // A downloaded update installs now, while Crimson is closed, so the next launch is already the new version. An EA
+        // session host outlives Crimson and runs from the same files, so then the update waits for a later start or exit.
+        if (!Providers.Ea.EaRuntime.IsHostRunning()) _updates.InstallOnExit();
         _settingsManager.AcrylicChanged -= AcrylicPreferenceChanged;
         SystemBackdrop = null;
         _epicImportDialog?.ClosePicker();
@@ -1260,4 +1270,7 @@ internal sealed class SearchSuggestion
     public string? IconGlyph { get; init; }
     public bool IsLoading { get; init; }
     public Visibility SkeletonVisibility { get; init; } = Visibility.Collapsed;
+
+    /// <summary>The search box shows this for the suggestion selected with the arrow keys.</summary>
+    public override string ToString() => DisplayText;
 }

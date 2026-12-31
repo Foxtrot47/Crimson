@@ -13,6 +13,15 @@
             <x:String x:Key="AppTitleName">Crimson</x:String>
             <!--  Ceiling only: forcing ContentDialogWidth globally contradicts narrower per-dialog MaxWidth overrides and breaks ContentDialog centering.  -->
             <x:Double x:Key="ContentDialogMaxWidth">1000</x:Double>
+            <!--  Blurs the artwork copy behind cover art that does not fill its frame.  -->
+            <AcrylicBrush
+                x:Key="CoverBlurBrush"
+                FallbackColor="#CC202020"
+                TintColor="#202020"
+                TintLuminosityOpacity="0"
+                TintOpacity="0.2" />
+            <!--  The EA app's own tint between textless cover art and its title logo, so light art keeps the logo readable.  -->
+            <SolidColorBrush x:Key="CoverTitleTintBrush" Color="#4D2E3044" />
             <Style TargetType="MenuFlyoutItem">
                 <Setter Property="FontSize" Value="17" />
             </Style>

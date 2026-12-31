@@ -493,6 +493,10 @@
   <data name="Minimum" xml:space="preserve">
     <value>Minimum</value>
   </data>
+  <data name="MoreOptions" xml:space="preserve">
+    <value>Plus d'options</value>
+    <comment>Used by: Crimson.WinUI/Views/LibraryPage.xaml @AutomationProperties.Name</comment>
+  </data>
   <data name="Move" xml:space="preserve">
     <value>Déplacer</value>
   </data>
@@ -513,6 +517,9 @@
   </data>
   <data name="NextScreenshots" xml:space="preserve">
     <value>Captures d'écran suivantes</value>
+  </data>
+  <data name="Included" xml:space="preserve">
+    <value>Inclus</value>
   </data>
   <data name="NoDLCAvailable" xml:space="preserve">
     <value>Aucun DLC disponible.</value>
@@ -546,6 +553,9 @@
   </data>
   <data name="NoTransferActivityRecorded" xml:space="preserve">
     <value>Aucune activité de transfert enregistrée</value>
+  </data>
+  <data name="ComingSoon" xml:space="preserve">
+    <value>Bientôt disponible</value>
   </data>
   <data name="NotInstalled" xml:space="preserve">
     <value>Non installé</value>
@@ -624,6 +634,10 @@
   </data>
   <data name="ProgressPercentFormat" xml:space="preserve">
     <value>{0} %</value>
+  </data>
+  <data name="Properties" xml:space="preserve">
+    <value>Propriétés</value>
+    <comment>Used by: Crimson.WinUI/Views/LibraryPage.xaml.cs</comment>
   </data>
   <data name="Publisher" xml:space="preserve">
     <value>Éditeur</value>
@@ -1333,5 +1347,99 @@
   </data>
   <data name="UpdateDownloadedFormat" xml:space="preserve">
     <value>Crimson {0} a été téléchargé. Il sera installé au prochain redémarrage de Crimson.</value>
+  </data>
+  <data name="EaLaunchNotSupported" xml:space="preserve">
+    <value>Crimson ne peut pas encore lancer ce jeu.</value>
+    <comment>EA launch compatibility.</comment>
+  </data>
+  <data name="EaLaunchUntested" xml:space="preserve">
+    <value>Crimson n'a pas été testé avec ce jeu. Il se peut qu'il ne se lance pas ou ne se connecte pas en ligne.</value>
+    <comment>EA launch compatibility.</comment>
+  </data>
+  <data name="EaGameRunning" xml:space="preserve">
+    <value>Un jeu EA est encore en cours d'exécution.</value>
+  </data>
+  <data name="EaCloseGameAndRetry" xml:space="preserve">
+    <value>Fermez le jeu, puis réessayez.</value>
+  </data>
+  <data name="EaCloseRunningClients" xml:space="preserve">
+    <value>Fermez EA app, Origin et tous les jeux EA en cours avant de lancer ce jeu.</value>
+    <comment>EA launch conflict.</comment>
+  </data>
+  <data name="EaLaunchFailed" xml:space="preserve">
+    <value>EA n'a pas pu lancer ce jeu. Vérifiez votre compte, réparez l'installation et réessayez.</value>
+    <comment>EA launch failure.</comment>
+  </data>
+  <data name="EaElevationRequired" xml:space="preserve">
+    <value>L'enregistrement et les prérequis du jeu EA nécessitent une autorisation administrateur. Réparez le jeu pour relancer la configuration.</value>
+    <comment>EA setup elevation.</comment>
+  </data>
+  <data name="EaAddonCleanupRequired" xml:space="preserve">
+    <value>Le programme de désinstallation d'EA nécessite une autorisation administrateur pour supprimer cette extension.</value>
+    <comment>EA add-on uninstaller elevation.</comment>
+  </data>
+  <data name="EaCleanupRequired" xml:space="preserve">
+    <value>Le programme de désinstallation d'EA nécessite une autorisation administrateur et supprime tout le dossier du jeu.</value>
+    <comment>EA uninstaller elevation.</comment>
+  </data>
+  <data name="EaSetupFailed" xml:space="preserve">
+    <value>Le programme de configuration d'EA a échoué. Les fichiers du jeu sont en place et ne seront pas téléchargés à nouveau.</value>
+    <comment>EA setup failure.</comment>
+  </data>
+  <data name="EaUnlockRequired" xml:space="preserve">
+    <value>Le programme d'installation d'EA a verrouillé certains fichiers de ce jeu. Une autorisation administrateur est nécessaire pour les modifier ou les supprimer.</value>
+    <comment>EA locked setup files.</comment>
+  </data>
+  <data name="EaNoLongerOffersThisGameForDownload" xml:space="preserve">
+    <value>EA ne propose plus ce jeu au téléchargement.</value>
+    <comment>EA install: offer withdrawn from download.</comment>
+  </data>
+  <data name="EaFolderNotEmpty" xml:space="preserve">
+    <value>Choisissez un dossier vide pour une nouvelle installation EA ou importez le jeu existant.</value>
+    <comment>EA nonempty install folder.</comment>
+  </data>
+  <data name="EaFileConflictFormat" xml:space="preserve">
+    <value>EA ne peut pas remplacer "{0}", car ce fichier n'est pas géré par Crimson.</value>
+    <comment>EA update collision. {0} is a relative file path.</comment>
+  </data>
+  <data name="EaResolveFileConflict" xml:space="preserve">
+    <value>Sauvegardez et déplacez les fichiers en conflit, puis réessayez.</value>
+    <comment>EA update file conflict recovery.</comment>
+  </data>
+  <data name="EaMoveSameVolume" xml:space="preserve">
+    <value>Les installations EA ne peuvent actuellement être déplacées que sur le même lecteur.</value>
+    <comment>EA same-volume move.</comment>
+  </data>
+  <data name="EaSignInFailed" xml:space="preserve">
+    <value>La connexion EA n'a pas pu être terminée. Vérifiez votre connexion et réessayez.</value>
+    <comment>EA sign-in failure.</comment>
+  </data>
+  <data name="EaStoreUnavailable" xml:space="preserve">
+    <value>La boutique EA n'a pas pu être chargée.</value>
+    <comment>EA store error.</comment>
+  </data>
+  <data name="EaReconnectAccount" xml:space="preserve">
+    <value>Reconnectez votre compte EA, puis lancez le jeu.</value>
+    <comment>EA launch account error.</comment>
+  </data>
+  <data name="EaMultiplayerUnreliable" xml:space="preserve">
+    <value>Le mode multijoueur peut ne pas fonctionner en raison de problèmes avec les serveurs d'EA.</value>
+    <comment>EA multiplayer warning.</comment>
+  </data>
+  <data name="EaServerDidNotRespond" xml:space="preserve">
+    <value>Le serveur n'a pas répondu et le jeu s'est fermé. Le problème vient des serveurs d'EA. Réessayez ou choisissez un autre serveur.</value>
+    <comment>EA server join failure.</comment>
+  </data>
+  <data name="EaServiceUnreachable" xml:space="preserve">
+    <value>EA est injoignable. Vérifiez votre connexion et réessayez.</value>
+    <comment>EA launch network error.</comment>
+  </data>
+  <data name="EaLicenseUnavailable" xml:space="preserve">
+    <value>EA n'a pas fourni de licence pour ce jeu. Vérifiez que votre compte EA le possède, puis réessayez.</value>
+    <comment>EA launch license error.</comment>
+  </data>
+  <data name="EaLaunchAccessDenied" xml:space="preserve">
+    <value>Windows a refusé l'accès à des fichiers nécessaires au lancement de ce jeu. Vérifiez les autorisations des dossiers, puis réessayez.</value>
+    <comment>EA launch permission error.</comment>
   </data>
 </root>

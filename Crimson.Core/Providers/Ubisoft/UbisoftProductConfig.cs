@@ -47,6 +47,10 @@ public sealed class UbisoftProductConfig
     public string? SpaceId { get; private init; }
     public string? AppId { get; private init; }
     public string? ThirdPartyPlatform { get; private init; }
+    /// <summary>
+    /// <c>uplay.preplayable_label: comingsoon</c>. Released games keep the label, so it only counts while the product is pre-released.
+    /// </summary>
+    public bool HasComingSoonLabel { get; private init; }
     public IReadOnlyList<UbisoftConfigAddon> Addons { get; private init; } = [];
 
     /// <param name="locale">UI culture such as <c>fr-FR</c>; matched exactly, then by language prefix. Null uses <c>default</c>.</param>
@@ -77,6 +81,7 @@ public sealed class UbisoftProductConfig
             SpaceId = CrashReportingFallback(root, "space_id"),
             AppId = CrashReportingFallback(root, "app_id"),
             ThirdPartyPlatform = PlatformName(root.Get("third_party_platform")),
+            HasComingSoonLabel = Scalar((root.Get("uplay") as YamlMap)?.Get("preplayable_label")) == "comingsoon",
             Addons = ParseAddons(root.Get("addons") as List<object?>, localization),
         };
     }

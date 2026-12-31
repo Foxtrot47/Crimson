@@ -60,7 +60,9 @@ open, and falls back to the cache when the service cannot be reached.
 | Product | Library state |
 | --- | --- |
 | Owned, state Released (3) / PreReleased (1) / Downloadable (2), has a latest manifest | installable |
-| Expired (4), unavailable (0), no manifest, or bound to another store (`third_party_platform`) | listed, not installable |
+| PreReleased (1) with `uplay.preplayable_label: comingsoon`, such as a closed test server | listed as "Coming soon", not installable |
+| Expired (4), unavailable (0) or no manifest | listed, not installable |
+| Bound to another store (`third_party_platform`), such as a Steam copy | hidden unless installed |
 | Installed manifest ≠ latest manifest | `NeedUpdate` |
 
 ## Store
@@ -138,8 +140,9 @@ fetches. Each slice is fetched, then:
 3. the content SHA-1 is checked;
 4. it is written at its offset into a preallocated file.
 
-On a 403 or once the URLs have expired, the slices are signed again. A dropped Demux connection is
-reopened up to three times. Signed URLs are sent byte for byte (`UbisoftCdnConnection`), because a
+On a 403 or once the URLs have expired, the slices are signed again. A Demux connection that cannot be
+opened or drops is retried five times over about a minute (`ConnectionRetry`, shared by all stores); a
+refusal is not. Signed URLs are sent byte for byte (`UbisoftCdnConnection`), because a
 normalised `%2f` breaks the signature.
 
 Progress is saved in `<install>/.Crimson/ubisoft-progress.json`:

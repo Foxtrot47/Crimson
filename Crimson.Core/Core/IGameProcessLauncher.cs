@@ -8,6 +8,8 @@ namespace Crimson.Core;
 /// A running game process. <see cref="Exited"/> completes only when the process and every
 /// child process it spawned have exited, so save uploads after a play session capture the
 /// final state even for games whose launcher executable hands off to the real game binary.
+/// When the game lies inside the working directory, programs it started from elsewhere, such
+/// as a steering wheel's companion app, do not count as the game.
 /// Disposing stops tracking; on implementations that wait on kernel handles, disposing also
 /// completes <see cref="Exited"/> even if the process is still running.
 /// </summary>
@@ -21,8 +23,7 @@ public interface IGameProcessHandle : IDisposable
 /// <summary>
 /// Starts game processes. The platform default tracks only the spawned process; on Windows
 /// the process is assigned to a job object so the whole process tree is tracked.
-/// Only FileName, Arguments and WorkingDirectory of the provided ProcessStartInfo are
-/// guaranteed to be honored; platform implementations may ignore the rest.
+/// FileName, Arguments, WorkingDirectory and Environment are honored by the default and Windows implementations.
 /// </summary>
 public interface IGameProcessLauncher
 {

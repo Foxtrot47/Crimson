@@ -231,7 +231,7 @@ public sealed class LibrarySessionTests : IDisposable
         var (library, repository, _) = await PlaytimeLibrary();
         var storage = new Storage(_logger, _root, Path.Combine(_root, "games"));
         var installer = new EpicInstallManager(_logger, library, repository, storage, null!, null!, null!);
-        var host = EpicHost.Create(library, installer, repository);
+        var host = EpicHost.Create(_root, library, installer, repository);
         var dispatcher = new QueuedDispatcher();
         var viewModel = new GameInfoViewModel(NullLogger<GameInfoViewModel>.Instance,
             host.Installer, host.Library, host.Registry, dispatcher);
@@ -299,7 +299,7 @@ public sealed class LibrarySessionTests : IDisposable
     {
         var storage = new Storage(_logger, _root, Path.Combine(_root, "games"));
         var installer = new EpicInstallManager(_logger, library, repository, storage, null!, null!, null!);
-        var host = EpicHost.Create(library, installer, repository);
+        var host = EpicHost.Create(_root, library, installer, repository);
         return new GameInfoViewModel(NullLogger<GameInfoViewModel>.Instance,
             host.Installer, host.Library, host.Registry, dispatcher);
     }

@@ -12,6 +12,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using Crimson.Models;
 using Crimson.Providers;
@@ -52,8 +53,9 @@ public class EpicInstallManager : IDisposable
     private List<FileManifest> _importVerificationResult;
     private Manifest? _importVerificationManifest;
 
-    private BlockingCollection<DownloadTask> _downloadQueue = [];
-    private BlockingCollection<IoTask> _ioQueue = [];
+    // Workers wait on these and on the pause gate without holding a thread: blocking all of them would starve the thread pool.
+    private Channel<DownloadTask> _downloadQueue = Channel.CreateUnbounded<DownloadTask>();
+    private Channel<IoTask> _ioQueue = Channel.CreateUnbounded<IoTask>();
     private BlockingCollection<BigInteger> _completedChunks = []; // Chunks that are downloaded and data written to all dependent files
     private List<Task> _downloadTasks;
     private List<Task> _installTasks;
@@ -63,7 +65,7 @@ public class EpicInstallManager : IDisposable
     private Timer? _transferTimer;
     private InstallItem? _sampledInstall;
     private bool _disposed;
-    private ManualResetEventSlim _pauseEvent = new ManualResetEventSlim(true);
+    private readonly PauseGate _pause = new();
     private volatile bool _userCancelled;
     private bool _isFinalizing;
     private string? _stoppageReason;
@@ -385,7 +387,7 @@ public class EpicInstallManager : IDisposable
 
             _installStopWatch.Reset();
             _installStopWatch.Start();
-            _pauseEvent.Set();
+            _pause.Resume();
             StartPendingStateSaving(CurrentInstall);
 
             // No token on Task.Run: a worker the pool has not started yet when the job is cancelled
@@ -399,10 +401,10 @@ public class EpicInstallManager : IDisposable
                 .Select(_ => Task.Run(ProcessIOQueue))
                 .ToList();
 
-            _downloadQueue.CompleteAdding();
+            _downloadQueue.Writer.TryComplete();
 
             await Task.WhenAll(_downloadTasks);
-            _ioQueue.CompleteAdding();
+            _ioQueue.Writer.TryComplete();
             await Task.WhenAll(_installTasks);
 
             if (_cancellationTokenSource.IsCancellationRequested)
@@ -696,7 +698,7 @@ public class EpicInstallManager : IDisposable
         {
             var path = InstallPathPolicy.ResolveFile(install.Location, file.Filename);
             install.TotalWriteSizeMb += file.FileSize / 1024.0 / 1024.0;
-            _ioQueue.Add(new IoTask
+            _ioQueue.Writer.TryWrite(new IoTask
             {
                 DestinationFilePath = path,
                 TaskType = IoTaskType.Delete,
@@ -789,10 +791,8 @@ public class EpicInstallManager : IDisposable
 
     private void ResetQueues()
     {
-        _downloadQueue.Dispose();
-        _ioQueue.Dispose();
-        _downloadQueue = [];
-        _ioQueue = [];
+        _downloadQueue = Channel.CreateUnbounded<DownloadTask>();
+        _ioQueue = Channel.CreateUnbounded<IoTask>();
         _ioQueueTaskSet.Clear();
         _chunkToFileManifestsDictionary = new();
         _chunkPartReferences = new();
@@ -806,12 +806,13 @@ public class EpicInstallManager : IDisposable
         try
         {
             var install = CurrentInstall ?? throw new InvalidOperationException("No active installation for downloads.");
-            foreach (var downloadTask in _downloadQueue.GetConsumingEnumerable(_cancellationTokenSource.Token))
+            await foreach (var downloadTask in _downloadQueue.Reader.ReadAllAsync(_cancellationTokenSource.Token))
             {
                 try
                 {
-
-                    _pauseEvent.Wait(_cancellationTokenSource.Token);
+                    await _pause.WaitAsync(_cancellationTokenSource.Token);
+                    // Neither wait notices a cancellation while there is work and the gate is open.
+                    _cancellationTokenSource.Token.ThrowIfCancellationRequested();
 
                     var downloaded = await _downloadManager.DownloadFileWithFallback(
                         downloadTask.Url,
@@ -886,7 +887,7 @@ public class EpicInstallManager : IDisposable
                     GuidNum = part.GuidNum,
                     SourceChunkGuidNum = downloadTask.GuidNum
                 };
-                _ioQueue.Add(task);
+                _ioQueue.Writer.TryWrite(task);
             }
         }
     }
@@ -896,11 +897,12 @@ public class EpicInstallManager : IDisposable
         try
         {
             var install = CurrentInstall ?? throw new InvalidOperationException("No active installation for IO processing.");
-            foreach (var ioTask in _ioQueue.GetConsumingEnumerable(_cancellationTokenSource.Token))
+            await foreach (var ioTask in _ioQueue.Reader.ReadAllAsync(_cancellationTokenSource.Token))
             {
                 try
                 {
-                    _pauseEvent.Wait(_cancellationTokenSource.Token);
+                    await _pause.WaitAsync(_cancellationTokenSource.Token);
+                    _cancellationTokenSource.Token.ThrowIfCancellationRequested();
 
                     switch (ioTask.TaskType)
                     {
@@ -1511,7 +1513,7 @@ public class EpicInstallManager : IDisposable
                     ChunkInfo = chunkInfo
                 };
                 chunkDownloadList.Add(chunkInfo);
-                _downloadQueue.Add(newTask);
+                _downloadQueue.Writer.TryWrite(newTask);
 
                 CurrentInstall.TotalDownloadSizeBytes += chunkInfo.FileSize;
             }
@@ -1617,7 +1619,7 @@ public class EpicInstallManager : IDisposable
             var filePath = InstallPathPolicy.ResolveFile(CurrentInstall.Location, removedFile);
             if (File.Exists(filePath))
             {
-                _ioQueue.Add(new IoTask()
+                _ioQueue.Writer.TryWrite(new IoTask()
                 {
                     DestinationFilePath = filePath,
                     TaskType = IoTaskType.Delete,
@@ -1692,7 +1694,7 @@ public class EpicInstallManager : IDisposable
 
                 addedChunkGuids.Add(chunkPart.GuidNum);
                 var chunkInfo = data.CDL.GetChunkByGuidNum(chunkPart.GuidNum);
-                _downloadQueue.Add(new DownloadTask()
+                _downloadQueue.Writer.TryWrite(new DownloadTask()
                 {
                     Url = chunkInfo.Path,
                     TempPath = Path.Combine(CurrentInstall.Location, ".Crimson", (chunkInfo.GuidNum + ".chunk")),
@@ -1766,8 +1768,8 @@ public class EpicInstallManager : IDisposable
 
     private async Task HandleInstallationStoppage(string errorMessage, Exception? exception = null)
     {
-        _ioQueue = new();
-        _downloadQueue = new();
+        _ioQueue = Channel.CreateUnbounded<IoTask>();
+        _downloadQueue = Channel.CreateUnbounded<DownloadTask>();
 
         if (CurrentInstall == null)
         {
@@ -2253,7 +2255,7 @@ public class EpicInstallManager : IDisposable
             _awaitingRestoredResume = false;
         }
 
-        _pauseEvent.Set();
+        _pause.Resume();
         RequestStoppage("Cancel install");
         PublishStatusChanged(install);
         // No workers exist yet to observe the cancellation and finish the stoppage.
@@ -2286,7 +2288,7 @@ public class EpicInstallManager : IDisposable
         if (IsInstallationInProgress())
         {
             _logger.Debug("Pausing installation of {game}", CurrentInstall.AppName);
-            _pauseEvent.Reset();
+            _pause.Pause();
 
             Thread.Sleep(2000);
 
@@ -2313,9 +2315,8 @@ public class EpicInstallManager : IDisposable
 
         // Only a job restored after restart (LoadPendingInstalls) lacks workers; its
         // pipeline has to be rebuilt. Otherwise the original workers are still alive
-        // and parked on _pauseEvent, so releasing them is enough. Calling ProcessNext
-        // here would spawn a second set of workers over the same queues and re-invoke
-        // _downloadQueue.CompleteAdding().
+        // and waiting on _pause, so releasing them is enough. Calling ProcessNext
+        // here would spawn a second set of workers over the same queues.
         bool restored;
         lock (_installItemLock)
         {
@@ -2330,7 +2331,7 @@ public class EpicInstallManager : IDisposable
 
         _installStopWatch.Start();
         CurrentInstall.Status = ActionStatus.Processing;
-        _pauseEvent.Set();
+        _pause.Resume();
         PublishStatusChanged(CurrentInstall);
     }
 
@@ -2372,7 +2373,7 @@ public class EpicInstallManager : IDisposable
                 _awaitingRestoredResume = true;
             restored.Status = ActionStatus.Paused;
             PublishStatusChanged(restored);
-            _pauseEvent.Set();
+            _pause.Resume();
         }
         catch (Exception exception)
         {

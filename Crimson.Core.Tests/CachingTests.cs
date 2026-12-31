@@ -79,7 +79,7 @@ public sealed class CachingTests : IDisposable
         var repository = new Repository();
         var library = new EpicLibraryManager(_logger, repository, storage, auth);
         var installer = new EpicInstallManager(_logger, library, repository, storage, null!, null!, null!);
-        var host = EpicHost.Create(library, installer, repository);
+        var host = EpicHost.Create(_root, library, installer, repository);
         var viewModel = new LibraryViewModel(_logger, host.Installer, host.Library, host.Registry, new ImmediateDispatcher());
 
         var authCheck = auth.CheckAuthStatus();
@@ -445,7 +445,7 @@ public sealed class CachingTests : IDisposable
         var library = CreateLibrary(reloadedStorage, repository);
         library.InvalidateCache();
         var installer = new EpicInstallManager(_logger, library, repository, reloadedStorage, null!, null!, null!);
-        var host = EpicHost.Create(library, installer, repository);
+        var host = EpicHost.Create(_root, library, installer, repository);
         var viewModel = new LibraryViewModel(_logger, host.Installer, host.Library, host.Registry, new ImmediateDispatcher());
 
         var navigation = viewModel.OnNavigatedTo(null!);
@@ -473,7 +473,7 @@ public sealed class CachingTests : IDisposable
         var restoredStorage = CreateStorage();
         var library = CreateLibrary(restoredStorage, repository);
         var installer = new EpicInstallManager(_logger, library, repository, restoredStorage, null!, null!, null!);
-        var host = EpicHost.Create(library, installer, repository);
+        var host = EpicHost.Create(_root, library, installer, repository);
         var viewModel = new LibraryViewModel(_logger, host.Installer, host.Library, host.Registry, new ImmediateDispatcher());
 
         var navigation = viewModel.OnNavigatedTo(null!);
@@ -494,7 +494,7 @@ public sealed class CachingTests : IDisposable
         var storage = CreateStorage();
         var library = CreateLibrary(storage, repository);
         var installer = new EpicInstallManager(_logger, library, repository, storage, null!, null!, null!);
-        var host = EpicHost.Create(library, installer, repository);
+        var host = EpicHost.Create(_root, library, installer, repository);
         var vm = new LibraryViewModel(_logger, host.Installer, host.Library, host.Registry, new ImmediateDispatcher());
         await vm.OnNavigatedTo(null!);
         var list = vm.GamesList;
@@ -518,7 +518,7 @@ public sealed class CachingTests : IDisposable
         var repository = new Repository();
         var library = CreateLibrary(storage, repository);
         var installer = new EpicInstallManager(_logger, library, repository, storage, null!, null!, null!);
-        var host = EpicHost.Create(library, installer, repository);
+        var host = EpicHost.Create(_root, library, installer, repository);
         var vm = new LibraryViewModel(_logger, host.Installer, host.Library, host.Registry, dispatcher);
         await vm.OnNavigatedTo(null!);
         await storage.ClearUserData();
@@ -629,7 +629,7 @@ public sealed class CachingTests : IDisposable
         var library = CreateLibrary(storage, repository);
         var installer = new EpicInstallManager(_logger, library, repository, storage, null!, null!, null!);
         var artwork = new CountingArtworkCache();
-        var host = EpicHost.Create(library, installer, repository);
+        var host = EpicHost.Create(_root, library, installer, repository);
         var vm = new LibraryViewModel(_logger, host.Installer, host.Library, host.Registry, new ImmediateDispatcher(), artwork);
         await vm.OnNavigatedTo(null!);
         Assert.True(artwork.Requests > 0);
@@ -783,7 +783,7 @@ public sealed class CachingTests : IDisposable
         var installer = new EpicInstallManager(_logger, library, repository, storage,
             new EpicDownloadManager(_logger, _authHttp), new UnusedShortcutManager(), new AllowPermissionChecker());
         var artwork = new ControlledArtworkCache();
-        var host = EpicHost.Create(library, installer, repository);
+        var host = EpicHost.Create(_root, library, installer, repository);
         var vm = new GameInfoViewModel(NullLogger<GameInfoViewModel>.Instance,
             host.Installer, host.Library, host.Registry, new ImmediateDispatcher(), artwork);
         var first = vm.OnNavigatedTo("first");

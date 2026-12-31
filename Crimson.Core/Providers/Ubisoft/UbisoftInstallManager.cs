@@ -597,7 +597,7 @@ public sealed class UbisoftInstallManager : ILauncherInstaller, IInstallLanguage
     {
         public InstallItem Item { get; } = item;
         public CancellationTokenSource Cancellation { get; } = new();
-        public UbisoftPauseGate Pause { get; } = new();
+        public PauseGate Pause { get; } = new();
         public bool Started { get; set; }
         public volatile bool ShuttingDown;
         public bool Cancelled;

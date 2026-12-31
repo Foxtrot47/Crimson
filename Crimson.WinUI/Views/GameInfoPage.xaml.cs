@@ -5,7 +5,9 @@ using System.Threading.Tasks;
 using Crimson.Core;
 using Crimson.Providers;
 using Crimson.Models;
+using Crimson.Utils;
 using Crimson.ViewModels;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -16,6 +18,9 @@ using Windows.Storage.Pickers;
 using Serilog;
 
 namespace Crimson.Views;
+
+/// <summary>Opens a game's page with its manage dialog showing, optionally at the uninstall confirmation.</summary>
+public sealed record ManageGameRequest(string AppName, bool Uninstall);
 
 public sealed partial class GameInfoPage : Page
 {
@@ -59,7 +64,22 @@ public sealed partial class GameInfoPage : Page
 
     protected override async void OnNavigatedTo(NavigationEventArgs e)
     {
-        await ViewModel.OnNavigatedTo(e.Parameter);
+        if (e.Parameter is not ManageGameRequest request)
+        {
+            await ViewModel.OnNavigatedTo(e.Parameter);
+            return;
+        }
+
+        // Going back to this page repeats the parameter; only the original request opens the dialog.
+        if (e.NavigationMode == NavigationMode.New)
+        {
+            // A dialog needs the page's XamlRoot, and the queued status update decides whether the game can be managed.
+            Loaded += (_, _) => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, async () =>
+            {
+                if (ViewModel.IsManageEnabled) await ManageAsync(request.Uninstall);
+            });
+        }
+        await ViewModel.OnNavigatedTo(request.AppName);
     }
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -91,6 +111,7 @@ public sealed partial class GameInfoPage : Page
     private void CoverImageOpened(object sender, RoutedEventArgs e)
     {
         CoverImageLoadingRing.Visibility = Visibility.Collapsed;
+        Utils.CoverArtwork.Frame(CoverImage, CoverImageBackdrop);
         CoverImage.Opacity = 1;
     }
 
@@ -124,7 +145,7 @@ public sealed partial class GameInfoPage : Page
     {
         if (_isScreenshotDialogOpen ||
             sender is not Button { Tag: StoreProductImage screenshot } ||
-            !EpicEndpointPolicy.TryGetContentUri(screenshot.Url, out var uri))
+            !Uri.TryCreate(screenshot.Url, UriKind.Absolute, out var uri) || !ArtworkTrust.IsTrusted(uri))
             return;
 
         ExpandedScreenshotImage.Opacity = 0;
@@ -185,9 +206,11 @@ public sealed partial class GameInfoPage : Page
             ManageDialog.UpdateSize(ActualWidth, ActualHeight);
     }
 
-    private async void ManageClicked(object sender, RoutedEventArgs e)
+    private async void ManageClicked(object sender, RoutedEventArgs e) => await ManageAsync(startWithUninstall: false);
+
+    private async Task ManageAsync(bool startWithUninstall)
     {
-        var storeUri = await ManageDialog.ShowAsync(ViewModel, XamlRoot, ActualWidth, ActualHeight);
+        var storeUri = await ManageDialog.ShowAsync(ViewModel, XamlRoot, ActualWidth, ActualHeight, startWithUninstall);
         NavigateToStore(storeUri);
     }
 

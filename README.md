@@ -20,7 +20,7 @@
 | --- | --- |
 | Epic Games Store | Supported |
 | Ubisoft Connect | Supported |
-| EA app | Planned |
+| EA app | Experimental; [playable games](docs/EA_INTEGRATION.md#launch) |
 
 Connect any combination of accounts in **Settings → Accounts**. Their games appear together in one library. The official launchers are not required.
 
@@ -59,6 +59,8 @@ Some Ubisoft games need registry entries or prerequisites. Crimson shows the cha
 ## Build from source
 
 Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and Visual Studio 2022 with **.NET desktop development** and **Windows App SDK C# templates**.
+
+Builds need [EA's application credentials](docs/EA_INTEGRATION.md#build-provisioning). Without them, add `-p:EaClientCredentialsPath=..\Crimson.Tests\Ea\SyntheticClient.json` to `dotnet build`: everything except EA sign-in works.
 
 ```powershell
 dotnet restore Crimson.sln -r win-x64 -p:Platform=x64
